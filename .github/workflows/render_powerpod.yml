@@ -3,28 +3,48 @@ name: Render PowerPod (Kill-Switch Guard)
 on:
   workflow_dispatch:
     inputs:
-      offer_id:
-        description: "PowerPod offer_id to rent"
+      mode:
+        description: "check_only = FREE (₹0). rent_and_destroy = spends credits."
         required: true
+        default: "check_only"
+        type: choice
+        options:
+          - check_only
+          - rent_and_destroy
+      gpu_filter:
+        description: "GPU name for check_only offer search (e.g. RTX 4070)"
+        required: false
+        default: "RTX 4070"
+        type: string
+      offer_id:
+        description: "Integer PowerPod offer_id (required only for rent_and_destroy)"
+        required: false
+        default: ""
         type: string
       template_id:
-        description: "PowerPod template_id"
-        required: true
+        description: "Integer PowerPod template_id (required only for rent_and_destroy)"
+        required: false
+        default: ""
         type: string
       disk_gb:
-        description: "Disk size in GB"
-        required: true
-        default: "20"
+        description: "Disk size in GB (10 keeps reserve low for tests)"
+        required: false
+        default: "10"
         type: string
       stop_after_minutes:
         description: "Hard server-side auto-stop timer in minutes"
-        required: true
+        required: false
         default: "10"
         type: string
       max_wait_minutes:
-        description: "Max workflow poll time before forcing destroy"
-        required: true
-        default: "10"
+        description: "Max minutes to wait for boot before aborting + destroying"
+        required: false
+        default: "8"
+        type: string
+      ssh_key_ids:
+        description: "Optional comma-separated integer SSH key IDs (e.g. 7)"
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -35,7 +55,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  render-and-destroy:
+  powerpod-runner:
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -43,53 +63,207 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
+      - name: Free read-only preflight (₹0.00)
+        if: inputs.mode == 'check_only'
+        env:
+          POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
+        run: |
+          python3 - << 'PY'
+          import json, os, sys, urllib.parse, urllib.request, urllib.error
+
+          API = "https://powerpod.si/api/v1"
+          KEY = os.environ.get("POWERPOD_KEY", "").strip()
+          if not KEY:
+              sys.exit("ERROR: POWERPOD_API_KEY secret is empty or missing.")
+
+          def api_get(path):
+              req = urllib.request.Request(
+                  f"{API}{path}",
+                  headers={
+                      "Authorization": f"Bearer {KEY}",
+                      "Accept": "application/json",
+                      "User-Agent": "toon-studio-ci/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      return resp.status, json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", errors="replace")
+                  return e.code, body
+
+          print("=== 1. Balance ===")
+          code, bal = api_get("/balance")
+          print(f"HTTP {code}: {bal}")
+
+          print("\n=== 2. Existing Instances (verify none are billing) ===")
+          code, insts = api_get("/instances")
+          if code == 200:
+              items = insts.get("instances", insts) if isinstance(insts, dict) else insts
+              if not items:
+                  print("None (0 active instances).")
+              else:
+                  for item in items:
+                      print({k: item.get(k) for k in ("id", "name", "status", "gpu", "cost_so_far") if k in item})
+          else:
+              print(f"HTTP {code}: {insts}")
+
+          print("\n=== 3. Templates (use integer id) ===")
+          code, tmpls = api_get("/templates")
+          if code == 200:
+              items = tmpls.get("templates", tmpls) if isinstance(tmpls, dict) else tmpls
+              for t in (items or [])[:15]:
+                  print({k: t.get(k) for k in ("id", "name", "slug") if k in t})
+          else:
+              print(f"HTTP {code}: {tmpls}")
+
+          print("\n=== 4. Top 5 Cheapest Offers ===")
+          gpu = os.environ.get("GPU_FILTER", "").strip()
+          qs = urllib.parse.urlencode({"gpu": gpu, "sort": "price", "limit": 5}) if gpu else "sort=price&limit=5"
+          code, offers = api_get(f"/offers?{qs}")
+          if code == 200:
+              items = offers.get("offers", offers) if isinstance(offers, dict) else offers
+              for o in (items or [])[:5]:
+                  safe = {
+                      k: o.get(k)
+                      for k in ("id", "gpu", "num_gpus", "npr_per_hour", "per_gpu_per_hour", "reliability", "country")
+                      if k in o
+                  }
+                  print(safe)
+          else:
+              print(f"HTTP {code}: {offers}")
+          PY
+
       - name: Rent PowerPod instance
         id: rent
+        if: inputs.mode == 'rent_and_destroy'
         env:
           POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
           OFFER_ID: ${{ inputs.offer_id }}
           TEMPLATE_ID: ${{ inputs.template_id }}
           DISK_GB: ${{ inputs.disk_gb }}
           STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+          SSH_KEY_IDS: ${{ inputs.ssh_key_ids }}
         run: |
-          set -euo pipefail
-          test -n "$POWERPOD_KEY"
+          python3 - << 'PY'
+          import json, os, sys, urllib.request, urllib.error
 
-          RESP=$(curl -fsS -X POST "https://powerpod.si/api/v1/instances" \
-            -H "Authorization: Bearer ${POWERPOD_KEY}" \
-            -H "Content-Type: application/json" \
-            -d "{
-              \"offer_id\": \"${OFFER_ID}\",
-              \"template_id\": \"${TEMPLATE_ID}\",
-              \"disk_gb\": ${DISK_GB},
-              \"stop_after_minutes\": ${STOP_AFTER_MINUTES}
-            }")
+          API = "https://powerpod.si/api/v1"
+          KEY = os.environ.get("POWERPOD_KEY", "").strip()
+          if not KEY:
+              sys.exit("ERROR: POWERPOD_API_KEY secret is missing.")
 
-          printf '%s\n' "$RESP"
-          INSTANCE_ID=$(printf '%s' "$RESP" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('id') or d.get('instance',{}).get('id') or '')")
-          test -n "$INSTANCE_ID"
-          echo "instance_id=${INSTANCE_ID}" >> "$GITHUB_OUTPUT"
+          def parse_int(name):
+              raw = os.environ.get(name, "").strip()
+              if not raw.isdigit():
+                  sys.exit(f"ERROR: {name} must be a positive integer, got: {raw!r}")
+              return int(raw)
 
-      - name: Poll instance status
-        id: render
+          payload = {
+              "offer_id": parse_int("OFFER_ID"),
+              "template_id": parse_int("TEMPLATE_ID"),
+              "disk_gb": parse_int("DISK_GB"),
+              "stop_after_minutes": parse_int("STOP_AFTER_MINUTES"),
+          }
+
+          ssh_raw = os.environ.get("SSH_KEY_IDS", "").strip()
+          if ssh_raw:
+              try:
+                  payload["ssh_key_ids"] = [int(x.strip()) for x in ssh_raw.split(",") if x.strip()]
+              except ValueError:
+                  sys.exit(f"ERROR: ssh_key_ids must be comma-separated integers, got: {ssh_raw!r}")
+
+          req = urllib.request.Request(
+              f"{API}/instances",
+              data=json.dumps(payload).encode("utf-8"),
+              method="POST",
+              headers={
+                  "Authorization": f"Bearer {KEY}",
+                  "Content-Type": "application/json",
+                  "Accept": "application/json",
+                  "User-Agent": "toon-studio-ci/1.0",
+              },
+          )
+
+          try:
+              with urllib.request.urlopen(req, timeout=30) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+          except urllib.error.HTTPError as e:
+              body = e.read().decode("utf-8", errors="replace")
+              print(f"Rent failed with HTTP {e.code}: {body}", file=sys.stderr)
+              sys.exit(1)
+
+          inst = data.get("instance", data) if isinstance(data, dict) else {}
+          inst_id = inst.get("id")
+          if not inst_id:
+              sys.exit(f"ERROR: No instance id in response keys: {list(data.keys())}")
+
+          # Persist immediately in two places so kill-switch always finds it
+          with open("/tmp/powerpod_instance_id", "w") as f:
+              f.write(str(inst_id))
+          with open(os.environ["GITHUB_OUTPUT"], "a") as f:
+              f.write(f"instance_id={inst_id}\n")
+
+          print(f"Rented instance_id={inst_id}, initial_status={inst.get('status')}")
+          PY
+
+      - name: Wait until instance is running
+        id: wait_ready
+        if: inputs.mode == 'rent_and_destroy'
         env:
           POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
           MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
         run: |
-          set -euo pipefail
-          DEADLINE=$(( $(date +%s) + MAX_WAIT_MINUTES * 60 ))
+          python3 - << 'PY'
+          import json, os, sys, time, urllib.request, urllib.error
 
-          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
-            INFO=$(curl -fsS "https://powerpod.si/api/v1/instances/${INSTANCE_ID}" \
-              -H "Authorization: Bearer ${POWERPOD_KEY}")
-            STATUS=$(printf '%s' "$INFO" | python3 -c "import sys, json; d=json.load(sys.stdin); inst=d.get('instance', d); print(inst.get('status') or 'unknown')")
-            echo "Status: ${STATUS}"
-            if [ "$STATUS" = "stopped" ] || [ "$STATUS" = "terminated" ] || [ "$STATUS" = "destroyed" ]; then
-              break
-            fi
-            sleep 30
-          done
+          API = "https://powerpod.si/api/v1"
+          KEY = os.environ["POWERPOD_KEY"].strip()
+          INST_ID = os.environ["INSTANCE_ID"].strip()
+          DEADLINE = time.time() + int(os.environ.get("MAX_WAIT_MINUTES", "8")) * 60
+          BOOT_STATES = {"requested", "booting", "settling", "attaching_key", "queued", "starting"}
+
+          while time.time() < DEADLINE:
+              req = urllib.request.Request(
+                  f"{API}/instances/{INST_ID}",
+                  headers={
+                      "Authorization": f"Bearer {KEY}",
+                      "Accept": "application/json",
+                      "User-Agent": "toon-studio-ci/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      data = json.loads(resp.read().decode("utf-8"))
+              except urllib.error.HTTPError as e:
+                  print(f"Poll HTTP {e.code}: {e.read().decode('utf-8', errors='replace')}")
+                  time.sleep(10)
+                  continue
+
+              inst = data.get("instance", data) if isinstance(data, dict) else {}
+              status = str(inst.get("status", "unknown")).lower()
+              print(f"Instance {INST_ID} status={status}")
+
+              if status == "running":
+                  has_ssh = bool((inst.get("access") or {}).get("ssh_command"))
+                  print(f"Instance is RUNNING (ssh_available={has_ssh}).")
+                  sys.exit(0)
+
+              if status not in BOOT_STATES:
+                  print(f"ERROR: Instance entered non-running state={status}, last_error={inst.get('last_error')}")
+                  sys.exit(1)
+
+              time.sleep(10)
+
+          sys.exit(f"ERROR: Timed out waiting for instance {INST_ID} to reach running state.")
+          PY
+
+      - name: Run render workload (placeholder for SSH + Blender step)
+        if: inputs.mode == 'rent_and_destroy'
+        run: |
+          echo "Instance is running and ready. Wire SSH + Blender command here before production runs."
 
       - name: Kill-switch destroy (always runs)
         if: always()
@@ -97,14 +271,43 @@ jobs:
           POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
         run: |
-          set -euo pipefail
-          if [ -z "${INSTANCE_ID}" ]; then
-            echo "No instance_id created; nothing to destroy."
-            exit 0
-          fi
+          python3 - << 'PY'
+          import os, sys, time, urllib.request, urllib.error
 
-          CODE=$(curl -s -o /tmp/destroy_resp.txt -w "%{http_code}" -X POST \
-            "https://powerpod.si/api/v1/instances/${INSTANCE_ID}/destroy" \
-            -H "Authorization: Bearer ${POWERPOD_KEY}")
-          echo "Destroy HTTP: ${CODE}"
-          cat /tmp/destroy_resp.txt || true
+          INST_ID = os.environ.get("INSTANCE_ID", "").strip()
+          if not INST_ID and os.path.exists("/tmp/powerpod_instance_id"):
+              INST_ID = open("/tmp/powerpod_instance_id").read().strip()
+
+          if not INST_ID:
+              print("No instance_id created (check_only mode or rent failed before creation). Nothing to destroy.")
+              sys.exit(0)
+
+          API = "https://powerpod.si/api/v1"
+          KEY = os.environ.get("POWERPOD_KEY", "").strip()
+
+          for attempt in range(1, 4):
+              req = urllib.request.Request(
+                  f"{API}/instances/{INST_ID}/destroy",
+                  method="POST",
+                  headers={
+                      "Authorization": f"Bearer {KEY}",
+                      "Accept": "application/json",
+                      "User-Agent": "toon-studio-ci/1.0",
+                  },
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=20) as resp:
+                      print(f"Destroy attempt {attempt}: HTTP {resp.status} — instance {INST_ID} destroyed.")
+                      sys.exit(0)
+              except urllib.error.HTTPError as e:
+                  body = e.read().decode("utf-8", errors="replace")
+                  if e.code == 404:
+                      print(f"Destroy attempt {attempt}: HTTP 404 — instance {INST_ID} already gone.")
+                      sys.exit(0)
+                  print(f"Destroy attempt {attempt} failed: HTTP {e.code} {body}", file=sys.stderr)
+              except Exception as e:
+                  print(f"Destroy attempt {attempt} network error: {e}", file=sys.stderr)
+              time.sleep(5)
+
+          sys.exit(f"CRITICAL: Failed to destroy instance {INST_ID} after 3 attempts! Destroy it manually in powerpod.si/app#instances immediately.")
+          PY
