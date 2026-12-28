@@ -1,0 +1,62 @@
+{
+  "title": "toon-studio-trailer-30s",
+  "fps": 24,
+  "total_frames": 720,
+  "default_resolution": [1280, 720],
+  "shots": [
+    {
+      "id": "shot_01_skyline",
+      "frame_start": 1,
+      "frame_end": 72,
+      "hero_frame": 36,
+      "fps_mode": 24,
+      "shutter": 0.45,
+      "description": "Opening skyline dive over colorful cel-shaded city corridor"
+    },
+    {
+      "id": "shot_02_window_crowd",
+      "frame_start": 73,
+      "frame_end": 180,
+      "hero_frame": 128,
+      "fps_mode": 24,
+      "shutter": 0.40,
+      "description": "Window pull-back revealing cheering crowd on the street below"
+    },
+    {
+      "id": "shot_03_stadium",
+      "frame_start": 181,
+      "frame_end": 324,
+      "hero_frame": 252,
+      "fps_mode": 24,
+      "shutter": 0.50,
+      "description": "Wide stadium hype beat with floating level numbers"
+    },
+    {
+      "id": "shot_04_bedroom",
+      "frame_start": 325,
+      "frame_end": 564,
+      "hero_frame": 444,
+      "fps_mode": 12,
+      "shutter": 0.25,
+      "description": "Intimate bedroom beat on twos with expressive marshmallow-head reactions"
+    },
+    {
+      "id": "shot_05_alley_jump",
+      "frame_start": 565,
+      "frame_end": 648,
+      "hero_frame": 606,
+      "fps_mode": 24,
+      "shutter": 0.55,
+      "description": "Dynamic alley jump and 180-degree crowd snap-turn"
+    },
+    {
+      "id": "shot_06_stampede",
+      "frame_start": 649,
+      "frame_end": 720,
+      "hero_frame": 684,
+      "fps_mode": 24,
+      "shutter": 0.60,
+      "description": "Final 500-fan sprint stampede toward camera"
+    }
+  ]
+}

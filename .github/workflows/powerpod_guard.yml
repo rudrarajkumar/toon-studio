@@ -12,9 +12,23 @@ on:
           - check_only
           - rent_and_destroy
       gpu_filter:
-        description: "GPU name for offer search / auto-pick (e.g. RTX 4070)"
+        description: "GPU name for offer search / auto-pick (default RTX 4060 Ti; RTX 3060 is budget fallback)"
         required: false
-        default: "RTX 4070"
+        default: "RTX 4060 Ti"
+        type: string
+      render_mode:
+        description: "trailer30 render preset (contact_sheet, draft, final)"
+        required: false
+        default: "contact_sheet"
+        type: choice
+        options:
+          - contact_sheet
+          - draft
+          - final
+      shots:
+        description: "Comma-separated shot IDs or 'all'"
+        required: false
+        default: "all"
         type: string
       offer_id:
         description: "Optional integer PowerPod offer_id (blank = auto-pick cheapest with reliability >= 0.99)"
@@ -92,18 +106,20 @@ jobs:
           MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
         run: python3 scripts/powerpod_ci.py wait
 
-      - name: Run Ticket 1 Blender vertical slice over SSH
+      - name: Run trailer30 Blender render over SSH
         if: inputs.mode == 'rent_and_destroy'
         env:
           POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+          RENDER_MODE: ${{ inputs.render_mode }}
+          SHOTS: ${{ inputs.shots }}
         run: python3 scripts/powerpod_ci.py run-remote
 
-      - name: Upload ticket1-renders artifact
-        if: always() && hashFiles('ticket1_out/**') != ''
+      - name: Upload trailer30-renders artifact
+        if: always() && hashFiles('trailer30_out/**') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: ticket1-renders
-          path: ticket1_out/
+          name: trailer30-renders
+          path: trailer30_out/
           if-no-files-found: ignore
 
       - name: Kill-switch destroy and SSH key cleanup (always runs)

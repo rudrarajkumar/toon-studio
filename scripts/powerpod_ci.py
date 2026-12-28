@@ -226,6 +226,30 @@ def generate_and_register_ssh_key(api_key: str) -> int:
     return key_id_int
 
 
+def summarize_offer(offer: dict) -> dict:
+    """Return safe offer fields including any storage/disk pricing keys."""
+    base_keys = (
+        "id",
+        "gpu",
+        "num_gpus",
+        "npr_per_hour",
+        "per_gpu_per_hour",
+        "reliability",
+        "country",
+    )
+    summary: dict = {}
+    for k in base_keys:
+        if k in offer:
+            summary[k] = offer.get(k)
+    for k, v in offer.items():
+        lk = k.lower()
+        if any(s in lk for s in REDACT_SUBSTRINGS):
+            continue
+        if k not in summary and ("disk" in lk or "storage" in lk):
+            summary[k] = v
+    return summary
+
+
 def select_cheapest_offer(api_key: str, gpu_filter: str) -> int:
     """Query cheapest offers and pick the lowest-priced one with reliability >= 0.99."""
     params: dict[str, str | int] = {"sort": "price", "limit": 10}
@@ -257,10 +281,7 @@ def select_cheapest_offer(api_key: str, gpu_filter: str) -> int:
     eligible.sort(key=lambda o: float(o.get("npr_per_hour", o.get("per_gpu_per_hour", 1e9))))
     chosen = eligible[0]
     chosen_id = int(chosen["id"])
-    print(
-        f"Auto-selected offer_id={chosen_id} "
-        f"(npr_per_hour={chosen.get('npr_per_hour')}, reliability={chosen.get('reliability')})"
-    )
+    print(f"Auto-selected offer: {summarize_offer(chosen)}")
     return chosen_id
 
 
@@ -344,20 +365,7 @@ def cmd_preflight(args: argparse.Namespace) -> None:
             else:
                 for offer in items[:5]:
                     if isinstance(offer, dict):
-                        summary = {
-                            k: offer.get(k)
-                            for k in (
-                                "id",
-                                "gpu",
-                                "num_gpus",
-                                "npr_per_hour",
-                                "per_gpu_per_hour",
-                                "reliability",
-                                "country",
-                            )
-                            if k in offer
-                        }
-                        print(summary)
+                        print(summarize_offer(offer))
         else:
             print(f"HTTP {code}: {offers}")
             failed = True
@@ -505,17 +513,26 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
     if not host:
         sys.exit("ERROR: SSH metadata is missing 'host'.")
 
-    local_script = Path(args.script).resolve()
-    if not local_script.is_file():
-        sys.exit(f"ERROR: Local Blender script not found: {local_script}")
+    local_trailer_dir = Path(args.trailer_dir).resolve()
+    if not local_trailer_dir.is_dir():
+        sys.exit(f"ERROR: Local trailer30 directory not found: {local_trailer_dir}")
 
-    remote_script = "/tmp/ticket1_v3_vertical_slice.py"
-    remote_out = "/tmp/ticket1_out"
+    render_mode = (
+        args.render_mode if args.render_mode is not None else os.environ.get("RENDER_MODE", "contact_sheet")
+    ).strip() or "contact_sheet"
+    if render_mode not in ("contact_sheet", "draft", "final"):
+        sys.exit(f"ERROR: Invalid render_mode={render_mode!r}")
+    shots = (args.shots if args.shots is not None else os.environ.get("SHOTS", "all")).strip() or "all"
+
+    remote_tar = "/tmp/trailer30.tar.gz"
+    remote_dir = "/tmp/trailer30"
+    remote_out = "/tmp/trailer30_out"
     local_out = Path(args.out_dir)
     local_out.mkdir(parents=True, exist_ok=True)
 
     ssh_key_env = os.environ.get("POWERPOD_SSH_KEY", "").strip()
     temp_key_path: Path | None = None
+    local_tar_path: Path | None = None
     try:
         if ssh_key_env:
             fd, tmp_name = tempfile.mkstemp(prefix="powerpod_id_", dir="/tmp")
@@ -559,15 +576,35 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
         if not ssh_ready:
             sys.exit("ERROR: SSH did not become ready after 6 attempts.")
 
-        print(f"Uploading {local_script.name} -> {remote_script}")
+        fd_tar, tar_name = tempfile.mkstemp(prefix="trailer30_", suffix=".tar.gz", dir="/tmp")
+        os.close(fd_tar)
+        local_tar_path = Path(tar_name)
+        print(f"Packing {local_trailer_dir} -> {local_tar_path}")
         subprocess.run(
-            ["scp", "-P", str(port), *ssh_opts, str(local_script), f"{target}:{remote_script}"],
+            [
+                "tar",
+                "--exclude=__pycache__",
+                "--exclude=*.pyc",
+                "-czf",
+                str(local_tar_path),
+                "-C",
+                str(local_trailer_dir.parent),
+                local_trailer_dir.name,
+            ],
+            check=True,
+        )
+
+        print(f"Uploading {local_tar_path.name} -> {remote_tar}")
+        subprocess.run(
+            ["scp", "-P", str(port), *ssh_opts, str(local_tar_path), f"{target}:{remote_tar}"],
             check=True,
         )
 
         remote_cmd = (
             "set -e; "
-            f"rm -rf {shlex.quote(remote_out)} && mkdir -p {shlex.quote(remote_out)}; "
+            f"rm -rf {shlex.quote(remote_dir)} {shlex.quote(remote_out)}; "
+            f"mkdir -p {shlex.quote(remote_out)}; "
+            f"tar -xzf {shlex.quote(remote_tar)} -C /tmp; "
             'BLENDER_BIN="$(command -v blender || find /opt /usr -maxdepth 3 -name blender -type f 2>/dev/null | head -n1)"; '
             'if [ -z "$BLENDER_BIN" ]; then echo "ERROR: blender binary not found" >&2; exit 1; fi; '
             'echo "Using blender binary: $BLENDER_BIN"; '
@@ -575,9 +612,10 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             'export __GLX_VENDOR_LIBRARY_NAME=nvidia; '
             'echo "NVIDIA device detected: __GLX_VENDOR_LIBRARY_NAME=nvidia"; '
             'fi; '
-            f'"$BLENDER_BIN" --background --python {shlex.quote(remote_script)} -- --out {shlex.quote(remote_out)}'
+            f'"$BLENDER_BIN" --background --python {shlex.quote(remote_dir + "/render_runner.py")} -- '
+            f'--mode {shlex.quote(render_mode)} --shots {shlex.quote(shots)} --out {shlex.quote(remote_out)}'
         )
-        print("Running headless Blender vertical-slice benchmark...")
+        print(f"Running headless Blender trailer30 (mode={render_mode}, shots={shots})...")
         subprocess.run(["ssh", "-p", str(port), *ssh_opts, target, remote_cmd], check=True)
 
         print(f"Downloading {remote_out}/ -> {local_out}/")
@@ -586,11 +624,13 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             check=True,
         )
 
-        downloaded = sorted(p.name for p in local_out.iterdir())
+        downloaded = sorted(str(p.relative_to(local_out)) for p in local_out.rglob("*") if p.is_file())
         print(f"Downloaded {len(downloaded)} artifact file(s): {downloaded}")
     finally:
         if temp_key_path is not None and temp_key_path.exists():
             temp_key_path.unlink(missing_ok=True)
+        if local_tar_path is not None and local_tar_path.exists():
+            local_tar_path.unlink(missing_ok=True)
 
 
 def cleanup_ephemeral_ssh_key(api_key: str, ssh_key_id: str) -> None:
@@ -692,18 +732,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_wait.set_defaults(func=cmd_wait)
 
     p_remote = subparsers.add_parser(
-        "run-remote", help="Upload Blender script, execute remotely, and download outputs"
+        "run-remote", help="Upload trailer30/, execute render_runner.py remotely, and download outputs"
     )
     p_remote.add_argument(
         "--ssh-info", default=SSH_INFO_FILE, help="Path to non-secret SSH metadata JSON"
     )
     p_remote.add_argument(
-        "--script",
-        default="blender/ticket1_v3_vertical_slice.py",
-        help="Local Blender script path",
+        "--trailer-dir",
+        default="trailer30",
+        help="Local trailer30 package directory path",
     )
     p_remote.add_argument(
-        "--out-dir", default="ticket1_out", help="Local destination directory for downloaded renders"
+        "--render-mode",
+        default=None,
+        choices=("contact_sheet", "draft", "final"),
+        help="Render preset mode (default from RENDER_MODE env or contact_sheet)",
+    )
+    p_remote.add_argument(
+        "--shots",
+        default=None,
+        help="Comma-separated shot IDs or 'all' (default from SHOTS env or all)",
+    )
+    p_remote.add_argument(
+        "--out-dir", default="trailer30_out", help="Local destination directory for downloaded renders"
     )
     p_remote.set_defaults(func=cmd_run_remote)
 
