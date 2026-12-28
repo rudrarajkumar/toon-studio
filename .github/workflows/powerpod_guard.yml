@@ -109,7 +109,10 @@ jobs:
       - name: Run trailer30 Blender render over SSH
         if: inputs.mode == 'rent_and_destroy'
         env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+          SSH_KEY_ID: ${{ steps.rent.outputs.ssh_key_id }}
           RENDER_MODE: ${{ inputs.render_mode }}
           SHOTS: ${{ inputs.shots }}
         run: python3 scripts/powerpod_ci.py run-remote

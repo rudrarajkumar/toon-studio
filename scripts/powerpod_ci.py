@@ -135,11 +135,12 @@ def write_github_output(key: str, value: str | int) -> None:
 
 
 def parse_ssh_metadata(access: dict) -> dict | None:
-    """Extract only non-secret SSH metadata (host, port, user) from instance.access."""
+    """Extract only non-secret SSH metadata (host, port, user, optional proxy_jump)."""
     user = str(access.get("ssh_user") or access.get("user") or "").strip()
     host = str(access.get("ssh_host") or access.get("host") or "").strip()
     port_raw = access.get("ssh_port") or access.get("port")
     port = int(port_raw) if str(port_raw or "").isdigit() else 22
+    proxy_jump = ""
 
     ssh_cmd = str(access.get("ssh_command") or "").strip()
     if ssh_cmd:
@@ -155,7 +156,11 @@ def parse_ssh_metadata(access: dict) -> dict | None:
                 user = tokens[idx + 1]
                 idx += 2
                 continue
-            if tok in ("-i", "-o", "-J", "-F", "-c") and idx + 1 < len(tokens):
+            if tok == "-J" and idx + 1 < len(tokens):
+                proxy_jump = tokens[idx + 1]
+                idx += 2
+                continue
+            if tok in ("-i", "-o", "-F", "-c") and idx + 1 < len(tokens):
                 idx += 2
                 continue
             if tok.startswith("-") or tok == "ssh":
@@ -171,7 +176,15 @@ def parse_ssh_metadata(access: dict) -> dict | None:
 
     if not host:
         return None
-    return {"user": user or "root", "host": host, "port": port}
+    meta: dict = {
+        "user": user or "root",
+        "host": host,
+        "port": port,
+        "access_keys": sorted(str(k) for k in access.keys()),
+    }
+    if proxy_jump:
+        meta["proxy_jump"] = proxy_jump
+    return meta
 
 
 def generate_and_register_ssh_key(api_key: str) -> int:
@@ -519,8 +532,14 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
     host = str(ssh_meta.get("host") or "").strip()
     user = str(ssh_meta.get("user") or "root").strip()
     port = int(ssh_meta.get("port") or 22)
+    proxy_jump = str(ssh_meta.get("proxy_jump") or "").strip()
+    access_keys = ssh_meta.get("access_keys") or []
     if not host:
         sys.exit("ERROR: SSH metadata is missing 'host'.")
+
+    print(f"SSH target: {user}@{host}:{port}" + (f" (proxy_jump={proxy_jump})" if proxy_jump else ""))
+    if access_keys:
+        print(f"access keys present: {access_keys}")
 
     local_trailer_dir = Path(args.trailer_dir).resolve()
     if not local_trailer_dir.is_dir():
@@ -549,7 +568,7 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             temp_key_path = Path(tmp_name)
             key_content = ssh_key_env if ssh_key_env.endswith("\n") else ssh_key_env + "\n"
             temp_key_path.write_text(key_content, encoding="utf-8")
-            os.chmod(temp_key_path, stat.S_IRUSR | stat.S_IWUSR)
+            os.chmod(temp_key_path, 0o600)
             identity_path = temp_key_path
         elif EPHEMERAL_KEY_PATH.is_file():
             identity_path = EPHEMERAL_KEY_PATH
@@ -558,32 +577,70 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
                 "ERROR: No SSH private key found (/tmp/pp_ci_key or POWERPOD_SSH_KEY secret)."
             )
 
+        def _ensure_key_perms() -> None:
+            if not identity_path.is_file():
+                sys.exit(f"ERROR: SSH identity file missing: {identity_path}")
+            os.chmod(identity_path, 0o600)
+
         ssh_opts = [
+            "-i", str(identity_path),
+            "-o", "IdentitiesOnly=yes",
+            "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=15",
-            "-i", str(identity_path),
+            "-o", "ConnectTimeout=10",
         ]
+        if proxy_jump:
+            ssh_opts.extend(["-J", proxy_jump])
         target = f"{user}@{host}"
 
-        # SSH readiness retry loop (up to 6 attempts, 5s apart)
+        # SSH readiness retry loop (up to 12 attempts, 10s apart = 120s total)
         ssh_ready = False
-        for attempt in range(1, 7):
+        attached_post_boot = False
+        for attempt in range(1, 13):
+            _ensure_key_perms()
             probe = subprocess.run(
                 ["ssh", "-p", str(port), *ssh_opts, target, "true"],
                 capture_output=True,
                 text=True,
             )
             if probe.returncode == 0:
-                print(f"SSH ready on attempt {attempt}/6.")
+                print(f"SSH ready on attempt {attempt}/12.")
                 ssh_ready = True
                 break
-            print(f"SSH not ready (attempt {attempt}/6), retrying in 5s...")
-            if attempt < 6:
-                time.sleep(5)
+            err_msg = (probe.stderr or probe.stdout or "").strip()
+            print(f"SSH not ready (attempt {attempt}/12, rc={probe.returncode}): {err_msg}")
+
+            if attempt == 2 and "permission denied" in err_msg.lower() and not attached_post_boot:
+                api_key = os.environ.get("POWERPOD_API_KEY", "").strip()
+                inst_id = resolve_saved_id("", "INSTANCE_ID", INSTANCE_ID_FILE)
+                ssh_key_id = resolve_saved_id("", "SSH_KEY_ID", SSH_KEY_ID_FILE)
+                if api_key and inst_id and ssh_key_id and ssh_key_id.isdigit():
+                    print(
+                        f"Permission denied on attempt 2; calling POST /instances/{inst_id}/ssh-keys "
+                        f"with ssh_key_id={ssh_key_id}..."
+                    )
+                    attached_post_boot = True
+                    try:
+                        code, data = api_request(
+                            "POST",
+                            f"/instances/{urllib.parse.quote(inst_id, safe='')}/ssh-keys",
+                            api_key,
+                            payload={"ssh_key_id": int(ssh_key_id)},
+                            timeout=20,
+                        )
+                        print(f"Post-boot SSH key attach: HTTP {code} {data}")
+                    except urllib.error.URLError as exc:
+                        print(f"Post-boot SSH key attach network error: {exc}", file=sys.stderr)
+                else:
+                    print(
+                        "Cannot call post-boot SSH key attach (missing POWERPOD_API_KEY, INSTANCE_ID, or integer SSH_KEY_ID)."
+                    )
+
+            if attempt < 12:
+                time.sleep(10)
         if not ssh_ready:
-            sys.exit("ERROR: SSH did not become ready after 6 attempts.")
+            sys.exit("ERROR: SSH did not become ready after 12 attempts (120s).")
 
         fd_tar, tar_name = tempfile.mkstemp(prefix="trailer30_", suffix=".tar.gz", dir="/tmp")
         os.close(fd_tar)
@@ -604,6 +661,7 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
         )
 
         print(f"Uploading {local_tar_path.name} -> {remote_tar}")
+        _ensure_key_perms()
         subprocess.run(
             ["scp", "-P", str(port), *ssh_opts, str(local_tar_path), f"{target}:{remote_tar}"],
             check=True,
@@ -625,9 +683,23 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             f'--mode {shlex.quote(render_mode)} --shots {shlex.quote(shots)} --out {shlex.quote(remote_out)}'
         )
         print(f"Running headless Blender trailer30 (mode={render_mode}, shots={shots})...")
-        subprocess.run(["ssh", "-p", str(port), *ssh_opts, target, remote_cmd], check=True)
+        _ensure_key_perms()
+        render_proc = subprocess.run(
+            ["ssh", "-p", str(port), *ssh_opts, target, remote_cmd],
+            capture_output=True,
+            text=True,
+        )
+        if render_proc.stdout:
+            print("=== Blender STDOUT ===")
+            print(render_proc.stdout)
+        if render_proc.stderr:
+            print("=== Blender STDERR ===", file=sys.stderr)
+            print(render_proc.stderr, file=sys.stderr)
+        if render_proc.returncode != 0:
+            sys.exit(f"ERROR: Remote Blender render failed with exit code {render_proc.returncode}.")
 
         print(f"Downloading {remote_out}/ -> {local_out}/")
+        _ensure_key_perms()
         subprocess.run(
             ["scp", "-r", "-P", str(port), *ssh_opts, f"{target}:{remote_out}/.", str(local_out)],
             check=True,
