@@ -250,8 +250,8 @@ def summarize_offer(offer: dict) -> dict:
     return summary
 
 
-def select_cheapest_offer(api_key: str, gpu_filter: str) -> int:
-    """Query cheapest offers and pick the lowest-priced one with reliability >= 0.99."""
+def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> int:
+    """Query cheapest offers and pick the lowest estimated reserve cost (reliability >= 0.99)."""
     params: dict[str, str | int] = {"sort": "price", "limit": 10}
     if gpu_filter:
         params["gpu"] = gpu_filter
@@ -278,10 +278,15 @@ def select_cheapest_offer(api_key: str, gpu_filter: str) -> int:
             f"ERROR: No offers with reliability >= 0.99 found in top 10 for gpu_filter={gpu_filter!r}"
         )
 
-    eligible.sort(key=lambda o: float(o.get("npr_per_hour", o.get("per_gpu_per_hour", 1e9))))
+    def _est_reserve(offer: dict) -> float:
+        hourly = float(offer.get("npr_per_hour", offer.get("per_gpu_per_hour", 1e9)))
+        storage_per_gb_month = float(offer.get("npr_storage_per_gb_month") or 0.0)
+        return hourly + (storage_per_gb_month * float(disk_gb) * 2.0 / 30.0)
+
+    eligible.sort(key=_est_reserve)
     chosen = eligible[0]
     chosen_id = int(chosen["id"])
-    print(f"Auto-selected offer: {summarize_offer(chosen)}")
+    print(f"Auto-selected offer (est_reserve={_est_reserve(chosen):.2f}): {summarize_offer(chosen)}")
     return chosen_id
 
 
@@ -395,10 +400,14 @@ def cmd_rent(args: argparse.Namespace) -> None:
     )
     ssh_raw = (args.ssh_key_ids if args.ssh_key_ids is not None else os.environ.get("SSH_KEY_IDS", "")).strip()
 
-    offer_id = parse_positive_int("offer_id", offer_raw) if offer_raw else select_cheapest_offer(api_key, gpu_filter)
     template_id = parse_positive_int("template_id", template_raw)
     disk_gb = parse_positive_int("disk_gb", disk_raw, minimum=10, maximum=1000)
     stop_after_minutes = parse_positive_int("stop_after_minutes", stop_raw, minimum=10, maximum=10080)
+    offer_id = (
+        parse_positive_int("offer_id", offer_raw)
+        if offer_raw
+        else select_cheapest_offer(api_key, gpu_filter, disk_gb=disk_gb)
+    )
 
     if ssh_raw:
         ssh_key_ids = parse_ssh_key_ids(ssh_raw)

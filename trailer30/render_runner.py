@@ -130,9 +130,11 @@ def main() -> None:
         )
         engine_used = preset_info["engine"]
 
-        build_fn = getattr(mod, "build_scene", None)
+        build_fn = getattr(mod, "build_shot", None) or getattr(mod, "build_scene", None)
         if not callable(build_fn):
-            raise RuntimeError(f"Shot module trailer30.shots.{shot_id} is missing callable build_scene(scene, shot_spec)")
+            raise RuntimeError(
+                f"Shot module trailer30.shots.{shot_id} is missing callable build_shot(scene, shot_cfg)"
+            )
         build_fn(scene, shot_spec)
 
         shot_out = out_dir / shot_id

@@ -8,7 +8,7 @@
       "id": "shot_01_skyline",
       "frame_start": 1,
       "frame_end": 72,
-      "hero_frame": 36,
+      "hero_frame": 54,
       "fps_mode": 24,
       "shutter": 0.45,
       "description": "Opening skyline dive over colorful cel-shaded city corridor"
@@ -17,7 +17,7 @@
       "id": "shot_02_window_crowd",
       "frame_start": 73,
       "frame_end": 180,
-      "hero_frame": 128,
+      "hero_frame": 144,
       "fps_mode": 24,
       "shutter": 0.40,
       "description": "Window pull-back revealing cheering crowd on the street below"
