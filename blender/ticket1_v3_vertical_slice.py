@@ -96,15 +96,16 @@ def reset_scene() -> bpy.types.Scene:
     return scene
 
 
-def configure_render_engine(scene: bpy.types.Scene, width: int, height: int) -> None:
-    """Prefer EEVEE Next/EEVEE for fast toon shading (Shader to RGB), fallback cleanly."""
-    engine_enum = [item.identifier for item in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+def configure_render_engine(scene: bpy.types.Scene, width: int, height: int) -> str:
+    """Auto-detect valid EEVEE engine identifier across Blender 3.6, 4.x, and 5.x."""
+    engine_enum = [item.identifier for item in scene.render.bl_rna.properties["engine"].enum_items]
     if "BLENDER_EEVEE_NEXT" in engine_enum:
         scene.render.engine = "BLENDER_EEVEE_NEXT"
     elif "BLENDER_EEVEE" in engine_enum:
         scene.render.engine = "BLENDER_EEVEE"
     else:
         scene.render.engine = engine_enum[0]
+    print(f"[ENGINE] Selected render engine={scene.render.engine} (available={engine_enum})")
 
     scene.render.resolution_x = width
     scene.render.resolution_y = height
@@ -112,15 +113,15 @@ def configure_render_engine(scene: bpy.types.Scene, width: int, height: int) -> 
     scene.render.image_settings.file_format = "PNG"
     scene.render.image_settings.color_mode = "RGBA"
 
-    if hasattr(scene, "eevee"):
-        if hasattr(scene.eevee, "taa_render_samples"):
-            scene.eevee.taa_render_samples = 8
+    if hasattr(scene, "eevee") and hasattr(scene.eevee, "taa_render_samples"):
+        scene.eevee.taa_render_samples = 8
 
     # Flat bright world sky for crisp cel-shaded silhouette readability
     world = bpy.data.worlds.new("ToonWorld")
     scene.world = world
-    world.use_nodes = True
-    bg = world.node_tree.nodes.get("Background")
+    if hasattr(world, "use_nodes"):
+        world.use_nodes = True
+    bg = world.node_tree.nodes.get("Background") if world.node_tree else None
     if bg:
         bg.inputs[0].default_value = (0.38, 0.56, 0.88, 1.0)
         bg.inputs[1].default_value = 0.85
@@ -132,12 +133,14 @@ def configure_render_engine(scene: bpy.types.Scene, width: int, height: int) -> 
     sun_obj = bpy.data.objects.new("KeySun", sun_data)
     scene.collection.objects.link(sun_obj)
     sun_obj.rotation_euler = (math.radians(48), math.radians(12), math.radians(-35))
+    return scene.render.engine
 
 
 def create_toon_material(name: str, shadow_rgba: tuple, mid_rgba: tuple, light_rgba: tuple) -> bpy.types.Material:
     """Universal toon shader: Diffuse BSDF -> Shader to RGB -> stepped ColorRamp."""
     mat = bpy.data.materials.new(name=name)
-    mat.use_nodes = True
+    if hasattr(mat, "use_nodes"):
+        mat.use_nodes = True
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
     nodes.clear()
@@ -172,7 +175,8 @@ def create_toon_material(name: str, shadow_rgba: tuple, mid_rgba: tuple, light_r
 def create_outline_material() -> bpy.types.Material:
     """Inverted-hull backface-culled black ink outline material."""
     mat = bpy.data.materials.new(name="ToonInkOutline")
-    mat.use_nodes = True
+    if hasattr(mat, "use_nodes"):
+        mat.use_nodes = True
     mat.use_backface_culling = True
     nodes = mat.node_tree.nodes
     links = mat.node_tree.links
@@ -395,7 +399,7 @@ def main() -> None:
 
     renderer = detect_gpu_renderer()
     scene = reset_scene()
-    configure_render_engine(scene, args.width, args.height)
+    render_engine = configure_render_engine(scene, args.width, args.height)
 
     outline_mat = create_outline_material()
     road_mat = create_toon_material(
@@ -439,6 +443,7 @@ def main() -> None:
 
     metrics = {
         "blender_version": bpy.app.version_string,
+        "render_engine": render_engine,
         "gpu_renderer": renderer,
         "resolution": f"{args.width}x{args.height}",
         "crowd_count": args.crowd_count,

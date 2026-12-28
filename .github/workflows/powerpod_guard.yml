@@ -12,19 +12,19 @@ on:
           - check_only
           - rent_and_destroy
       gpu_filter:
-        description: "GPU name for check_only offer search (e.g. RTX 4070)"
+        description: "GPU name for offer search / auto-pick (e.g. RTX 4070)"
         required: false
         default: "RTX 4070"
         type: string
       offer_id:
-        description: "Integer PowerPod offer_id (required only for rent_and_destroy)"
+        description: "Optional integer PowerPod offer_id (blank = auto-pick cheapest with reliability >= 0.99)"
         required: false
         default: ""
         type: string
       template_id:
-        description: "Integer PowerPod template_id (18 = Blender (3D rendering); required only for rent_and_destroy)"
+        description: "Integer PowerPod template_id (18 = Blender (3D rendering))"
         required: false
-        default: ""
+        default: "18"
         type: string
       disk_gb:
         description: "Disk size in GB (10 keeps reserve low for tests)"
@@ -42,7 +42,7 @@ on:
         default: "8"
         type: string
       ssh_key_ids:
-        description: "Optional comma-separated integer SSH key IDs (e.g. 7)"
+        description: "Optional comma-separated integer SSH key IDs (blank = ephemeral ed25519 key auto-registered & deleted)"
         required: false
         default: ""
         type: string
@@ -75,6 +75,7 @@ jobs:
         if: inputs.mode == 'rent_and_destroy'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
           OFFER_ID: ${{ inputs.offer_id }}
           TEMPLATE_ID: ${{ inputs.template_id }}
           DISK_GB: ${{ inputs.disk_gb }}
@@ -105,9 +106,10 @@ jobs:
           path: ticket1_out/
           if-no-files-found: ignore
 
-      - name: Kill-switch destroy (always runs)
+      - name: Kill-switch destroy and SSH key cleanup (always runs)
         if: always()
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+          SSH_KEY_ID: ${{ steps.rent.outputs.ssh_key_id }}
         run: python3 scripts/powerpod_ci.py destroy

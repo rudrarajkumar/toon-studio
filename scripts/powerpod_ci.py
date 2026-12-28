@@ -3,10 +3,10 @@
 
 Subcommands:
   preflight   Read-only check of balance, active instances, templates, and offers.
-  rent        Validate parameters and create a PowerPod instance.
+  rent        Auto-pick offer (if blank), register ephemeral SSH key, rent instance.
   wait        Poll instance status until running and save non-secret SSH metadata.
-  run-remote  Upload Blender script, run headless render remotely, and fetch outputs.
-  destroy     Destroy the created instance with retries (idempotent on 404).
+  run-remote  Wait for SSH, upload Blender script, render remotely, download outputs.
+  destroy     Destroy instance (3 retries) and delete ephemeral SSH key.
 """
 
 import argparse
@@ -26,7 +26,10 @@ from pathlib import Path
 API_BASE = "https://powerpod.si/api/v1"
 USER_AGENT = "toon-studio-ci/1.0"
 INSTANCE_ID_FILE = "/tmp/powerpod_instance_id"
+SSH_KEY_ID_FILE = "/tmp/powerpod_ssh_key_id"
 SSH_INFO_FILE = "/tmp/powerpod_ssh_info.json"
+EPHEMERAL_KEY_PATH = Path("/tmp/pp_ci_key")
+EPHEMERAL_PUB_PATH = Path("/tmp/pp_ci_key.pub")
 BOOT_STATES = {
     "requested",
     "booting",
@@ -45,11 +48,14 @@ def get_api_key() -> str:
     return key
 
 
-def parse_positive_int(name: str, raw: str) -> int:
+def parse_positive_int(name: str, raw: str, minimum: int = 1, maximum: int | None = None) -> int:
     value = raw.strip()
-    if not value.isdigit() or int(value) <= 0:
-        sys.exit(f"ERROR: {name} must be a positive integer, got: {raw!r}")
-    return int(value)
+    if not value.isdigit() or int(value) < minimum:
+        sys.exit(f"ERROR: {name} must be an integer >= {minimum}, got: {raw!r}")
+    parsed = int(value)
+    if maximum is not None and parsed > maximum:
+        sys.exit(f"ERROR: {name} must be an integer <= {maximum}, got: {raw!r}")
+    return parsed
 
 
 def parse_ssh_key_ids(raw: str) -> list[int]:
@@ -97,8 +103,11 @@ def api_request(
             except json.JSONDecodeError:
                 return resp.status, raw
     except urllib.error.HTTPError as exc:
-        body = exc.read().decode("utf-8", errors="replace")
-        return exc.code, body
+        raw = exc.read().decode("utf-8", errors="replace")
+        try:
+            return exc.code, json.loads(raw)
+        except json.JSONDecodeError:
+            return exc.code, raw
 
 
 def sanitize_mapping(obj: dict) -> dict:
@@ -110,12 +119,19 @@ def sanitize_mapping(obj: dict) -> dict:
     return clean
 
 
-def resolve_instance_id(cli_value: str) -> str:
-    inst_id = (cli_value or os.environ.get("INSTANCE_ID", "")).strip()
-    if not inst_id and os.path.exists(INSTANCE_ID_FILE):
-        with open(INSTANCE_ID_FILE, encoding="utf-8") as fh:
-            inst_id = fh.read().strip()
-    return inst_id
+def resolve_saved_id(cli_value: str, env_var: str, file_path: str) -> str:
+    value = (cli_value or os.environ.get(env_var, "")).strip()
+    if not value and os.path.exists(file_path):
+        with open(file_path, encoding="utf-8") as fh:
+            value = fh.read().strip()
+    return value
+
+
+def write_github_output(key: str, value: str | int) -> None:
+    github_output = os.environ.get("GITHUB_OUTPUT", "").strip()
+    if github_output:
+        with open(github_output, "a", encoding="utf-8") as fh:
+            fh.write(f"{key}={value}\n")
 
 
 def parse_ssh_metadata(access: dict) -> dict | None:
@@ -156,6 +172,96 @@ def parse_ssh_metadata(access: dict) -> dict | None:
     if not host:
         return None
     return {"user": user or "root", "host": host, "port": port}
+
+
+def generate_and_register_ssh_key(api_key: str) -> int:
+    """Generate an ephemeral ed25519 keypair and register its public key via POST /ssh-keys."""
+    EPHEMERAL_KEY_PATH.unlink(missing_ok=True)
+    EPHEMERAL_PUB_PATH.unlink(missing_ok=True)
+
+    subprocess.run(
+        [
+            "ssh-keygen",
+            "-t", "ed25519",
+            "-N", "",
+            "-f", str(EPHEMERAL_KEY_PATH),
+            "-C", "toon-studio-ci-ephemeral",
+            "-q",
+        ],
+        check=True,
+    )
+    os.chmod(EPHEMERAL_KEY_PATH, stat.S_IRUSR | stat.S_IWUSR)
+
+    public_key = EPHEMERAL_PUB_PATH.read_text(encoding="utf-8").strip()
+    run_id = os.environ.get("GITHUB_RUN_ID", str(int(time.time()))).strip()
+    key_name = f"toon-studio-ci-{run_id}"[:60]
+
+    code, data = api_request(
+        "POST",
+        "/ssh-keys",
+        api_key,
+        payload={"name": key_name, "public_key": public_key},
+        timeout=20,
+    )
+    if code < 200 or code >= 300:
+        print(f"ERROR: Registering ephemeral SSH key failed (HTTP {code}): {data}", file=sys.stderr)
+        sys.exit(1)
+
+    key_id = None
+    if isinstance(data, dict):
+        key_id = data.get("id")
+        if key_id is None and isinstance(data.get("ssh_key"), dict):
+            key_id = data["ssh_key"].get("id")
+        if key_id is None and isinstance(data.get("key"), dict):
+            key_id = data["key"].get("id")
+
+    if key_id is None or not str(key_id).isdigit():
+        keys = list(data.keys()) if isinstance(data, dict) else type(data).__name__
+        sys.exit(f"ERROR: No integer SSH key id in POST /ssh-keys response (keys: {keys})")
+
+    key_id_int = int(key_id)
+    Path(SSH_KEY_ID_FILE).write_text(str(key_id_int), encoding="utf-8")
+    write_github_output("ssh_key_id", key_id_int)
+    print(f"Registered ephemeral SSH key id={key_id_int}, name={key_name}")
+    return key_id_int
+
+
+def select_cheapest_offer(api_key: str, gpu_filter: str) -> int:
+    """Query cheapest offers and pick the lowest-priced one with reliability >= 0.99."""
+    params: dict[str, str | int] = {"sort": "price", "limit": 10}
+    if gpu_filter:
+        params["gpu"] = gpu_filter
+    qs = urllib.parse.urlencode(params)
+    code, offers = api_request("GET", f"/offers?{qs}", api_key, timeout=20)
+    if code < 200 or code >= 300:
+        print(f"ERROR: Failed to fetch offers (HTTP {code}): {offers}", file=sys.stderr)
+        sys.exit(1)
+
+    items = offers.get("offers", offers) if isinstance(offers, dict) else offers
+    if not isinstance(items, list) or not items:
+        sys.exit(f"ERROR: No offers found for gpu_filter={gpu_filter!r}")
+
+    eligible = []
+    for item in items:
+        if not isinstance(item, dict) or item.get("id") is None:
+            continue
+        rel = item.get("reliability")
+        if rel is None or float(rel) >= 0.99:
+            eligible.append(item)
+
+    if not eligible:
+        sys.exit(
+            f"ERROR: No offers with reliability >= 0.99 found in top 10 for gpu_filter={gpu_filter!r}"
+        )
+
+    eligible.sort(key=lambda o: float(o.get("npr_per_hour", o.get("per_gpu_per_hour", 1e9))))
+    chosen = eligible[0]
+    chosen_id = int(chosen["id"])
+    print(
+        f"Auto-selected offer_id={chosen_id} "
+        f"(npr_per_hour={chosen.get('npr_per_hour')}, reliability={chosen.get('reliability')})"
+    )
+    return chosen_id
 
 
 def cmd_preflight(args: argparse.Namespace) -> None:
@@ -266,32 +372,58 @@ def cmd_preflight(args: argparse.Namespace) -> None:
 def cmd_rent(args: argparse.Namespace) -> None:
     api_key = get_api_key()
 
-    offer_raw = args.offer_id if args.offer_id is not None else os.environ.get("OFFER_ID", "")
-    template_raw = args.template_id if args.template_id is not None else os.environ.get("TEMPLATE_ID", "")
-    disk_raw = args.disk_gb if args.disk_gb is not None else os.environ.get("DISK_GB", "")
+    offer_raw = (args.offer_id if args.offer_id is not None else os.environ.get("OFFER_ID", "")).strip()
+    gpu_filter = (
+        args.gpu_filter if args.gpu_filter is not None else os.environ.get("GPU_FILTER", "")
+    ).strip()
+    template_raw = (
+        args.template_id if args.template_id is not None else os.environ.get("TEMPLATE_ID", "18")
+    ).strip() or "18"
+    disk_raw = args.disk_gb if args.disk_gb is not None else os.environ.get("DISK_GB", "10")
     stop_raw = (
         args.stop_after_minutes
         if args.stop_after_minutes is not None
-        else os.environ.get("STOP_AFTER_MINUTES", "")
+        else os.environ.get("STOP_AFTER_MINUTES", "10")
     )
-    ssh_raw = args.ssh_key_ids if args.ssh_key_ids is not None else os.environ.get("SSH_KEY_IDS", "")
+    ssh_raw = (args.ssh_key_ids if args.ssh_key_ids is not None else os.environ.get("SSH_KEY_IDS", "")).strip()
+
+    offer_id = parse_positive_int("offer_id", offer_raw) if offer_raw else select_cheapest_offer(api_key, gpu_filter)
+    template_id = parse_positive_int("template_id", template_raw)
+    disk_gb = parse_positive_int("disk_gb", disk_raw, minimum=10, maximum=1000)
+    stop_after_minutes = parse_positive_int("stop_after_minutes", stop_raw, minimum=10, maximum=10080)
+
+    if ssh_raw:
+        ssh_key_ids = parse_ssh_key_ids(ssh_raw)
+    else:
+        ssh_key_ids = [generate_and_register_ssh_key(api_key)]
 
     payload: dict[str, int | list[int]] = {
-        "offer_id": parse_positive_int("offer_id", offer_raw),
-        "template_id": parse_positive_int("template_id", template_raw),
-        "disk_gb": parse_positive_int("disk_gb", disk_raw),
-        "stop_after_minutes": parse_positive_int("stop_after_minutes", stop_raw),
+        "offer_id": offer_id,
+        "template_id": template_id,
+        "disk_gb": disk_gb,
+        "stop_after_minutes": stop_after_minutes,
+        "ssh_key_ids": ssh_key_ids,
     }
-
-    ssh_key_ids = parse_ssh_key_ids(ssh_raw)
-    if ssh_key_ids:
-        payload["ssh_key_ids"] = ssh_key_ids
 
     try:
         code, data = api_request("POST", "/instances", api_key, payload=payload, timeout=30)
     except urllib.error.URLError as exc:
         print(f"Rent failed with network error: {exc}", file=sys.stderr)
         sys.exit(1)
+
+    if code == 410 and isinstance(data, dict):
+        alternatives = data.get("alternatives")
+        if isinstance(alternatives, list) and alternatives:
+            alt = alternatives[0]
+            alt_id = alt.get("id") if isinstance(alt, dict) else alt
+            if alt_id is not None and str(alt_id).isdigit():
+                print(f"Offer {offer_id} returned HTTP 410 (offer_gone); retrying once with alternative offer_id={alt_id}")
+                payload["offer_id"] = int(alt_id)
+                try:
+                    code, data = api_request("POST", "/instances", api_key, payload=payload, timeout=30)
+                except urllib.error.URLError as exc:
+                    print(f"Retry rent failed with network error: {exc}", file=sys.stderr)
+                    sys.exit(1)
 
     if code < 200 or code >= 300:
         print(f"Rent failed with HTTP {code}: {data}", file=sys.stderr)
@@ -304,20 +436,15 @@ def cmd_rent(args: argparse.Namespace) -> None:
         sys.exit(f"ERROR: No instance id in response (keys: {keys})")
 
     # Persist immediately in both places so the kill-switch always finds it.
-    with open(INSTANCE_ID_FILE, "w", encoding="utf-8") as fh:
-        fh.write(str(inst_id))
-
-    github_output = os.environ.get("GITHUB_OUTPUT", "").strip()
-    if github_output:
-        with open(github_output, "a", encoding="utf-8") as fh:
-            fh.write(f"instance_id={inst_id}\n")
+    Path(INSTANCE_ID_FILE).write_text(str(inst_id), encoding="utf-8")
+    write_github_output("instance_id", inst_id)
 
     print(f"instance_id={inst_id}, status={inst.get('status')}")
 
 
 def cmd_wait(args: argparse.Namespace) -> None:
     api_key = get_api_key()
-    inst_id = resolve_instance_id(args.instance_id or "")
+    inst_id = resolve_saved_id(args.instance_id or "", "INSTANCE_ID", INSTANCE_ID_FILE)
     if not inst_id:
         sys.exit("ERROR: INSTANCE_ID is empty and no saved instance ID was found.")
 
@@ -388,105 +515,158 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
     local_out.mkdir(parents=True, exist_ok=True)
 
     ssh_key_env = os.environ.get("POWERPOD_SSH_KEY", "").strip()
-    key_path: Path | None = None
+    temp_key_path: Path | None = None
     try:
+        if ssh_key_env:
+            fd, tmp_name = tempfile.mkstemp(prefix="powerpod_id_", dir="/tmp")
+            os.close(fd)
+            temp_key_path = Path(tmp_name)
+            key_content = ssh_key_env if ssh_key_env.endswith("\n") else ssh_key_env + "\n"
+            temp_key_path.write_text(key_content, encoding="utf-8")
+            os.chmod(temp_key_path, stat.S_IRUSR | stat.S_IWUSR)
+            identity_path = temp_key_path
+        elif EPHEMERAL_KEY_PATH.is_file():
+            identity_path = EPHEMERAL_KEY_PATH
+        else:
+            sys.exit(
+                "ERROR: No SSH private key found (/tmp/pp_ci_key or POWERPOD_SSH_KEY secret)."
+            )
+
         ssh_opts = [
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null",
             "-o", "BatchMode=yes",
-            "-o", "ConnectTimeout=20",
+            "-o", "ConnectTimeout=15",
+            "-i", str(identity_path),
         ]
-        if ssh_key_env:
-            fd, tmp_name = tempfile.mkstemp(prefix="powerpod_id_", dir="/tmp")
-            os.close(fd)
-            key_path = Path(tmp_name)
-            key_content = ssh_key_env if ssh_key_env.endswith("\n") else ssh_key_env + "\n"
-            key_path.write_text(key_content, encoding="utf-8")
-            os.chmod(key_path, stat.S_IRUSR | stat.S_IWUSR)
-            ssh_opts.extend(["-i", str(key_path)])
-        else:
-            sys.exit(
-                "ERROR: POWERPOD_SSH_KEY secret is missing. Add your private SSH key "
-                "as the POWERPOD_SSH_KEY GitHub Actions secret before running remote renders."
-            )
-
         target = f"{user}@{host}"
-        scp_upload = [
-            "scp",
-            "-P", str(port),
-            *ssh_opts,
-            str(local_script),
-            f"{target}:{remote_script}",
-        ]
+
+        # SSH readiness retry loop (up to 6 attempts, 5s apart)
+        ssh_ready = False
+        for attempt in range(1, 7):
+            probe = subprocess.run(
+                ["ssh", "-p", str(port), *ssh_opts, target, "true"],
+                capture_output=True,
+                text=True,
+            )
+            if probe.returncode == 0:
+                print(f"SSH ready on attempt {attempt}/6.")
+                ssh_ready = True
+                break
+            print(f"SSH not ready (attempt {attempt}/6), retrying in 5s...")
+            if attempt < 6:
+                time.sleep(5)
+        if not ssh_ready:
+            sys.exit("ERROR: SSH did not become ready after 6 attempts.")
+
         print(f"Uploading {local_script.name} -> {remote_script}")
-        subprocess.run(scp_upload, check=True)
+        subprocess.run(
+            ["scp", "-P", str(port), *ssh_opts, str(local_script), f"{target}:{remote_script}"],
+            check=True,
+        )
 
         remote_cmd = (
-            f"rm -rf {shlex.quote(remote_out)} && mkdir -p {shlex.quote(remote_out)} && "
-            f"blender --background --python {shlex.quote(remote_script)} -- --out {shlex.quote(remote_out)}"
+            "set -e; "
+            f"rm -rf {shlex.quote(remote_out)} && mkdir -p {shlex.quote(remote_out)}; "
+            'BLENDER_BIN="$(command -v blender || find /opt /usr -maxdepth 3 -name blender -type f 2>/dev/null | head -n1)"; '
+            'if [ -z "$BLENDER_BIN" ]; then echo "ERROR: blender binary not found" >&2; exit 1; fi; '
+            'echo "Using blender binary: $BLENDER_BIN"; '
+            'if [ -e /dev/nvidia0 ] || command -v nvidia-smi >/dev/null 2>&1; then '
+            'export __GLX_VENDOR_LIBRARY_NAME=nvidia; '
+            'echo "NVIDIA device detected: __GLX_VENDOR_LIBRARY_NAME=nvidia"; '
+            'fi; '
+            f'"$BLENDER_BIN" --background --python {shlex.quote(remote_script)} -- --out {shlex.quote(remote_out)}'
         )
-        ssh_exec = [
-            "ssh",
-            "-p", str(port),
-            *ssh_opts,
-            target,
-            remote_cmd,
-        ]
         print("Running headless Blender vertical-slice benchmark...")
-        subprocess.run(ssh_exec, check=True)
+        subprocess.run(["ssh", "-p", str(port), *ssh_opts, target, remote_cmd], check=True)
 
-        scp_download = [
-            "scp",
-            "-r",
-            "-P", str(port),
-            *ssh_opts,
-            f"{target}:{remote_out}/.",
-            str(local_out),
-        ]
         print(f"Downloading {remote_out}/ -> {local_out}/")
-        subprocess.run(scp_download, check=True)
+        subprocess.run(
+            ["scp", "-r", "-P", str(port), *ssh_opts, f"{target}:{remote_out}/.", str(local_out)],
+            check=True,
+        )
 
         downloaded = sorted(p.name for p in local_out.iterdir())
         print(f"Downloaded {len(downloaded)} artifact file(s): {downloaded}")
     finally:
-        if key_path is not None and key_path.exists():
-            key_path.unlink(missing_ok=True)
+        if temp_key_path is not None and temp_key_path.exists():
+            temp_key_path.unlink(missing_ok=True)
+
+
+def cleanup_ephemeral_ssh_key(api_key: str, ssh_key_id: str) -> None:
+    """Delete ephemeral SSH key from PowerPod and remove local temp key files."""
+    if ssh_key_id:
+        if not api_key:
+            print(
+                f"WARNING: POWERPOD_API_KEY missing; cannot delete ephemeral SSH key {ssh_key_id}.",
+                file=sys.stderr,
+            )
+        else:
+            encoded_key_id = urllib.parse.quote(ssh_key_id, safe="")
+            for attempt in range(1, 4):
+                try:
+                    code, data = api_request("DELETE", f"/ssh-keys/{encoded_key_id}", api_key)
+                    if 200 <= code < 300 or code == 404:
+                        print(f"SSH key cleanup attempt {attempt}: HTTP {code} - key {ssh_key_id} removed.")
+                        break
+                    print(f"SSH key cleanup attempt {attempt} failed: HTTP {code} {data}", file=sys.stderr)
+                except urllib.error.URLError as exc:
+                    print(f"SSH key cleanup attempt {attempt} network error: {exc}", file=sys.stderr)
+                if attempt < 3:
+                    time.sleep(3)
+
+    EPHEMERAL_KEY_PATH.unlink(missing_ok=True)
+    EPHEMERAL_PUB_PATH.unlink(missing_ok=True)
 
 
 def cmd_destroy(args: argparse.Namespace) -> None:
-    inst_id = resolve_instance_id(args.instance_id or "")
+    inst_id = resolve_saved_id(args.instance_id or "", "INSTANCE_ID", INSTANCE_ID_FILE)
+    ssh_key_id = resolve_saved_id(args.ssh_key_id or "", "SSH_KEY_ID", SSH_KEY_ID_FILE)
+    api_key = os.environ.get("POWERPOD_API_KEY", "").strip()
+
+    destroy_failed = False
     if not inst_id:
         print("No instance_id found (check_only mode or rent did not create an instance). Nothing to destroy.")
-        sys.exit(0)
-
-    api_key = os.environ.get("POWERPOD_API_KEY", "").strip()
-    if not api_key:
-        sys.exit(
+    elif not api_key:
+        print(
             f"CRITICAL: POWERPOD_API_KEY is missing! Cannot destroy instance {inst_id}. "
-            "Destroy it manually in https://powerpod.si/app#instances immediately."
+            "Destroy it manually in https://powerpod.si/app#instances immediately.",
+            file=sys.stderr,
         )
+        destroy_failed = True
+    else:
+        encoded_id = urllib.parse.quote(inst_id, safe="")
+        destroyed = False
+        for attempt in range(1, 4):
+            try:
+                code, data = api_request("POST", f"/instances/{encoded_id}/destroy", api_key)
+                if 200 <= code < 300:
+                    print(f"Destroy attempt {attempt}: HTTP {code} - instance {inst_id} destroyed.")
+                    destroyed = True
+                    break
+                if code == 404:
+                    print(f"Destroy attempt {attempt}: HTTP 404 - instance {inst_id} already gone.")
+                    destroyed = True
+                    break
+                print(f"Destroy attempt {attempt} failed: HTTP {code} {data}", file=sys.stderr)
+            except urllib.error.URLError as exc:
+                print(f"Destroy attempt {attempt} network error: {exc}", file=sys.stderr)
 
-    encoded_id = urllib.parse.quote(inst_id, safe="")
-    for attempt in range(1, 4):
-        try:
-            code, data = api_request("POST", f"/instances/{encoded_id}/destroy", api_key)
-            if 200 <= code < 300:
-                print(f"Destroy attempt {attempt}: HTTP {code} - instance {inst_id} destroyed.")
-                sys.exit(0)
-            if code == 404:
-                print(f"Destroy attempt {attempt}: HTTP 404 - instance {inst_id} already gone.")
-                sys.exit(0)
-            print(f"Destroy attempt {attempt} failed: HTTP {code} {data}", file=sys.stderr)
-        except urllib.error.URLError as exc:
-            print(f"Destroy attempt {attempt} network error: {exc}", file=sys.stderr)
+            if attempt < 3:
+                time.sleep(5)
 
-        if attempt < 3:
-            time.sleep(5)
+        if not destroyed:
+            print(
+                f"CRITICAL: Failed to destroy instance {inst_id} after 3 attempts! "
+                "Destroy it manually in https://powerpod.si/app#instances immediately.",
+                file=sys.stderr,
+            )
+            destroy_failed = True
 
-    sys.exit(
-        f"CRITICAL: Failed to destroy instance {inst_id} after 3 attempts! "
-        "Destroy it manually in https://powerpod.si/app#instances immediately."
-    )
+    cleanup_ephemeral_ssh_key(api_key, ssh_key_id)
+
+    if destroy_failed:
+        sys.exit(1)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -498,10 +678,11 @@ def build_parser() -> argparse.ArgumentParser:
     p_preflight.set_defaults(func=cmd_preflight)
 
     p_rent = subparsers.add_parser("rent", help="Rent a PowerPod instance")
-    p_rent.add_argument("--offer-id", default=None, help="Positive integer offer_id")
-    p_rent.add_argument("--template-id", default=None, help="Positive integer template_id")
-    p_rent.add_argument("--disk-gb", default=None, help="Positive integer disk_gb")
-    p_rent.add_argument("--stop-after-minutes", default=None, help="Positive integer stop_after_minutes")
+    p_rent.add_argument("--offer-id", default=None, help="Optional positive integer offer_id (auto-picks if blank)")
+    p_rent.add_argument("--gpu-filter", default=None, help="GPU filter for auto offer selection")
+    p_rent.add_argument("--template-id", default=None, help="Positive integer template_id (default 18)")
+    p_rent.add_argument("--disk-gb", default=None, help="Integer disk_gb (10..1000)")
+    p_rent.add_argument("--stop-after-minutes", default=None, help="Integer stop_after_minutes (10..10080)")
     p_rent.add_argument("--ssh-key-ids", default=None, help="Optional comma-separated integer SSH key IDs")
     p_rent.set_defaults(func=cmd_rent)
 
@@ -526,8 +707,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_remote.set_defaults(func=cmd_run_remote)
 
-    p_destroy = subparsers.add_parser("destroy", help="Destroy a PowerPod instance with retries")
+    p_destroy = subparsers.add_parser("destroy", help="Destroy a PowerPod instance and clean up ephemeral SSH key")
     p_destroy.add_argument("--instance-id", default=None, help="PowerPod instance ID")
+    p_destroy.add_argument("--ssh-key-id", default=None, help="Ephemeral PowerPod SSH key ID")
     p_destroy.set_defaults(func=cmd_destroy)
 
     return parser
