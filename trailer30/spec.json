@@ -26,7 +26,7 @@
       "id": "shot_03_stadium",
       "frame_start": 181,
       "frame_end": 324,
-      "hero_frame": 252,
+      "hero_frame": 224,
       "fps_mode": 24,
       "shutter": 0.50,
       "description": "Wide stadium hype beat with floating level numbers"
@@ -35,7 +35,7 @@
       "id": "shot_04_bedroom",
       "frame_start": 325,
       "frame_end": 564,
-      "hero_frame": 444,
+      "hero_frame": 486,
       "fps_mode": 12,
       "shutter": 0.25,
       "description": "Intimate bedroom beat on twos with expressive marshmallow-head reactions"
