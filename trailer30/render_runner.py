@@ -161,6 +161,52 @@ def main() -> None:
         per_shot_seconds[shot_id] = elapsed
         print(f"[RUNNER] Rendered {shot_id} ({args.mode}) in {elapsed:.3f}s")
 
+    if args.mode == "contact_sheet" and output_files:
+        try:
+            grid_name = "contact_sheet_grid.png"
+            grid_path = out_dir / grid_name
+            png_paths = [out_dir / rel for rel in output_files if rel.lower().endswith(".png")][:6]
+            if png_paths:
+                first_img = bpy.data.images.load(str(png_paths[0]), check_existing=False)
+                tile_w, tile_h = int(first_img.size[0]), int(first_img.size[1])
+                cols, rows = 3, 2
+                grid_w, grid_h = tile_w * cols, tile_h * rows
+                grid_img = bpy.data.images.new(
+                    name="ContactSheetGrid", width=grid_w, height=grid_h, alpha=True
+                )
+                grid_buf = [0.05, 0.05, 0.07, 1.0] * (grid_w * grid_h)
+                row_stride = grid_w * 4
+                tile_row_stride = tile_w * 4
+
+                loaded = [first_img]
+                for p in png_paths[1:]:
+                    loaded.append(bpy.data.images.load(str(p), check_existing=False))
+
+                for idx, img in enumerate(loaded):
+                    if int(img.size[0]) != tile_w or int(img.size[1]) != tile_h:
+                        img.scale(tile_w, tile_h)
+                    pixels = list(img.pixels[:])
+                    col = idx % cols
+                    row_from_top = idx // cols
+                    row_from_bottom = (rows - 1) - row_from_top
+                    dst_x = col * tile_w * 4
+                    dst_y_base = row_from_bottom * tile_h
+                    for y in range(tile_h):
+                        src_start = y * tile_row_stride
+                        dst_start = (dst_y_base + y) * row_stride + dst_x
+                        grid_buf[dst_start : dst_start + tile_row_stride] = pixels[
+                            src_start : src_start + tile_row_stride
+                        ]
+
+                grid_img.pixels.foreach_set(grid_buf)
+                grid_img.filepath_raw = str(grid_path)
+                grid_img.file_format = "PNG"
+                grid_img.save()
+                output_files.append(grid_name)
+                print(f"[RUNNER] Wrote 3x2 grid {grid_path}")
+        except Exception as exc:
+            print(f"[RUNNER] Warning: failed to stitch contact_sheet_grid.png ({exc}); continuing.")
+
     total_seconds = round(time.perf_counter() - t_all, 4)
     metrics = {
         "blender_version": bpy.app.version_string,

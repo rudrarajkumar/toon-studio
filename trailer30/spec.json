@@ -44,7 +44,7 @@
       "id": "shot_05_alley_jump",
       "frame_start": 565,
       "frame_end": 648,
-      "hero_frame": 606,
+      "hero_frame": 632,
       "fps_mode": 24,
       "shutter": 0.55,
       "description": "Dynamic alley jump and 180-degree crowd snap-turn"
