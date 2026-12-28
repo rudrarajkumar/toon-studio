@@ -1,0 +1,110 @@
+name: Render PowerPod (Kill-Switch Guard)
+
+on:
+  workflow_dispatch:
+    inputs:
+      offer_id:
+        description: "PowerPod offer_id to rent"
+        required: true
+        type: string
+      template_id:
+        description: "PowerPod template_id"
+        required: true
+        type: string
+      disk_gb:
+        description: "Disk size in GB"
+        required: true
+        default: "20"
+        type: string
+      stop_after_minutes:
+        description: "Hard server-side auto-stop timer in minutes"
+        required: true
+        default: "10"
+        type: string
+      max_wait_minutes:
+        description: "Max workflow poll time before forcing destroy"
+        required: true
+        default: "10"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: powerpod-render
+  cancel-in-progress: false
+
+jobs:
+  render-and-destroy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Rent PowerPod instance
+        id: rent
+        env:
+          POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          OFFER_ID: ${{ inputs.offer_id }}
+          TEMPLATE_ID: ${{ inputs.template_id }}
+          DISK_GB: ${{ inputs.disk_gb }}
+          STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+        run: |
+          set -euo pipefail
+          test -n "$POWERPOD_KEY"
+
+          RESP=$(curl -fsS -X POST "https://powerpod.si/api/v1/instances" \
+            -H "Authorization: Bearer ${POWERPOD_KEY}" \
+            -H "Content-Type: application/json" \
+            -d "{
+              \"offer_id\": \"${OFFER_ID}\",
+              \"template_id\": \"${TEMPLATE_ID}\",
+              \"disk_gb\": ${DISK_GB},
+              \"stop_after_minutes\": ${STOP_AFTER_MINUTES}
+            }")
+
+          printf '%s\n' "$RESP"
+          INSTANCE_ID=$(printf '%s' "$RESP" | python3 -c "import sys, json; d=json.load(sys.stdin); print(d.get('id') or d.get('instance',{}).get('id') or '')")
+          test -n "$INSTANCE_ID"
+          echo "instance_id=${INSTANCE_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Poll instance status
+        id: render
+        env:
+          POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
+        run: |
+          set -euo pipefail
+          DEADLINE=$(( $(date +%s) + MAX_WAIT_MINUTES * 60 ))
+
+          while [ "$(date +%s)" -lt "$DEADLINE" ]; do
+            INFO=$(curl -fsS "https://powerpod.si/api/v1/instances/${INSTANCE_ID}" \
+              -H "Authorization: Bearer ${POWERPOD_KEY}")
+            STATUS=$(printf '%s' "$INFO" | python3 -c "import sys, json; d=json.load(sys.stdin); inst=d.get('instance', d); print(inst.get('status') or 'unknown')")
+            echo "Status: ${STATUS}"
+            if [ "$STATUS" = "stopped" ] || [ "$STATUS" = "terminated" ] || [ "$STATUS" = "destroyed" ]; then
+              break
+            fi
+            sleep 30
+          done
+
+      - name: Kill-switch destroy (always runs)
+        if: always()
+        env:
+          POWERPOD_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${INSTANCE_ID}" ]; then
+            echo "No instance_id created; nothing to destroy."
+            exit 0
+          fi
+
+          CODE=$(curl -s -o /tmp/destroy_resp.txt -w "%{http_code}" -X POST \
+            "https://powerpod.si/api/v1/instances/${INSTANCE_ID}/destroy" \
+            -H "Authorization: Bearer ${POWERPOD_KEY}")
+          echo "Destroy HTTP: ${CODE}"
+          cat /tmp/destroy_resp.txt || true
