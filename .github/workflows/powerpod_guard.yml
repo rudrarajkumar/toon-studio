@@ -22,7 +22,7 @@ on:
         default: ""
         type: string
       template_id:
-        description: "Integer PowerPod template_id (required only for rent_and_destroy)"
+        description: "Integer PowerPod template_id (18 = Blender (3D rendering); required only for rent_and_destroy)"
         required: false
         default: ""
         type: string
@@ -91,10 +91,19 @@ jobs:
           MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
         run: python3 scripts/powerpod_ci.py wait
 
-      - name: Run render workload (placeholder for SSH + Blender step)
+      - name: Run Ticket 1 Blender vertical slice over SSH
         if: inputs.mode == 'rent_and_destroy'
-        run: |
-          echo "Instance is running and ready. Wire SSH + Blender command here before production runs."
+        env:
+          POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+        run: python3 scripts/powerpod_ci.py run-remote
+
+      - name: Upload ticket1-renders artifact
+        if: always() && hashFiles('ticket1_out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ticket1-renders
+          path: ticket1_out/
+          if-no-files-found: ignore
 
       - name: Kill-switch destroy (always runs)
         if: always()
