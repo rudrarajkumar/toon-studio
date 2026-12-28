@@ -1,0 +1,104 @@
+name: Render PowerPod (Kill-Switch Guard)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check_only = FREE (₹0). rent_and_destroy = spends credits."
+        required: true
+        default: "check_only"
+        type: choice
+        options:
+          - check_only
+          - rent_and_destroy
+      gpu_filter:
+        description: "GPU name for check_only offer search (e.g. RTX 4070)"
+        required: false
+        default: "RTX 4070"
+        type: string
+      offer_id:
+        description: "Integer PowerPod offer_id (required only for rent_and_destroy)"
+        required: false
+        default: ""
+        type: string
+      template_id:
+        description: "Integer PowerPod template_id (required only for rent_and_destroy)"
+        required: false
+        default: ""
+        type: string
+      disk_gb:
+        description: "Disk size in GB (10 keeps reserve low for tests)"
+        required: false
+        default: "10"
+        type: string
+      stop_after_minutes:
+        description: "Hard server-side auto-stop timer in minutes"
+        required: false
+        default: "10"
+        type: string
+      max_wait_minutes:
+        description: "Max minutes to wait for boot before aborting + destroying"
+        required: false
+        default: "8"
+        type: string
+      ssh_key_ids:
+        description: "Optional comma-separated integer SSH key IDs (e.g. 7)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: powerpod-render
+  cancel-in-progress: false
+
+jobs:
+  powerpod-runner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Free read-only preflight (₹0.00)
+        if: inputs.mode == 'check_only'
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
+        run: python3 scripts/powerpod_ci.py preflight
+
+      - name: Rent PowerPod instance
+        id: rent
+        if: inputs.mode == 'rent_and_destroy'
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          OFFER_ID: ${{ inputs.offer_id }}
+          TEMPLATE_ID: ${{ inputs.template_id }}
+          DISK_GB: ${{ inputs.disk_gb }}
+          STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+          SSH_KEY_IDS: ${{ inputs.ssh_key_ids }}
+        run: python3 scripts/powerpod_ci.py rent
+
+      - name: Wait until instance is running
+        id: wait_ready
+        if: inputs.mode == 'rent_and_destroy'
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
+        run: python3 scripts/powerpod_ci.py wait
+
+      - name: Run render workload (placeholder for SSH + Blender step)
+        if: inputs.mode == 'rent_and_destroy'
+        run: |
+          echo "Instance is running and ready. Wire SSH + Blender command here before production runs."
+
+      - name: Kill-switch destroy (always runs)
+        if: always()
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+        run: python3 scripts/powerpod_ci.py destroy
