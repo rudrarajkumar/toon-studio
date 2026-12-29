@@ -467,7 +467,7 @@ export async function buildAlleyScene() {
 
   // Alley sun: L = (-0.270, +0.862, +0.431) -> left wall shadow stops at X = -0.33m, bathing Hero (+0.45m), back logo & crowd in warm sunlight!
   const setAlleySun = (focusX, focusZ) => {
-    sun.position.set(focusX - 7.5, 24.0, focusZ + 12.0);
+    sun.position.set(focusX - 5.2, 24.0, focusZ + 12.0);
     sun.target.position.set(focusX, 0, focusZ);
     sun.target.updateMatrixWorld();
   };
@@ -680,7 +680,7 @@ export async function buildAlleyScene() {
   const rng = mulberry32(505);
   const shirtPalette = ['#EF4444', '#3B82F6', '#F59E0B', '#14B8A6', '#8B5CF6', '#F97316', '#EC4899', '#22C55E', '#6366F1', '#EAB308', '#0EA5E9'];
   const pantsPalette = ['#2E4A7D', '#334155', '#3F3F46', '#1E3A5F', '#475569'];
-  const hairPalette = ['#1A1A20', '#4A2E1B', '#7C4A26', '#C27829', '#D1D5DB', '#2B2D42', '#9A3412', '#6B4423', '#D4A373', '#374151'];
+  const hairPalette = ['#1A1A20', '#4A2E1B', '#7C4A26', '#C27829', '#5C2E1F', '#2B2D42', '#9A3412', '#6B4423', '#D4A373', '#374151'];
   const shoePalette = ['#334155', '#2563EB', '#D97706', '#0D9488', '#E11D48', '#6D28D9'];
   const exprCycle = ['cheer', 'happy', 'shock', 'cheer', 'confident', 'panic'];
   const staggeredLevels = { 1: '31', 4: '72', 7: '45', 10: '18' };
@@ -703,7 +703,7 @@ export async function buildAlleyScene() {
       const pz = rz + (rng() * 0.36 - 0.18);
       const h = 1.16 + rng() * 0.16;
       const hStyle = CROWD_HAIR_STYLES[idx % CROWD_HAIR_STYLES.length];
-      const hColor = hStyle === 'elder_tufts' ? '#D1D5DB' : hairPalette[(idx * 3 + 1) % hairPalette.length];
+      const hColor = hStyle === 'elder_tufts' ? '#B8C0CC' : hairPalette[(idx * 3 + 1) % hairPalette.length];
       const allowStache = MUSTACHE_ALLOWED.has(hStyle);
       const fan = createCharacter({
         height: h,

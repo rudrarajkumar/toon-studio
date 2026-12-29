@@ -308,7 +308,12 @@ def _estimate_transfer_penalty(offer: dict, dl_gb: float = 0.5, ul_gb: float = 0
     return dl_rate * dl_gb + ul_rate * ul_gb
 
 
-def _check_strict_offer_eligibility(offer: dict, gpu_filter: str) -> str | None:
+def _check_strict_offer_eligibility(
+    offer: dict,
+    gpu_filter: str,
+    max_hourly: float | None = None,
+    min_disk_bw: float | None = None,
+) -> str | None:
     """Return rejection reason if offer fails any strict safety/cost rule, else None."""
     bad_reason = _matches_bad_host(offer, gpu_filter)
     if bad_reason:
@@ -336,8 +341,15 @@ def _check_strict_offer_eligibility(offer: dict, gpu_filter: str) -> str | None:
     if hourly is None:
         return "missing npr_per_hour"
     gpu_name = str(offer.get("gpu") or gpu_filter or "").lower()
-    if "4060 ti" in gpu_name and float(hourly) > 22.0:
+    if max_hourly is not None and float(hourly) > max_hourly:
+        return f"npr_per_hour={hourly} > {max_hourly:g}"
+    if max_hourly is None and "4060 ti" in gpu_name and float(hourly) > 22.0:
         return f"npr_per_hour={hourly} > 22"
+
+    if min_disk_bw is not None:
+        disk_bw = offer.get("disk_bw_mbs")
+        if disk_bw is None or float(disk_bw) < min_disk_bw:
+            return f"disk_bw_mbs={disk_bw} < {min_disk_bw:g}"
 
     inet_down = offer.get("inet_down_mbps")
     if inet_down is not None and float(inet_down) > 0.0 and float(inet_down) < 100.0:
@@ -346,7 +358,13 @@ def _check_strict_offer_eligibility(offer: dict, gpu_filter: str) -> str | None:
     return None
 
 
-def select_eligible_offers(api_key: str, gpu_filter: str, disk_gb: int = 10) -> list[dict]:
+def select_eligible_offers(
+    api_key: str,
+    gpu_filter: str,
+    disk_gb: int = 10,
+    max_hourly: float | None = None,
+    min_disk_bw: float | None = None,
+) -> list[dict]:
     """Query cheapest offers and return strictly-vetted offers ranked by estimated reserve+transfer cost."""
     params: dict[str, str | int] = {"sort": "price", "limit": 10}
     if gpu_filter:
@@ -365,7 +383,9 @@ def select_eligible_offers(api_key: str, gpu_filter: str, disk_gb: int = 10) -> 
     for item in items:
         if not isinstance(item, dict) or item.get("id") is None:
             continue
-        reason = _check_strict_offer_eligibility(item, gpu_filter)
+        reason = _check_strict_offer_eligibility(
+            item, gpu_filter, max_hourly=max_hourly, min_disk_bw=min_disk_bw
+        )
         if reason:
             print(f"REJECTED offer_id={item['id']} ({reason})")
             continue
@@ -373,7 +393,9 @@ def select_eligible_offers(api_key: str, gpu_filter: str, disk_gb: int = 10) -> 
 
     if not eligible:
         sys.exit(
-            f"ERROR: Zero offers passed strict hard filters (rel>=0.99, dl/ul<=2 NPR/GB, hourly<=22, down>=100 Mbps) "
+            f"ERROR: Zero offers passed strict hard filters (rel>=0.99, dl/ul<=2 NPR/GB, "
+            f"hourly<={max_hourly if max_hourly is not None else 22}, "
+            f"disk_bw>={min_disk_bw if min_disk_bw is not None else 0}, down>=100 Mbps) "
             f"for gpu_filter={gpu_filter!r}. Aborting with ₹0.00 spent."
         )
 
@@ -392,7 +414,8 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
     chosen_id = int(chosen["id"])
     print(
         f"Auto-selected offer_id={chosen_id} "
-        f"(npr_per_hour={chosen.get('npr_per_hour')}, "
+        f"(gpu={chosen.get('gpu')}, "
+        f"npr_per_hour={chosen.get('npr_per_hour')}, "
         f"npr_per_gb_download={chosen.get('npr_per_gb_download')}, "
         f"npr_per_gb_upload={chosen.get('npr_per_gb_upload')}, "
         f"reliability={chosen.get('reliability')}, "
@@ -515,10 +538,21 @@ def cmd_rent(args: argparse.Namespace) -> None:
     disk_gb = parse_positive_int("disk_gb", disk_raw, minimum=10, maximum=1000)
     stop_after_minutes = parse_positive_int("stop_after_minutes", stop_raw, minimum=10, maximum=10080)
 
+    max_hourly_raw = os.environ.get("MAX_HOURLY", "").strip()
+    min_disk_bw_raw = os.environ.get("MIN_DISK_BW", "").strip()
+    max_hourly = float(max_hourly_raw) if max_hourly_raw else None
+    min_disk_bw = float(min_disk_bw_raw) if min_disk_bw_raw else None
+
     if offer_raw:
         candidates = [{"id": parse_positive_int("offer_id", offer_raw)}]
     else:
-        candidates = select_eligible_offers(api_key, gpu_filter, disk_gb=disk_gb)[:2]
+        candidates = select_eligible_offers(
+            api_key,
+            gpu_filter,
+            disk_gb=disk_gb,
+            max_hourly=max_hourly,
+            min_disk_bw=min_disk_bw,
+        )[:2]
 
     if ssh_raw:
         ssh_key_ids = parse_ssh_key_ids(ssh_raw)
@@ -531,7 +565,8 @@ def cmd_rent(args: argparse.Namespace) -> None:
         offer_id = int(offer["id"])
         print(
             f"Attempting offer {idx + 1}/{len(candidates)}: offer_id={offer_id} "
-            f"(npr_per_hour={offer.get('npr_per_hour')}, "
+            f"(gpu={offer.get('gpu')}, "
+            f"npr_per_hour={offer.get('npr_per_hour')}, "
             f"npr_per_gb_download={offer.get('npr_per_gb_download')}, "
             f"npr_per_gb_upload={offer.get('npr_per_gb_upload')}, "
             f"reliability={offer.get('reliability')}, "
@@ -974,6 +1009,242 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             local_urls_path.unlink(missing_ok=True)
 
 
+def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
+    """Upload threejs_poc + kei_logo.png, extract Kenney GLBs, run run_gpu_pod.sh remotely, download outputs."""
+    ssh_info_path = Path(args.ssh_info or SSH_INFO_FILE)
+    if not ssh_info_path.is_file():
+        sys.exit(f"ERROR: SSH metadata file not found: {ssh_info_path}")
+
+    ssh_meta = json.loads(ssh_info_path.read_text(encoding="utf-8"))
+    host = str(ssh_meta.get("host") or "").strip()
+    user = str(ssh_meta.get("user") or "root").strip()
+    port = int(ssh_meta.get("port") or 22)
+    proxy_jump = str(ssh_meta.get("proxy_jump") or "").strip()
+    if not host:
+        sys.exit("ERROR: SSH metadata is missing 'host'.")
+
+    print(f"SSH target: {user}@{host}:{port}" + (f" (proxy_jump={proxy_jump})" if proxy_jump else ""))
+    if host in BAD_HOST_IPS:
+        print(f"WARNING: Instance resolved to known-bad host IP {host}.", file=sys.stderr)
+
+    frames = parse_positive_int("frames", str(args.frames or os.environ.get("FRAMES", "120")), minimum=1, maximum=1200)
+    local_poc_dir = Path(args.threejs_dir).resolve()
+    if not local_poc_dir.is_dir():
+        sys.exit(f"ERROR: Local threejs_poc directory not found: {local_poc_dir}")
+    repo_root = local_poc_dir.parent
+    local_logo = repo_root / "trailer30" / "assets" / "kei_logo.png"
+    if not local_logo.is_file():
+        local_logo = repo_root / "kei_logo.png"
+
+    remote_root = "/tmp/toon_studio_gpu"
+    remote_tar = "/tmp/threejs_poc_bundle.tar.gz"
+    remote_assets_dir = "/tmp/kenney_assets"
+    remote_urls_json = "/tmp/kenney_asset_urls.json"
+    remote_out = "/tmp/threejs_gpu_out"
+    local_out = Path(args.out_dir)
+    local_out.mkdir(parents=True, exist_ok=True)
+
+    ssh_key_env = os.environ.get("POWERPOD_SSH_KEY", "").strip()
+    temp_key_path: Path | None = None
+    local_tar_path: Path | None = None
+    local_urls_path: Path | None = None
+    try:
+        if ssh_key_env:
+            fd, tmp_name = tempfile.mkstemp(prefix="powerpod_id_", dir="/tmp")
+            os.close(fd)
+            temp_key_path = Path(tmp_name)
+            temp_key_path.write_text(
+                ssh_key_env if ssh_key_env.endswith("\n") else ssh_key_env + "\n",
+                encoding="utf-8",
+            )
+            os.chmod(temp_key_path, 0o600)
+            identity_path = temp_key_path
+        elif EPHEMERAL_KEY_PATH.is_file():
+            identity_path = EPHEMERAL_KEY_PATH
+        else:
+            sys.exit("ERROR: No SSH private key found (/tmp/pp_ci_key or POWERPOD_SSH_KEY secret).")
+
+        def _ensure_key_perms() -> None:
+            if not identity_path.is_file():
+                sys.exit(f"ERROR: SSH identity file missing: {identity_path}")
+            os.chmod(identity_path, 0o600)
+
+        ssh_opts = [
+            "-i", str(identity_path),
+            "-o", "IdentitiesOnly=yes",
+            "-o", "BatchMode=yes",
+            "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null",
+            "-o", "ConnectTimeout=10",
+        ]
+        if proxy_jump:
+            ssh_opts.extend(["-J", proxy_jump])
+        target = f"{user}@{host}"
+
+        # SSH readiness loop (identical to run-remote)
+        ssh_ready = False
+        attached_post_boot = False
+        for attempt in range(1, 13):
+            _ensure_key_perms()
+            probe = subprocess.run(
+                ["ssh", "-p", str(port), *ssh_opts, target, "true"],
+                capture_output=True,
+                text=True,
+            )
+            if probe.returncode == 0:
+                print(f"SSH ready on attempt {attempt}/12.")
+                ssh_ready = True
+                break
+            err_msg = (probe.stderr or probe.stdout or "").strip()
+            print(f"SSH not ready (attempt {attempt}/12, rc={probe.returncode}): {err_msg}")
+            is_perm_denied = "permission denied" in err_msg.lower()
+            if attempt == 2 and is_perm_denied and not attached_post_boot:
+                api_key = os.environ.get("POWERPOD_API_KEY", "").strip()
+                inst_id = resolve_saved_id("", "INSTANCE_ID", INSTANCE_ID_FILE)
+                ssh_key_id = resolve_saved_id("", "SSH_KEY_ID", SSH_KEY_ID_FILE)
+                if api_key and inst_id and ssh_key_id and ssh_key_id.isdigit():
+                    print(f"Permission denied on attempt 2; attaching ssh_key_id={ssh_key_id}...")
+                    attached_post_boot = True
+                    try:
+                        code, data = api_request(
+                            "POST",
+                            f"/instances/{urllib.parse.quote(inst_id, safe='')}/ssh-keys",
+                            api_key,
+                            payload={"ssh_key_id": int(ssh_key_id)},
+                            timeout=20,
+                        )
+                        print(f"Post-boot SSH key attach: HTTP {code} {data}")
+                    except urllib.error.URLError as exc:
+                        print(f"Post-boot SSH key attach network error: {exc}", file=sys.stderr)
+            elif attempt == 4 and is_perm_denied:
+                sys.exit("ERROR: SSH Permission denied persisted through attempt 4; aborting early.")
+            if attempt < 12:
+                time.sleep(10)
+        if not ssh_ready:
+            sys.exit("ERROR: SSH did not become ready after 12 attempts (120s).")
+
+        # Pack threejs_poc + kei_logo.png (no node_modules)
+        fd_tar, tar_name = tempfile.mkstemp(prefix="threejs_poc_", suffix=".tar.gz", dir="/tmp")
+        os.close(fd_tar)
+        local_tar_path = Path(tar_name)
+        tar_items = ["threejs_poc"]
+        if local_logo.is_file():
+            tar_items.append(str(local_logo.relative_to(repo_root)))
+        print(f"Packing {tar_items} -> {local_tar_path}")
+        subprocess.run(
+            [
+                "tar",
+                "--exclude=node_modules",
+                "--exclude=*.pyc",
+                "-czf",
+                str(local_tar_path),
+                "-C",
+                str(repo_root),
+                *tar_items,
+            ],
+            check=True,
+        )
+
+        print(f"Uploading {local_tar_path.name} -> {remote_tar}")
+        _ensure_key_perms()
+        subprocess.run(
+            ["scp", "-P", str(port), *ssh_opts, str(local_tar_path), f"{target}:{remote_tar}"],
+            check=True,
+        )
+
+        asset_entries = resolve_assets_v1_urls("shot_01_skyline,shot_05_alley_jump")
+        if asset_entries:
+            fd_u, u_name = tempfile.mkstemp(prefix="kenney_urls_", suffix=".json", dir="/tmp")
+            os.close(fd_u)
+            local_urls_path = Path(u_name)
+            local_urls_path.write_text(json.dumps(asset_entries), encoding="utf-8")
+            print(f"Uploading signed URL manifest ({len(asset_entries)} assets) -> {remote_urls_json}")
+            _ensure_key_perms()
+            subprocess.run(
+                ["scp", "-P", str(port), *ssh_opts, str(local_urls_path), f"{target}:{remote_urls_json}"],
+                check=True,
+            )
+
+        extract_block = ""
+        if asset_entries:
+            extract_py = "\n".join([
+                "import json, pathlib, subprocess, zipfile",
+                f"out = pathlib.Path({remote_assets_dir!r})",
+                "out.mkdir(parents=True, exist_ok=True)",
+                f"urls_path = pathlib.Path({remote_urls_json!r})",
+                "items = json.loads(urls_path.read_text(encoding='utf-8'))",
+                "for it in items:",
+                "    name, url = it['name'], it['url']",
+                "    dst = out / name",
+                "    print('[ASSET DL]', name, flush=True)",
+                "    subprocess.run(['curl', '-fsSL', '-L', '-o', str(dst), url], check=True)",
+                "    if name.lower().endswith('.zip'):",
+                "        sub = out / pathlib.Path(name).stem",
+                "        sub.mkdir(parents=True, exist_ok=True)",
+                "        kept = 0",
+                "        with zipfile.ZipFile(dst) as zf:",
+                "            for n in zf.namelist():",
+                "                if n.lower().endswith('.glb'):",
+                "                    zf.extract(n, sub)",
+                "                    kept += 1",
+                "        print(f'[ASSET EXTRACT] {name}: {kept} .glb file(s)', flush=True)",
+                "        dst.unlink(missing_ok=True)",
+                "urls_path.unlink(missing_ok=True)",
+            ])
+            extract_block = (
+                f"rm -rf {shlex.quote(remote_assets_dir)}; "
+                f"python3 -c {shlex.quote(extract_py)}; "
+            )
+
+        remote_cmd = (
+            "set -e; "
+            f"rm -rf {shlex.quote(remote_root)} {shlex.quote(remote_out)}; "
+            f"mkdir -p {shlex.quote(remote_root)} {shlex.quote(remote_out)}; "
+            f"tar -xzf {shlex.quote(remote_tar)} -C {shlex.quote(remote_root)}; "
+            f"chmod +x {shlex.quote(remote_root + '/threejs_poc/run_gpu_pod.sh')}; "
+            f"{extract_block}"
+            f"timeout 480 bash {shlex.quote(remote_root + '/threejs_poc/run_gpu_pod.sh')} "
+            f"--assets-dir {shlex.quote(remote_assets_dir)} "
+            f"--out {shlex.quote(remote_out)} "
+            f"--frames {frames}"
+        )
+        print(f"Running Three.js GPU benchmark remotely (frames={frames}, timeout=480s)...", flush=True)
+        _ensure_key_perms()
+        proc = subprocess.Popen(
+            ["ssh", "-p", str(port), *ssh_opts, target, remote_cmd],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+        rc = proc.wait()
+        print(f"Remote Three.js GPU script exited with rc={rc}", flush=True)
+
+        # Always attempt to download diagnostics/metrics/renders even on non-zero exit
+        print(f"Downloading {remote_out}/ -> {local_out}/")
+        _ensure_key_perms()
+        scp_res = subprocess.run(
+            ["scp", "-r", "-P", str(port), *ssh_opts, f"{target}:{remote_out}/.", str(local_out)],
+            check=False,
+        )
+        if scp_res.returncode != 0:
+            print(f"WARNING: scp download returned rc={scp_res.returncode}", file=sys.stderr)
+        downloaded = sorted(str(p.relative_to(local_out)) for p in local_out.rglob("*") if p.is_file())
+        print(f"Downloaded {len(downloaded)} artifact file(s): {downloaded}")
+        if rc != 0:
+            sys.exit(f"ERROR: Remote Three.js GPU benchmark failed with exit code {rc}.")
+    finally:
+        if temp_key_path is not None and temp_key_path.exists():
+            temp_key_path.unlink(missing_ok=True)
+        if local_tar_path is not None and local_tar_path.exists():
+            local_tar_path.unlink(missing_ok=True)
+        if local_urls_path is not None and local_urls_path.exists():
+            local_urls_path.unlink(missing_ok=True)
+
+
 def cleanup_ephemeral_ssh_key(api_key: str, ssh_key_id: str) -> None:
     """Delete ephemeral SSH key from PowerPod and remove local temp key files."""
     if ssh_key_id:
@@ -1102,6 +1373,17 @@ def build_parser() -> argparse.ArgumentParser:
         "--out-dir", default="trailer30_out", help="Local destination directory for downloaded renders"
     )
     p_remote.set_defaults(func=cmd_run_remote)
+
+    p_threejs = subparsers.add_parser(
+        "run-threejs-gpu", help="Upload threejs_poc/, run run_gpu_pod.sh remotely, and download outputs"
+    )
+    p_threejs.add_argument("--ssh-info", default=SSH_INFO_FILE, help="Path to non-secret SSH metadata JSON")
+    p_threejs.add_argument("--threejs-dir", default="threejs_poc", help="Local threejs_poc directory path")
+    p_threejs.add_argument("--frames", default=None, help="Frame count for MP4 export (default 120)")
+    p_threejs.add_argument(
+        "--out-dir", default="threejs_gpu_out", help="Local destination directory for downloaded outputs"
+    )
+    p_threejs.set_defaults(func=cmd_run_threejs_gpu)
 
     p_destroy = subparsers.add_parser("destroy", help="Destroy a PowerPod instance and clean up ephemeral SSH key")
     p_destroy.add_argument("--instance-id", default=None, help="PowerPod instance ID")

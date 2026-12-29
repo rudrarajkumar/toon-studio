@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check_only = FREE (₹0). publish_library = FREE (₹0). rent_and_destroy = spends credits."
+        description: "check_only/publish_library = FREE (₹0). rent_and_destroy/threejs_gpu_bench = spends credits."
         required: true
         default: "check_only"
         type: choice
@@ -12,6 +12,7 @@ on:
           - check_only
           - publish_library
           - rent_and_destroy
+          - threejs_gpu_bench
       gpu_filter:
         description: "GPU name for offer search / auto-pick (default RTX 4060 Ti; RTX 3060 is budget fallback)"
         required: false
@@ -128,7 +129,7 @@ jobs:
 
       - name: Rent PowerPod instance
         id: rent
-        if: inputs.mode == 'rent_and_destroy'
+        if: inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           GPU_FILTER: ${{ inputs.gpu_filter }}
@@ -137,11 +138,13 @@ jobs:
           DISK_GB: ${{ inputs.disk_gb }}
           STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
           SSH_KEY_IDS: ${{ inputs.ssh_key_ids }}
+          MAX_HOURLY: ${{ inputs.mode == 'threejs_gpu_bench' && '15' || '' }}
+          MIN_DISK_BW: ${{ inputs.mode == 'threejs_gpu_bench' && '300' || '' }}
         run: python3 scripts/powerpod_ci.py rent
 
       - name: Wait until instance is running
         id: wait_ready
-        if: inputs.mode == 'rent_and_destroy'
+        if: inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
@@ -160,12 +163,31 @@ jobs:
           SHOTS: ${{ inputs.shots }}
         run: python3 scripts/powerpod_ci.py run-remote
 
+      - name: Run Three.js GPU MP4 benchmark over SSH
+        if: inputs.mode == 'threejs_gpu_bench'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
+          SSH_KEY_ID: ${{ steps.rent.outputs.ssh_key_id }}
+          FRAMES: "120"
+        run: python3 scripts/powerpod_ci.py run-threejs-gpu
+
       - name: Upload trailer30-renders artifact
         if: always() && hashFiles('trailer30_out/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: trailer30-renders
           path: trailer30_out/
+          if-no-files-found: ignore
+
+      - name: Upload threejs-gpu-bench artifact
+        if: always() && hashFiles('threejs_gpu_out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: threejs-gpu-bench
+          path: threejs_gpu_out/
           if-no-files-found: ignore
 
       - name: Kill-switch destroy and SSH key cleanup (always runs)

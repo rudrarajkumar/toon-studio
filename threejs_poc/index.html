@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Toon Studio — Three.js Look-Dev A/B Benchmark</title>
+  <title>Toon Studio — Three.js Look-Dev & GPU MP4 Exporter</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101420; }
     canvas { display: block; width: 1280px; height: 720px; }
@@ -46,6 +46,16 @@
     const scenes = {};
     const viewRegistry = new Map();
 
+    function getGpuInfo() {
+      return {
+        webglVendor,
+        webglRenderer,
+        threeRevision: THREE.REVISION,
+        width: W,
+        height: H,
+      };
+    }
+
     async function initAll() {
       const s1 = await buildSkylineScene();
       const s5 = await buildAlleyScene();
@@ -86,17 +96,71 @@
       };
     }
 
+    /**
+     * Zero-copy raw RGBA frame streamer: renders deterministic frame -> gl.readPixels -> binary POST to /frame -> FFmpeg stdin.
+     */
+    async function exportRawFrames(viewId = 'shot_05_alley_hero', frameCount = 120) {
+      const entry = viewRegistry.get(viewId);
+      if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
+
+      const rgbaBuf = new Uint8Array(W * H * 4);
+
+      // Warmup 2 frames so shaders & shadow maps compile before timing starts
+      for (let w = 0; w < 2; w++) {
+        entry.sceneObj.seekToFrame(0);
+        if (entry.beforeRender) entry.beforeRender();
+        renderer.render(entry.sceneObj.scene, entry.camera);
+        gl.finish();
+      }
+
+      let renderReadMs = 0;
+      let postPipeMs = 0;
+      const tLoop0 = performance.now();
+
+      for (let f = 0; f < frameCount; f++) {
+        const t0 = performance.now();
+        entry.sceneObj.seekToFrame(f);
+        if (entry.beforeRender) entry.beforeRender();
+        renderer.render(entry.sceneObj.scene, entry.camera);
+        gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, rgbaBuf);
+        const t1 = performance.now();
+        renderReadMs += (t1 - t0);
+
+        const resp = await fetch('/frame', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: rgbaBuf,
+        });
+        if (!resp.ok) {
+          throw new Error(`POST /frame failed at frame ${f}: HTTP ${resp.status}`);
+        }
+        postPipeMs += (performance.now() - t1);
+      }
+
+      const totalLoopMs = performance.now() - tLoop0;
+      entry.sceneObj.seekToFrame(0);
+
+      const msPerFrame = totalLoopMs / Math.max(1, frameCount);
+      return {
+        frameCount,
+        totalLoopMs: Number(totalLoopMs.toFixed(2)),
+        msPerFrame: Number(msPerFrame.toFixed(2)),
+        renderReadMsPerFrame: Number((renderReadMs / Math.max(1, frameCount)).toFixed(2)),
+        pipeMsPerFrame: Number((postPipeMs / Math.max(1, frameCount)).toFixed(2)),
+        fps: Number((1000 / Math.max(0.01, msPerFrame)).toFixed(2)),
+        projected1MinSec: Number(((msPerFrame * 1440) / 1000).toFixed(2)),
+      };
+    }
+
     function benchmarkAnimation(viewId = 'shot_05_alley_hero', frameCount = 120) {
       const entry = viewRegistry.get(viewId);
       if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
       if (entry.beforeRender) entry.beforeRender();
 
-      // Warmup 2 frames so shaders & shadow maps are compiled
       entry.sceneObj.seekToFrame(0);
       renderer.render(entry.sceneObj.scene, entry.camera);
       gl.finish();
 
-      // 1. Pure GPU/WebGL draw speed across 120 animated frames
       const tDraw0 = performance.now();
       for (let f = 0; f < frameCount; f++) {
         entry.sceneObj.seekToFrame(f);
@@ -105,7 +169,6 @@
       gl.finish();
       const pureDrawTotalMs = performance.now() - tDraw0;
 
-      // 2. Full frame export burst (WebGL draw + JPEG dataURL readback across 30 frames for accurate export estimate)
       const exportFrames = Math.min(30, frameCount);
       const tExp0 = performance.now();
       let lastBytes = 0;
@@ -116,8 +179,6 @@
         lastBytes = url.length;
       }
       const exportBurstTotalMs = performance.now() - tExp0;
-
-      // Reset to hero pose frame 0
       entry.sceneObj.seekToFrame(0);
 
       return {
@@ -158,7 +219,6 @@
         ctx.drawImage(im, col * tileW, row * tileH, tileW, tileH);
       });
 
-      // Compute basic RGB & magenta pixel audit on stitched grid
       const px = ctx.getImageData(0, 0, c.width, c.height).data;
       let sumR = 0, sumG = 0, sumB = 0, magentaPx = 0;
       const totalPx = c.width * c.height;
@@ -183,14 +243,15 @@
     }
 
     window.__APP__ = {
+      getGpuInfo,
       initAll,
       renderView,
       captureViewPngBase64,
+      exportRawFrames,
       benchmarkAnimation,
       stitchContactSheet,
     };
 
-    // If opened manually in Chrome with ?view=shot_05_hero_face, render immediately
     const params = new URLSearchParams(window.location.search);
     if (params.has('view')) {
       initAll().then(() => renderView(params.get('view') || 'shot_05_hero_face', 0));
