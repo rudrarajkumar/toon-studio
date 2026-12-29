@@ -240,9 +240,13 @@ def generate_and_register_ssh_key(api_key: str) -> int:
 
 
 def summarize_offer(offer: dict) -> dict:
-    """Return safe offer fields including any storage/disk pricing keys."""
+    """Return safe offer fields including host identity and storage/disk pricing keys."""
     base_keys = (
         "id",
+        "machine_id",
+        "host_id",
+        "node_id",
+        "provider_id",
         "gpu",
         "num_gpus",
         "npr_per_hour",
@@ -258,12 +262,40 @@ def summarize_offer(offer: dict) -> dict:
         lk = k.lower()
         if any(s in lk for s in REDACT_SUBSTRINGS):
             continue
-        if k not in summary and ("disk" in lk or "storage" in lk):
+        if k not in summary and any(tok in lk for tok in ("disk", "storage", "machine", "host", "node")):
             summary[k] = v
     return summary
 
 
-SKIP_OFFER_IDS = {12692641971645}
+SKIP_OFFER_IDS = {12692641971645, 12105336600677}
+BAD_HOST_IPS = {"64.83.32.172"}
+BAD_HOST_IDS: set[str] = set()
+
+
+def _matches_bad_host(offer: dict, gpu_filter: str) -> str | None:
+    offer_id = int(offer["id"])
+    if offer_id in SKIP_OFFER_IDS:
+        return f"blacklisted offer_id={offer_id}"
+    for id_key in ("machine_id", "host_id", "node_id"):
+        val = offer.get(id_key)
+        if val is not None and str(val) in BAD_HOST_IDS:
+            return f"blacklisted {id_key}={val}"
+    # Fallback fingerprint matching broken host 64.83.32.172 across offer_id rotations
+    gpu_name = str(offer.get("gpu") or gpu_filter or "").lower()
+    if "4060 ti" in gpu_name:
+        storage_rate = offer.get("npr_storage_per_gb_month")
+        disk_avail = offer.get("disk_gb_available")
+        if (
+            storage_rate is not None
+            and disk_avail is not None
+            and float(storage_rate) <= 5.0
+            and 238.0 <= float(disk_avail) <= 246.0
+        ):
+            return (
+                f"matches bad host 64.83.32.172 fingerprint "
+                f"(storage={storage_rate}, disk_gb_available={disk_avail})"
+            )
+    return None
 
 
 def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> int:
@@ -285,8 +317,9 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
     for item in items:
         if not isinstance(item, dict) or item.get("id") is None:
             continue
-        if int(item["id"]) in SKIP_OFFER_IDS:
-            print(f"Skipping blacklisted offer_id={item['id']} (known broken SSH host)")
+        reason = _matches_bad_host(item, gpu_filter)
+        if reason:
+            print(f"Skipping offer_id={item['id']} ({reason})")
             continue
         rel = item.get("reliability")
         if rel is None or float(rel) >= 0.99:
@@ -294,7 +327,7 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
 
     if not eligible:
         sys.exit(
-            f"ERROR: No offers with reliability >= 0.99 found in top 10 for gpu_filter={gpu_filter!r}"
+            f"ERROR: No healthy offers with reliability >= 0.99 found in top 10 for gpu_filter={gpu_filter!r}"
         )
 
     def _est_reserve(offer: dict) -> float:
@@ -634,6 +667,11 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
         sys.exit("ERROR: SSH metadata is missing 'host'.")
 
     print(f"SSH target: {user}@{host}:{port}" + (f" (proxy_jump={proxy_jump})" if proxy_jump else ""))
+    if host in BAD_HOST_IPS:
+        print(
+            f"WARNING: Instance resolved to known-bad host IP {host} (previously failed SSH auth even after post-boot attach).",
+            file=sys.stderr,
+        )
     if access_keys:
         print(f"access keys present: {access_keys}")
 
