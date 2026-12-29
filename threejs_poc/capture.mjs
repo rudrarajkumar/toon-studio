@@ -54,18 +54,32 @@ function classifyGlb(fullPath) {
 }
 
 function scanAssets(assetsDir) {
-  const buckets = { apartments: [], skyscrapers: [], industrial: [], suburban: [], cars: [] };
+  const buckets = { apartments: [], skyscrapers: [], industrial: [], suburban: [], cars: [], furniture: [] };
   if (!assetsDir || !fs.existsSync(assetsDir)) return buckets;
 
   const walk = (dir) => {
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (ent.name === '__MACOSX' || ent.name.startsWith('._')) continue;
       const fp = path.join(dir, ent.name);
-      if (ent.isDirectory()) walk(fp);
-      else if (ent.isFile() && ent.name.toLowerCase().endsWith('.glb')) {
+      const lowFp = fp.toLowerCase();
+      if (ent.isDirectory()) {
+        if (lowFp.endsWith('/previews') || lowFp.endsWith('/preview')) continue;
+        walk(fp);
+      } else if (ent.isFile()) {
+        const lowerName = ent.name.toLowerCase();
+        const isGlb = lowerName.endsWith('.glb');
+        const isGltf = lowerName.endsWith('.gltf');
+        if (!isGlb && !isGltf) continue;
+
         const rel = path.relative(assetsDir, fp).split(path.sep).join('/');
         const url = `/kenney/${rel.split('/').map(encodeURIComponent).join('/')}`;
-        for (const cat of classifyGlb(fp)) {
-          if (buckets[cat]) buckets[cat].push(url);
+        const isFurniturePack = rel.startsWith('kenney_furniture_kit/') || rel.startsWith('kaykit_furniture_bits/');
+        if (isFurniturePack) {
+          buckets.furniture.push(url);
+        } else if (isGlb) {
+          for (const cat of classifyGlb(fp)) {
+            if (buckets[cat]) buckets[cat].push(url);
+          }
         }
       }
     }
@@ -82,6 +96,8 @@ const MIME = {
   '.json': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.bin': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
 };

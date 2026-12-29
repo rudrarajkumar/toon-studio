@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Toon Studio — Three.js Golden-Hour Bloom + Sun Rays + 8-Panel Look-Dev</title>
+  <title>Toon Studio — Real-Scale Golden-Hour + Furnished Interior (8-Panel)</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101420; }
     canvas { display: block; width: 1280px; height: 720px; }
@@ -48,7 +48,6 @@
     const webglVendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
     const webglRenderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 
-    // Normal buffer for crisp Blender-like screen-space corner/silhouette ink
     const normalRT = new THREE.WebGLRenderTarget(W, H, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
@@ -56,7 +55,6 @@
     });
     const normalMat = new THREE.MeshNormalMaterial();
 
-    // MSAA HalfFloat HDR render target for EffectComposer (smooth antialiasing + calibrated HDR bloom)
     const isWebGL2 = renderer.capabilities.isWebGL2;
     const canHalfFloat = isWebGL2 && Boolean(
       gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
@@ -113,12 +111,10 @@
     });
     composer.addPass(outlinePass);
 
-    // Calibrated soft golden-hour HDR bloom (threshold=0.92, strength=0.22):
-    // Keeps white foreheads & bold eyebrows crisp while glowing warm windows, lamps, sun rays & flares softly
-    const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.22, 0.52, 0.92);
+    // Threshold raised slightly to 0.98 so fair skin (#FFF6EE + 0.10 shadow lift) never washes out bold brows
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.22, 0.50, 0.98);
     composer.addPass(bloomPass);
 
-    // Subtle warm golden-afternoon color grade + C1-continuous soft highlight roll-off in Linear space
     const warmGradePass = new ShaderPass({
       uniforms: {
         tDiffuse: { value: null },
@@ -168,7 +164,6 @@
     }
 
     function renderViewWithInk(scene, camera) {
-      // 1. Render normal buffer for screen-space architectural edges (skips sky, sprites, flares, shafts, decals & BackSide hulls)
       const hidden = [];
       scene.traverse((obj) => {
         if (obj.isSprite || obj.userData?.noOutline) {
@@ -186,7 +181,6 @@
       renderer.setRenderTarget(null);
       renderer.setClearColor(0x000000, 1);
 
-      // 2. Full MSAA HDR composer pass: cel shading -> normal ink -> calibrated bloom -> warm grade -> sRGB output
       renderPass.scene = scene;
       renderPass.camera = camera;
       composer.render();
@@ -208,7 +202,6 @@
       for (const v of s1.views) viewRegistry.set(v.id, { ...v, sceneObj: s1 });
       for (const v of s5.views) viewRegistry.set(v.id, { ...v, sceneObj: s5 });
 
-      // 2-frame async compositor warmup BEFORE first still/video capture (prevents Vulkan blank Frame 0)
       const firstId = s1.views[0]?.id;
       if (firstId) {
         for (let w = 0; w < 2; w++) {

@@ -24,7 +24,7 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Download & extract Kenney GLB packs + Textures from assets-v1
+      - name: Download & extract Kenney city/car + interior furniture packs from assets-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -37,9 +37,17 @@ jobs:
               unzip -qo "/tmp/kenney_zips/$pack" "*.glb" "*Textures/*" "*colormap*.png" -d "$out" || true
             fi
           done
-          echo "Extracted GLB count: $(find /tmp/kenney_assets -name '*.glb' | wc -l)"
+          for pack in kenney_furniture_kit.zip kaykit_furniture_bits.zip; do
+            gh release download assets-v1 -R "${{ github.repository }}" -p "$pack" -D /tmp/kenney_zips || true
+            if [ -f "/tmp/kenney_zips/$pack" ]; then
+              out="/tmp/kenney_assets/${pack%.zip}"
+              mkdir -p "$out"
+              unzip -qo "/tmp/kenney_zips/$pack" -d "$out" || true
+            fi
+          done
+          echo "Extracted GLB/GLTF count: $(find /tmp/kenney_assets \( -name '*.glb' -o -name '*.gltf' \) | wc -l)"
+          echo "Furniture GLB/GLTF count: $(find /tmp/kenney_assets/kenney_furniture_kit /tmp/kenney_assets/kaykit_furniture_bits \( -name '*.glb' -o -name '*.gltf' \) 2>/dev/null | wc -l)"
           echo "Extracted texture PNG count: $(find /tmp/kenney_assets -name '*.png' | wc -l)"
-          find /tmp/kenney_assets -name '*colormap*.png' | head -n 10
 
       - name: Install Three.js PoC dependencies & Playwright Chromium
         working-directory: threejs_poc
@@ -47,7 +55,7 @@ jobs:
           npm install --no-audit --no-fund
           npx playwright install chromium --with-deps
 
-      - name: Capture 6-panel Three.js look-dev sheet
+      - name: Capture 8-panel Three.js look-dev sheet
         run: |
           FRAMES="${{ github.event.inputs.frames }}"
           if [ -z "$FRAMES" ]; then FRAMES="0"; fi

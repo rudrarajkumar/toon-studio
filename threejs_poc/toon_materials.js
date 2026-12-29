@@ -52,6 +52,176 @@ export function makeToonMat(colorHex, opts = {}) {
 }
 
 /**
+ * Stylized combed hair-strand cel material (works across Hero AND every crowd hair color).
+ * Renders crisp directional strand grooves + soft sheen ribbon along UV.y (crown -> tips).
+ */
+export function makeHairToonMat(colorHex = '#181620') {
+  const key = `hair_strand_v1_${colorHex}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const W = 256;
+  const H = 256;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  const base = new THREE.Color(colorHex);
+  const hsl = { h: 0, s: 0, l: 0 };
+  base.getHSL(hsl);
+
+  // Base fill
+  ctx.fillStyle = colorHex;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle vertical root-to-tip tonal depth
+  const depthGrad = ctx.createLinearGradient(0, 0, 0, H);
+  depthGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.14)');
+  depthGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.05)');
+  depthGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.18)');
+  ctx.fillStyle = depthGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Deterministic combed hair-strand lines running top-to-bottom (tileable across X)
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const hiAlpha = hsl.l < 0.18 ? 0.17 : 0.14;
+  const loAlpha = hsl.l < 0.18 ? 0.22 : 0.20;
+
+  for (let i = 0; i < 64; i++) {
+    const x = (i / 64) * W;
+    const w = 1.6 + rand() * 3.0;
+    const isLight = i % 3 === 0;
+    ctx.strokeStyle = isLight ? `rgba(255, 250, 242, ${hiAlpha})` : `rgba(8, 6, 14, ${loAlpha})`;
+    ctx.lineWidth = w;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    const sway = (rand() - 0.5) * 6.0;
+    ctx.bezierCurveTo(x + sway, H * 0.33, x - sway, H * 0.66, x, H);
+    ctx.stroke();
+  }
+
+  // Soft stylized anime/toon crown sheen band around v = 0.34
+  const sheenY = H * 0.34;
+  ctx.fillStyle = `rgba(255, 248, 236, ${hsl.l < 0.18 ? 0.15 : 0.13})`;
+  ctx.beginPath();
+  ctx.moveTo(0, sheenY);
+  for (let x = 0; x <= W; x += 16) {
+    const zig = (x / 16) % 2 === 0 ? -7 : 5;
+    ctx.lineTo(x, sheenY + zig);
+  }
+  for (let x = W; x >= 0; x -= 16) {
+    const zig = (x / 16) % 2 === 0 ? 18 : 26;
+    ctx.lineTo(x, sheenY + zig);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+
+  const mat = new THREE.MeshToonMaterial({
+    color: new THREE.Color('#FFFFFF'),
+    map: tex,
+    gradientMap: getToonGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Warm honey-oak wooden plank flooring for furnished interior rooms.
+ */
+export function makeWoodFloorMat(repeatX = 3, repeatY = 3) {
+  const key = `wood_floor_${repeatX}_${repeatY}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const W = 512;
+  const H = 512;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  ctx.fillStyle = '#9C6F47';
+  ctx.fillRect(0, 0, W, H);
+
+  const planks = 8;
+  const pH = H / planks;
+  const shades = ['#C99768', '#BE8B5C', '#CE9D6E', '#B68355', '#C69262'];
+  for (let r = 0; r < planks; r++) {
+    const y = r * pH;
+    const splitX = ((r * 173 + 90) % (W - 120)) + 60;
+    ctx.fillStyle = shades[r % shades.length];
+    ctx.fillRect(0, y + 2, splitX - 2, pH - 4);
+    ctx.fillStyle = shades[(r + 2) % shades.length];
+    ctx.fillRect(splitX + 2, y + 2, W - splitX - 2, pH - 4);
+    // Subtle wood grain lines
+    ctx.strokeStyle = 'rgba(72, 42, 20, 0.14)';
+    ctx.lineWidth = 2;
+    for (let g = 1; g <= 3; g++) {
+      ctx.beginPath();
+      ctx.moveTo(0, y + (pH * g) / 4);
+      ctx.lineTo(W, y + (pH * g) / 4 + ((r % 2 === 0) ? 2 : -2));
+      ctx.stroke();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+
+  const mat = new THREE.MeshToonMaterial({
+    map: tex,
+    gradientMap: getToonGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Warm painted interior plaster wall with subtle texture grain.
+ */
+export function makePlasterWallMat(baseHex = '#E6D4BC') {
+  const key = `plaster_${baseHex}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, S, S);
+  for (let i = 0; i < 420; i++) {
+    const x = (i * 73) % S;
+    const y = (i * 137) % S;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,250,240,0.06)' : 'rgba(90,70,50,0.04)';
+    ctx.fillRect(x, y, 10, 6);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+
+  const mat = new THREE.MeshToonMaterial({
+    map: tex,
+    gradientMap: getToonGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
  * HDR glowing material for lamps, bulbs & sunlit window panes (triggers calibrated bloom cleanly).
  */
 export function makeGlowMat(colorHex = '#FFE4A0', intensity = 1.9) {
@@ -64,9 +234,7 @@ export function makeGlowMat(colorHex = '#FFE4A0', intensity = 1.9) {
 }
 
 /**
- * Omnipresent realistic warm golden-afternoon GLSL sky:
- * Deep azure zenith transitioning into warm peach-gold/apricot horizon with sunlit warm-cream cumulus clouds
- * and a soft golden solar halo. Outputs true Linear HDR colors for EffectComposer + OutputPass.
+ * Omnipresent realistic warm golden-afternoon GLSL sky.
  */
 export function makeRealisticSkyDome(opts = {}) {
   const {
@@ -100,7 +268,7 @@ export function makeRealisticSkyDome(opts = {}) {
     fragmentShader: `
       precision highp float;
       uniform vec3 uSunDir;
-    uniform float uTime;
+      uniform float uTime;
       uniform float uCoverage;
       varying vec3 vDir;
 
@@ -185,7 +353,6 @@ export function makeRealisticSkyDome(opts = {}) {
           sky = mix(sky, vec3(1.0, 0.94, 0.86), cirrus * horizonFade * 0.20);
         }
 
-        // Convert sRGB palette to true linear space; sky stays below bloom threshold (~0.87) while sunDisk blooms cleanly
         vec3 linearSky = pow(clamp(sky, 0.0, 0.94), vec3(2.2)) + sunAdd * 0.72;
         gl_FragColor = vec4(linearSky, 1.0);
       }
@@ -204,9 +371,6 @@ export function makeRealisticSkyDome(opts = {}) {
   return dome;
 }
 
-/**
- * Single-pass volumetric outdoor diagonal sun-ray shaft (FrontSide avoids double-wall additive buildup).
- */
 export function createVolumetricSunShaft({
   length = 26,
   radiusTop = 1.6,
@@ -265,11 +429,6 @@ export function createVolumetricSunShaft({
   return mesh;
 }
 
-/**
- * Audited Window-Shaped Volumetric Air Shaft Prism:
- * Extrudes a single rectangular window pane (width x height) along rayDir.
- * Uses smooth grazing-angle view fade + corner-edge sine feathering (zero hard polygon seams, calibrated opacity).
- */
 export function createWindowBeamPrism({
   paneCenter,
   paneRight,
@@ -277,7 +436,7 @@ export function createWindowBeamPrism({
   width,
   height,
   rayDir,
-  length = 5.4,
+  length = 4.2,
   colorHex = '#FFD27D',
   opacity = 0.11,
 }) {
@@ -299,7 +458,6 @@ export function createWindowBeamPrism({
     paneCenter.clone().addScaledVector(paneRight, -hw * spread).addScaledVector(paneUp,  hh * spread).addScaledVector(dir, length),
   ];
 
-  // Unshared per-face vertices so each flat wall has an exact face normal for grazing-angle feathering
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -309,7 +467,6 @@ export function createWindowBeamPrism({
     const base = positions.length / 3;
     const a = c0[i], b = c0[j], c = c1[j], d = c1[i];
     positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
-    // uv.x = distance along beam (0 at pane -> 1 at far end), uv.y = transverse edge (0..1 -> fades smoothly to 0 at corners)
     uvs.push(0, 0, 0, 1, 1, 1, 1, 0);
     indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
   }
@@ -448,10 +605,6 @@ function getFlareTexture(kind) {
   return tex;
 }
 
-/**
- * Audited Headless-Vulkan & SwiftShader safe Optical Sun Lens Flare rig:
- * Explicit camera.matrixWorldInverse refresh guarantees exact Frame-0 NDC projection.
- */
 export function createSunLensFlareRig(sunDirectionVec3, intensityScale = 1.0) {
   const group = new THREE.Group();
   group.userData.noOutline = true;
