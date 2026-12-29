@@ -263,6 +263,9 @@ def summarize_offer(offer: dict) -> dict:
     return summary
 
 
+SKIP_OFFER_IDS = {12692641971645}
+
+
 def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> int:
     """Query cheapest offers and pick the lowest estimated reserve cost (reliability >= 0.99)."""
     params: dict[str, str | int] = {"sort": "price", "limit": 10}
@@ -281,6 +284,9 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
     eligible = []
     for item in items:
         if not isinstance(item, dict) or item.get("id") is None:
+            continue
+        if int(item["id"]) in SKIP_OFFER_IDS:
+            print(f"Skipping blacklisted offer_id={item['id']} (known broken SSH host)")
             continue
         rel = item.get("reliability")
         if rel is None or float(rel) >= 0.99:
@@ -651,6 +657,7 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
     ssh_key_env = os.environ.get("POWERPOD_SSH_KEY", "").strip()
     temp_key_path: Path | None = None
     local_tar_path: Path | None = None
+    local_urls_path: Path | None = None
     try:
         if ssh_key_env:
             fd, tmp_name = tempfile.mkstemp(prefix="powerpod_id_", dir="/tmp")
@@ -701,7 +708,8 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             err_msg = (probe.stderr or probe.stdout or "").strip()
             print(f"SSH not ready (attempt {attempt}/12, rc={probe.returncode}): {err_msg}")
 
-            if attempt == 2 and "permission denied" in err_msg.lower() and not attached_post_boot:
+            is_perm_denied = "permission denied" in err_msg.lower()
+            if attempt == 2 and is_perm_denied and not attached_post_boot:
                 api_key = os.environ.get("POWERPOD_API_KEY", "").strip()
                 inst_id = resolve_saved_id("", "INSTANCE_ID", INSTANCE_ID_FILE)
                 ssh_key_id = resolve_saved_id("", "SSH_KEY_ID", SSH_KEY_ID_FILE)
@@ -726,6 +734,8 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
                     print(
                         "Cannot call post-boot SSH key attach (missing POWERPOD_API_KEY, INSTANCE_ID, or integer SSH_KEY_ID)."
                     )
+            elif attempt == 4 and is_perm_denied:
+                sys.exit("ERROR: SSH Permission denied persisted through attempt 4; aborting early.")
 
             if attempt < 12:
                 time.sleep(10)

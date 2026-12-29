@@ -183,31 +183,28 @@ def _build_city_tile_from_assets(assets_dir: str) -> tuple[bpy.types.Collection,
     # Optional imported road accent tiles
     if road_pool:
         for ri, ry in enumerate((12.0, 40.0, 68.0)):
-            try:
-                r_anc, _, _ = import_model(road_pool[ri % len(road_pool)], tile_coll, target_height=0.35, normalize_ground=True, center_xy=True)
+            res = import_model(road_pool[ri % len(road_pool)], tile_coll, target_height=0.35, normalize_ground=True, center_xy=True)
+            if res is not None:
+                r_anc, _, _ = res
                 r_anc.location = (17.0, ry, -0.05)
-            except Exception:
-                pass
 
     # Import distinct apartments & skyscrapers along right side of avenue
     bldg_pool = apt_pool + sky_pool
     if bldg_pool:
         for idx, by in enumerate((18.0, 34.0, 50.0, 66.0, 82.0)):
-            try:
-                model_path = bldg_pool[idx % len(bldg_pool)]
-                th = 24.0 + (idx % 3) * 10.0
-                b_anc, _, _ = import_model(model_path, tile_coll, target_height=th, normalize_ground=True, center_xy=True)
+            model_path = bldg_pool[idx % len(bldg_pool)]
+            th = 24.0 + (idx % 3) * 10.0
+            res = import_model(model_path, tile_coll, target_height=th, normalize_ground=True, center_xy=True)
+            if res is not None:
+                b_anc, _, _ = res
                 b_anc.location = (33.0, by, 0.0)
                 b_anc.rotation_euler.z = math.radians(-90.0)
-            except Exception as exc:
-                print(f"[S1] Tile building skip: {exc}")
         for idx, by in enumerate((52.0, 72.0, 92.0)):
-            try:
-                model_path = (sky_pool or bldg_pool)[idx % len(sky_pool or bldg_pool)]
-                b_anc, _, _ = import_model(model_path, tile_coll, target_height=34.0 + idx * 8.0, normalize_ground=True, center_xy=True)
+            model_path = (sky_pool or bldg_pool)[idx % len(sky_pool or bldg_pool)]
+            res = import_model(model_path, tile_coll, target_height=34.0 + idx * 8.0, normalize_ground=True, center_xy=True)
+            if res is not None:
+                b_anc, _, _ = res
                 b_anc.location = (-8.5, by, 0.0)
-            except Exception as exc:
-                print(f"[S1] Left skyline skip: {exc}")
     else:
         b_colors = [("#4EA8DE", "#2F6C96"), ("#F4A261", "#B86D3B"), ("#90BE6D", "#5B8442"), ("#F9C74F", "#BC9126")]
         for idx, by in enumerate((18.0, 36.0, 54.0, 72.0)):
@@ -222,14 +219,13 @@ def _build_city_tile_from_assets(assets_dir: str) -> tuple[bpy.types.Collection,
         cy = 4.0 + ci * 10.5
         imported_car = False
         if car_pool:
-            try:
-                c_anc, _, _ = import_model(car_pool[ci % len(car_pool)], tile_coll, target_height=1.65, normalize_ground=True, center_xy=True)
+            res = import_model(car_pool[ci % len(car_pool)], tile_coll, target_height=1.65, normalize_ground=True, center_xy=True)
+            if res is not None:
+                c_anc, _, _ = res
                 c_anc.location = (lane_x, cy, 0.0)
                 if ci % 2 == 1:
                     c_anc.rotation_euler.z = math.pi
                 imported_car = True
-            except Exception:
-                pass
         if not imported_car:
             _make_box(
                 f"S1_FBCar_{ci}",

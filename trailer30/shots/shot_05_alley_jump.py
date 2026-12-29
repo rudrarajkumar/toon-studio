@@ -158,20 +158,20 @@ def _build_background_street(coll: bpy.types.Collection, assets_dir: str) -> Non
             if cursor_x > 20.0:
                 break
             model_path = bldg_pool[(i * 2) % len(bldg_pool)]
-            try:
-                anchor, _, bbox = import_model(
-                    model_path,
-                    coll,
-                    target_height=target_heights[i % len(target_heights)],
-                    normalize_ground=True,
-                    center_xy=True,
-                )
-                width = max(4.5, float(bbox.x))
-                anchor.location = (cursor_x + width * 0.5, 21.5, 0.0)
-                cursor_x += width + 0.6
-                placed += 1
-            except Exception as exc:
-                print(f"[S5] Building import skipped ({model_path}): {exc}")
+            res = import_model(
+                model_path,
+                coll,
+                target_height=target_heights[i % len(target_heights)],
+                normalize_ground=True,
+                center_xy=True,
+            )
+            if res is None:
+                continue
+            anchor, _, bbox = res
+            width = max(4.5, float(bbox.x))
+            anchor.location = (cursor_x + width * 0.5, 21.5, 0.0)
+            cursor_x += width + 0.6
+            placed += 1
 
     if placed == 0:
         # Procedural fallback only if assets_dir is empty or failed
@@ -186,18 +186,17 @@ def _build_background_street(coll: bpy.types.Collection, assets_dir: str) -> Non
     for idx, tx in enumerate((-9.0, -3.5, 4.8, 10.5)):
         imported_tree = False
         if tree_pool:
-            try:
-                t_anchor, _, _ = import_model(
-                    tree_pool[idx % len(tree_pool)],
-                    coll,
-                    target_height=4.8,
-                    normalize_ground=True,
-                    center_xy=True,
-                )
+            res = import_model(
+                tree_pool[idx % len(tree_pool)],
+                coll,
+                target_height=4.8,
+                normalize_ground=True,
+                center_xy=True,
+            )
+            if res is not None:
+                t_anchor, _, _ = res
                 t_anchor.location = (tx, 15.5, 0.0)
                 imported_tree = True
-            except Exception:
-                pass
         if not imported_tree:
             trunk_mat = make_toon_mat("S5_Trunk", "#7C4A2D", "#4F2E1A", threshold=0.40)
             leaf_mat = make_toon_mat("S5_Leaf", "#66BB6A", "#2E7D32", threshold=0.40)

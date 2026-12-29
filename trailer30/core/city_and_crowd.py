@@ -323,11 +323,13 @@ def build_metropolis_expansion(
         if skyscraper_pool:
             try:
                 model_path = skyscraper_pool[si % len(skyscraper_pool)]
-                anchor, _, _ = import_model(model_path, exp_coll, target_height=sh, normalize_ground=True)
-                anchor.location.x = sx
-                anchor.location.y = sy
-                anchor.rotation_euler.z = math.radians(90.0 * rng.randint(0, 3))
-                imported = True
+                res = import_model(model_path, exp_coll, target_height=sh, normalize_ground=True)
+                if res is not None:
+                    anchor, _, _ = res
+                    anchor.location.x = sx
+                    anchor.location.y = sy
+                    anchor.rotation_euler.z = math.radians(90.0 * rng.randint(0, 3))
+                    imported = True
             except Exception as exc:
                 print(f"[METRO] Skyscraper import fallback ({exc})")
 
