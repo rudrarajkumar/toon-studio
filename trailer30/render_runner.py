@@ -186,7 +186,7 @@ def main() -> None:
             if png_paths:
                 first_img = bpy.data.images.load(str(png_paths[0]), check_existing=False)
                 tile_w, tile_h = int(first_img.size[0]), int(first_img.size[1])
-                cols, rows = 3, 2
+                cols, rows = (2, 1) if len(png_paths) <= 2 else (3, 2)
                 grid_w, grid_h = tile_w * cols, tile_h * rows
                 grid_img = bpy.data.images.new(
                     name="ContactSheetGrid", width=grid_w, height=grid_h, alpha=True

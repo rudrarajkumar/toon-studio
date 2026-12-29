@@ -108,8 +108,9 @@ def import_model(
     target_height: float | None = None,
     normalize_ground: bool = True,
     convert_toon: bool = True,
+    center_xy: bool = True,
 ) -> tuple[bpy.types.Object, list[bpy.types.Object], Vector]:
-    """Import a .glb/.gltf/.fbx model, parent under one anchor empty, normalize scale/ground, and cel-shade."""
+    """Import a .glb/.gltf/.fbx model, parent under one anchor empty, normalize scale/center/ground, and cel-shade."""
     path = Path(filepath)
     if not path.is_file():
         raise FileNotFoundError(f"Asset file not found: {path}")
@@ -129,12 +130,14 @@ def import_model(
     anchor = bpy.data.objects.new(f"Asset_{path.stem}", None)
     target_collection.objects.link(anchor)
 
+    root_children: list[bpy.types.Object] = []
     for obj in new_objs:
         for c in list(obj.users_collection):
             c.objects.unlink(obj)
         target_collection.objects.link(obj)
         if obj.parent is None or obj.parent not in new_objs:
             obj.parent = anchor
+            root_children.append(obj)
 
     bpy.context.view_layer.update()
     mins, maxs = _world_bbox(imported_meshes)
@@ -147,8 +150,17 @@ def import_model(
         mins, maxs = _world_bbox(imported_meshes)
         size = maxs - mins
 
-    if normalize_ground and imported_meshes:
-        anchor.location.z -= mins.z
+    if imported_meshes and (center_xy or normalize_ground):
+        scale_x = anchor.scale.x if abs(anchor.scale.x) > 1e-6 else 1.0
+        scale_y = anchor.scale.y if abs(anchor.scale.y) > 1e-6 else 1.0
+        scale_z = anchor.scale.z if abs(anchor.scale.z) > 1e-6 else 1.0
+        shift_x = -((mins.x + maxs.x) * 0.5) / scale_x if center_xy else 0.0
+        shift_y = -((mins.y + maxs.y) * 0.5) / scale_y if center_xy else 0.0
+        shift_z = -mins.z / scale_z if normalize_ground else 0.0
+        for child in root_children:
+            child.location.x += shift_x
+            child.location.y += shift_y
+            child.location.z += shift_z
         bpy.context.view_layer.update()
         mins, maxs = _world_bbox(imported_meshes)
         size = maxs - mins

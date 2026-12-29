@@ -323,3 +323,134 @@ def create_floating_level(
         constraint.up_axis = "UP_Y"
 
     return obj
+
+
+def _bb_draw_disk(buf: list[float], w: int, h: int, cx: float, cy: float, r: float, rgba: tuple) -> None:
+    x0 = max(0, int(cx - r - 1))
+    x1 = min(w - 1, int(cx + r + 1))
+    y0 = max(0, int(cy - r - 1))
+    y1 = min(h - 1, int(cy + r + 1))
+    r2 = r * r
+    for y in range(y0, y1 + 1):
+        dy = y - cy
+        for x in range(x0, x1 + 1):
+            dx = x - cx
+            if dx * dx + dy * dy <= r2:
+                idx = (y * w + x) * 4
+                buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3] = rgba
+
+
+def _bb_draw_segment(buf: list[float], w: int, h: int, x0: float, y0: float, x1: float, y1: float, r: float, rgba: tuple) -> None:
+    import math
+
+    steps = max(4, int(math.hypot(x1 - x0, y1 - y0) * 1.2))
+    for i in range(steps + 1):
+        t = i / steps
+        _bb_draw_disk(buf, w, h, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r, rgba)
+
+
+def make_billboard_texture(name: str, kind: str = "sunburst_900", size: int = 512) -> bpy.types.Image:
+    """Pure-Python cartoon billboard texture generator (zero Pillow dependency)."""
+    import math
+
+    existing = bpy.data.images.get(name)
+    if existing is not None:
+        return existing
+
+    w = int(size)
+    h = int(size * 0.56)
+    img = bpy.data.images.new(name=name, width=w, height=h, alpha=True)
+    buf = [0.0] * (w * h * 4)
+
+    cx, cy = w * 0.5, h * 0.5
+    ink = (0.04, 0.04, 0.06, 1.0)
+    border = max(8, int(w * 0.022))
+
+    if kind == "sunburst_900":
+        c1 = hex_to_rgba("#FFC300")
+        c2 = hex_to_rgba("#FFD84D")
+        rays = 18
+        for y in range(h):
+            dy = y - cy
+            for x in range(w):
+                if x < border or x >= w - border or y < border or y >= h - border:
+                    col = ink
+                else:
+                    ang = math.atan2(dy, x - cx) + math.pi
+                    sector = int((ang / math.tau) * rays) % 2
+                    col = c1 if sector == 0 else c2
+                idx = (y * w + x) * 4
+                buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3] = col
+    elif kind == "scale_100_900":
+        c1 = hex_to_rgba("#1D6FE8")
+        c2 = hex_to_rgba("#2E86FF")
+        gold = hex_to_rgba("#FACC15")
+        red = hex_to_rgba("#EF4444")
+        rays = 16
+        for y in range(h):
+            dy = y - cy
+            for x in range(w):
+                if x < border or x >= w - border or y < border or y >= h - border:
+                    col = ink
+                else:
+                    ang = math.atan2(dy, x - cx) + math.pi
+                    sector = int((ang / math.tau) * rays) % 2
+                    col = c1 if sector == 0 else c2
+                idx = (y * w + x) * 4
+                buf[idx], buf[idx + 1], buf[idx + 2], buf[idx + 3] = col
+
+        # Center golden pillar & base
+        _bb_draw_segment(buf, w, h, cx, h * 0.16, cx, h * 0.66, 13.0, ink)
+        _bb_draw_segment(buf, w, h, cx, h * 0.16, cx, h * 0.66, 9.0, gold)
+        _bb_draw_segment(buf, w, h, cx - w * 0.14, h * 0.16, cx + w * 0.14, h * 0.16, 14.0, ink)
+        _bb_draw_segment(buf, w, h, cx - w * 0.14, h * 0.16, cx + w * 0.14, h * 0.16, 9.5, gold)
+
+        # Tilted beam: left lower (100 heavier/lower), right higher (900)
+        lx, ly = w * 0.23, h * 0.56
+        rx, ry = w * 0.77, h * 0.70
+        _bb_draw_segment(buf, w, h, lx, ly, rx, ry, 12.0, ink)
+        _bb_draw_segment(buf, w, h, lx, ly, rx, ry, 7.5, gold)
+
+        # Red fulcrum dot with ink border
+        _bb_draw_disk(buf, w, h, cx, h * 0.63, 18.0, ink)
+        _bb_draw_disk(buf, w, h, cx, h * 0.63, 13.0, red)
+
+        # Hanging chains & golden scale pans
+        for px, py, pan_y in ((lx, ly, h * 0.30), (rx, ry, h * 0.44)):
+            _bb_draw_segment(buf, w, h, px, py, px - 42, pan_y, 5.5, ink)
+            _bb_draw_segment(buf, w, h, px, py, px + 42, pan_y, 5.5, ink)
+            _bb_draw_segment(buf, w, h, px, py, px - 42, pan_y, 2.8, gold)
+            _bb_draw_segment(buf, w, h, px, py, px + 42, pan_y, 2.8, gold)
+            _bb_draw_segment(buf, w, h, px - 56, pan_y, px + 56, pan_y, 14.0, ink)
+            _bb_draw_segment(buf, w, h, px - 56, pan_y, px + 56, pan_y, 9.5, gold)
+    else:
+        raise ValueError(f"Unknown billboard texture kind: {kind!r}")
+
+    img.pixels.foreach_set(buf)
+    if hasattr(img, "pack"):
+        try:
+            img.pack()
+        except Exception:
+            pass
+    return img
+
+
+def make_billboard_material(name: str, kind: str = "sunburst_900", size: int = 512, strength: float = 1.2) -> bpy.types.Material:
+    """Create unlit emissive material using make_billboard_texture()."""
+    existing = bpy.data.materials.get(name)
+    if existing is not None:
+        return existing
+
+    mat = bpy.data.materials.new(name=name)
+    nodes, links = _ensure_nodes(mat)
+    out = nodes.new("ShaderNodeOutputMaterial")
+    out.location = (420, 0)
+    em = nodes.new("ShaderNodeEmission")
+    em.location = (180, 0)
+    em.inputs["Strength"].default_value = float(strength)
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.location = (-140, 0)
+    tex.image = make_billboard_texture(f"{name}_Tex", kind=kind, size=size)
+    links.new(tex.outputs["Color"], em.inputs["Color"])
+    links.new(em.outputs["Emission"], out.inputs["Surface"])
+    return mat
