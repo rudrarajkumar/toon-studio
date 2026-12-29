@@ -53,43 +53,16 @@ export function makeToonMat(colorHex, opts = {}) {
   return mat;
 }
 
-let _archEdgeMat = null;
-
-export function getArchEdgeMaterial(colorHex = '#141722', opacity = 0.86) {
-  if (colorHex === '#141722' && opacity === 0.86 && _archEdgeMat) return _archEdgeMat;
-  const mat = new THREE.LineBasicMaterial({
-    color: new THREE.Color(colorHex),
-    transparent: opacity < 1.0,
-    opacity,
-  });
-  if (colorHex === '#141722' && opacity === 0.86) _archEdgeMat = mat;
-  return mat;
-}
-
 /**
- * Attach crisp comic ink crease lines to architectural, prop, or vehicle meshes (never on organic curves).
+ * Cartoon skyscraper curtain-wall glass: pale sky-blue/periwinkle gradient crossed by
+ * 3 crisp diagonal white cel-reflection slashes of varying thickness (matches reference video).
  */
-export function addArchEdges(mesh, thresholdAngle = 24, colorHex = '#141722', opacity = 0.86) {
-  if (!mesh || !mesh.geometry) return null;
-  const edges = new THREE.EdgesGeometry(mesh.geometry, thresholdAngle);
-  const lines = new THREE.LineSegments(edges, getArchEdgeMaterial(colorHex, opacity));
-  lines.castShadow = false;
-  lines.receiveShadow = false;
-  lines.userData.noOutline = true;
-  mesh.add(lines);
-  return lines;
-}
-
-/**
- * Cartoon skyscraper curtain-wall glass: vivid sky-blue/cobalt gradient with bold repeating
- * diagonal white cel-reflection slashes matching the Blender preview.
- */
-export function makeGlassMat(topHex = '#8ED0FF', midHex = '#48A2EE', botHex = '#2D78C8', repeatX = 1, repeatY = 3) {
-  const key = `glass_v4_${topHex}_${midHex}_${botHex}_${repeatX}_${repeatY}`;
+export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#5B98D8') {
+  const key = `glass_v3_${topHex}_${midHex}_${botHex}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const W = 256;
-  const H = 256;
+  const H = 512;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -102,32 +75,25 @@ export function makeGlassMat(topHex = '#8ED0FF', midHex = '#48A2EE', botHex = '#
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle vertical sky sheen variance so each panel reads crisply
-  ctx.fillStyle = 'rgba(20, 60, 120, 0.14)';
-  ctx.fillRect(0, 0, W, 18);
-
-  // Bold repeating diagonal white cel-reflection slashes (tileable across floors)
-  const drawSlashBand = (offset, widthPx, alpha) => {
+  // 3 crisp diagonal cel-reflection slashes of varying thickness
+  const drawSlash = (yStart, thickness, alpha) => {
     ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
     ctx.beginPath();
-    ctx.moveTo(offset - H, H);
-    ctx.lineTo(offset, 0);
-    ctx.lineTo(offset + widthPx, 0);
-    ctx.lineTo(offset - H + widthPx, H);
+    ctx.moveTo(0, yStart);
+    ctx.lineTo(W, yStart - W * 0.55);
+    ctx.lineTo(W, yStart - W * 0.55 + thickness);
+    ctx.lineTo(0, yStart + thickness);
     ctx.closePath();
     ctx.fill();
   };
-  for (const base of [-64, 192, 448]) {
-    drawSlashBand(base, 46, 0.62);
-    drawSlashBand(base + 62, 16, 0.48);
-  }
+  drawSlash(135, 34, 0.44);
+  drawSlash(182, 12, 0.34);
+  drawSlash(365, 24, 0.30);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
-  tex.anisotropy = 4;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
 
   const mat = new THREE.MeshToonMaterial({
     map: tex,
@@ -138,11 +104,11 @@ export function makeGlassMat(topHex = '#8ED0FF', midHex = '#48A2EE', botHex = '#
 }
 
 /**
- * Recessed apartment / alley window glass: vivid cerulean interior with bold crisp
- * diagonal white reflection slashes and white 2x2 pane muntins.
+ * Recessed apartment / alley window glass: warm pastel interior backdrop behind glass,
+ * thin crisp white 2x2 pane muntins, and a semi-transparent diagonal white cel reflection streak.
  */
 export function makeRecessedWindowMat(warmLit = false) {
-  const key = `recessed_win_v4_${warmLit ? 'warm' : 'day'}`;
+  const key = `recessed_win_${warmLit ? 'warm' : 'day'}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const S = 256;
@@ -151,50 +117,48 @@ export function makeRecessedWindowMat(warmLit = false) {
   canvas.height = S;
   const ctx = canvas.getContext('2d');
 
+  // Interior room depth gradient behind glass
   const grad = ctx.createLinearGradient(0, 0, 0, S);
   if (warmLit) {
-    grad.addColorStop(0.0, '#FFF2B2');
-    grad.addColorStop(0.60, '#F5C452');
-    grad.addColorStop(1.0, '#C98A2B');
+    grad.addColorStop(0.0, '#FFF1B8');
+    grad.addColorStop(0.65, '#F8D47C');
+    grad.addColorStop(1.0, '#D9A754');
   } else {
-    grad.addColorStop(0.0, '#3C93DB');
-    grad.addColorStop(0.55, '#68BBF5');
-    grad.addColorStop(1.0, '#2E6CB0');
+    grad.addColorStop(0.0, '#78B6E8');
+    grad.addColorStop(0.55, '#9BD0F5');
+    grad.addColorStop(1.0, '#5B8DC4');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, S, S);
 
-  // Crisp upper/side recess shadow
-  ctx.fillStyle = 'rgba(18, 28, 52, 0.30)';
+  // Subtle upper interior recess shadow
+  ctx.fillStyle = 'rgba(28, 38, 62, 0.22)';
   ctx.fillRect(0, 0, S, 24);
   ctx.fillRect(0, 0, 14, S);
 
-  // Bold diagonal white cel reflection slashes
-  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.38)' : 'rgba(255, 255, 255, 0.68)';
+  // Semi-transparent diagonal white reflection streaks
+  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.42)';
   ctx.beginPath();
-  ctx.moveTo(0, 155);
-  ctx.lineTo(155, 0);
-  ctx.lineTo(208, 0);
-  ctx.lineTo(0, 208);
+  ctx.moveTo(0, 118);
+  ctx.lineTo(138, 0);
+  ctx.lineTo(182, 0);
+  ctx.lineTo(0, 156);
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.24)' : 'rgba(255, 255, 255, 0.46)';
+  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.30)';
   ctx.beginPath();
-  ctx.moveTo(0, 224);
-  ctx.lineTo(224, 0);
-  ctx.lineTo(246, 0);
-  ctx.lineTo(0, 246);
+  ctx.moveTo(0, 176);
+  ctx.lineTo(205, 0);
+  ctx.lineTo(222, 0);
+  ctx.lineTo(0, 192);
   ctx.closePath();
   ctx.fill();
 
-  // Crisp white 2x2 pane muntin dividers with thin dark outer bevel
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(S * 0.5 - 6, 0, 12, S);
-  ctx.fillRect(0, S * 0.5 - 6, S, 12);
-  ctx.strokeStyle = '#1E2433';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, S - 4, S - 4);
+  // Crisp white 2x2 pane muntin dividers
+  ctx.fillStyle = '#F8F5EE';
+  ctx.fillRect(S * 0.5 - 5, 0, 10, S);
+  ctx.fillRect(0, S * 0.5 - 5, S, 10);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -209,10 +173,10 @@ export function makeRecessedWindowMat(warmLit = false) {
 }
 
 /**
- * Warm tan/beige tiled sidewalk with crisp paving lines (matches reference avenue).
+ * Warm tan/beige tiled sidewalk with subtle paving lines (matches reference avenue).
  */
 export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
-  const key = `sidewalk_tile_v4_${repeatX}_${repeatY}`;
+  const key = `sidewalk_tile_${repeatX}_${repeatY}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const S = 256;
@@ -221,10 +185,10 @@ export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
   canvas.height = S;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#E4D6BE';
+  ctx.fillStyle = '#EFE5D4';
   ctx.fillRect(0, 0, S, S);
-  ctx.strokeStyle = '#A8977D';
-  ctx.lineWidth = 5;
+  ctx.strokeStyle = '#C9BCA6';
+  ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, S - 4, S - 4);
   ctx.beginPath();
   ctx.moveTo(0, S * 0.5);
@@ -251,13 +215,13 @@ export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
  * Warm stylized horizontal-course cartoon brick material (tileable CanvasTexture).
  */
 export function makeBrickMat(
-  wallHex = '#D2A682',
-  altHex = '#C0916D',
-  mortarHex = '#8D6B53',
+  wallHex = '#E5C3A0',
+  altHex = '#D7B08B',
+  mortarHex = '#B28F74',
   repeatX = 5,
   repeatY = 3.5,
 ) {
-  const key = `brick_v4_${wallHex}_${altHex}_${mortarHex}_${repeatX}_${repeatY}`;
+  const key = `brick_${wallHex}_${altHex}_${mortarHex}_${repeatX}_${repeatY}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const w = 512;
@@ -274,7 +238,7 @@ export function makeBrickMat(
   const cols = 4;
   const rowH = h / rows;
   const colW = w / cols;
-  const mortar = 6;
+  const mortar = 5;
 
   for (let r = 0; r < rows; r++) {
     const offset = (r % 2) * (colW * 0.5);
@@ -463,10 +427,10 @@ export function makeOutlineGeometry(srcGeom, thickness = 0.0082) {
 
 /**
  * Convert an imported Kenney GLB object hierarchy to crisp cel-shading.
- * Preserves extracted Kenney Textures/colormap.png details (windshields, headlights, windows),
- * keeps colors richly saturated, and adds crisp dark ink crease edges matching Blender.
+ * Preserves extracted Kenney Textures/colormap.png details (windshields, headlights, windows)
+ * and relies on the screen-space Normal+Depth outline pass instead of noisy EdgesGeometry wireframes.
  */
-export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.28, addInk = true) {
+export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.45) {
   const tint = new THREE.Color(tintHex);
   const gradMap = getToonGradientMap();
 
@@ -478,9 +442,10 @@ export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.28,
     const convertSingle = (oldMat) => {
       const hasMap = Boolean(oldMat.map);
       const baseColor = oldMat.color ? oldMat.color.clone() : new THREE.Color(0xffffff);
+      // Keep textured Kenney car/building details crisp while gently tinting untextured surfaces
       const finalColor = hasMap
         ? new THREE.Color(0xffffff).lerp(tint, tintStrength)
-        : baseColor.clone().multiply(tint).lerp(tint, 0.45);
+        : baseColor.clone().multiply(tint).lerp(tint, 0.35);
       const toon = new THREE.MeshToonMaterial({
         color: finalColor,
         map: oldMat.map || null,
@@ -494,11 +459,6 @@ export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.28,
       node.material = node.material.map(convertSingle);
     } else {
       node.material = convertSingle(node.material);
-    }
-
-    if (addInk && node.geometry && !node.userData.__hasArchEdges) {
-      node.userData.__hasArchEdges = true;
-      addArchEdges(node, 26, '#141722', 0.88);
     }
   });
 }
