@@ -1088,16 +1088,16 @@ function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
   const locks = [];
 
-  // 1. Snug sculpted inner base cap (subtle hairline, tiny hull thickness so silhouette stays razor clean)
-  const baseCapGeom = cachedGeom('hero_base_cap_v6', () =>
+  // 1. Snug sculpted inner base cap (subtle hairline, fuller nape so zero pale skin peeks between tips)
+  const baseCapGeom = cachedGeom('hero_base_cap_v7', () =>
     buildFittedScalpGeom((th) => {
       const front = Math.max(0, Math.cos(th));
       const back = Math.max(0, -Math.cos(th));
-      const hairline = 70 - 18 * (front ** 1.15) + 46 * (back ** 1.15);
+      const hairline = 70 - 18 * (front ** 1.15) + 62 * (back ** 1.25);
       return THREE.MathUtils.degToRad(hairline);
     }, 0.008, 48, 12)
   );
-  group.add(makeOutlinedPart('hero_base_cap_v6', baseCapGeom, hairMat, outlineT * 0.22, true, inkHex));
+  group.add(makeOutlinedPart('hero_base_cap_v7', baseCapGeom, hairMat, outlineT * 0.22, true, inkHex));
 
   const addLockPts = (controlPts, opts) => {
     const built = createDynamicSculptedLock({ controlPts, ...opts }, hairMat);
@@ -1179,30 +1179,30 @@ function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
     }
   }
 
-  // 4. Lower Back Tapered Nape Feather Tips (7 lush overlapping wisps filling neckline 100%)
-  [-48, -32, -16, 0, 16, 32, 48].forEach((offset, i) => {
+  // 4. Lower Back Tapered Nape Feather Tips (9 lush overlapping wisps filling neckline 100%)
+  [-52, -39, -26, -13, 0, 13, 26, 39, 52].forEach((offset, i) => {
     const thBase = 180 + offset;
-    const centerBias = 1.0 - Math.abs(offset) / 56;
+    const centerBias = 1.0 - Math.abs(offset) / 60;
     const pts = [
-      headPoint(THREE.MathUtils.degToRad(thBase), THREE.MathUtils.degToRad(86), 0.009),
+      headPoint(THREE.MathUtils.degToRad(thBase), THREE.MathUtils.degToRad(84), 0.009),
       headPoint(THREE.MathUtils.degToRad(thBase + (i % 2 === 0 ? 3 : -3)), THREE.MathUtils.degToRad(108), 0.014),
       headPoint(THREE.MathUtils.degToRad(thBase - offset * 0.14), THREE.MathUtils.degToRad(128 + centerBias * 7), 0.011),
     ];
-    pts[2].y -= 0.016 + centerBias * 0.010;
-    pts[2].z -= 0.005;
+    pts[2].y -= 0.015 + centerBias * 0.009;
+    pts[2].z -= 0.004;
     addLockPts(pts, {
-      wRoot: 0.072,
-      wMid: 0.078,
-      wTip: 0.009,
+      wRoot: 0.074,
+      wMid: 0.080,
+      wTip: 0.018,
       tRoot: 0.010,
-      tMid: 0.015,
-      tTip: 0.004,
+      tMid: 0.016,
+      tTip: 0.005,
       flutes: 1,
       rings: 10,
       radialSegs: 10,
       stiffness: 0.42,
       mobility: 0.72,
-      phase: 2.9 + i * 0.42,
+      phase: 2.9 + i * 0.36,
       collidePad: 0.008,
     });
   });
@@ -1456,16 +1456,16 @@ function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
     const front = Math.max(0, Math.cos(th));
     const back = Math.max(0, -Math.cos(th));
     if (resolved === 'spiky_quiff' || resolved === 'pompadour_part') {
-      return THREE.MathUtils.degToRad(72 - 20 * (front ** 1.2) + 42 * (back ** 1.1));
+      return THREE.MathUtils.degToRad(72 - 20 * (front ** 1.2) + 56 * (back ** 1.25));
     }
     if (resolved === 'midpart_wave' || resolved === 'curtain_middle') {
       // Gentle low forehead hairline notch beneath tightly-parted S-wave curtains
       const notch = Math.exp(-((th / 0.28) ** 2)) * 8;
-      return THREE.MathUtils.degToRad(72 - 14 * (front ** 1.2) - notch + 46 * (back ** 1.1));
+      return THREE.MathUtils.degToRad(72 - 14 * (front ** 1.2) - notch + 58 * (back ** 1.25));
     }
-    return THREE.MathUtils.degToRad(74 - 16 * (front ** 1.2) + 46 * (back ** 1.1));
+    return THREE.MathUtils.degToRad(74 - 16 * (front ** 1.2) + 58 * (back ** 1.25));
   };
-  addBaseCap(group, `hair_base_v6_${resolved}`, capHairline, hairMat, outlineT, inkHex);
+  addBaseCap(group, `hair_base_v7_${resolved}`, capHairline, hairMat, outlineT, inkHex);
 
   if (resolved === 'classic_side_part' || resolved === 'swept_side_wave' || resolved === 'pompadour_part') {
     const partX = resolved === 'pompadour_part' ? -0.44 : -0.34;
