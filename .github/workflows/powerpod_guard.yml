@@ -4,12 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check_only = FREE (₹0). rent_and_destroy = spends credits."
+        description: "check_only = FREE (₹0). publish_library = FREE (₹0). rent_and_destroy = spends credits."
         required: true
         default: "check_only"
         type: choice
         options:
           - check_only
+          - publish_library
           - rent_and_destroy
       gpu_filter:
         description: "GPU name for offer search / auto-pick (default RTX 4060 Ti; RTX 3060 is budget fallback)"
@@ -60,9 +61,15 @@ on:
         required: false
         default: ""
         type: string
+      source_run_id:
+        description: "GitHub Actions run ID containing trailer30-renders artifact (used by publish_library mode)"
+        required: false
+        default: ""
+        type: string
 
 permissions:
-  contents: read
+  contents: write
+  actions: read
 
 concurrency:
   group: powerpod-render
@@ -83,6 +90,41 @@ jobs:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           GPU_FILTER: ${{ inputs.gpu_filter }}
         run: python3 scripts/powerpod_ci.py preflight
+
+      - name: Publish toon_library_v1.blend from artifact (FREE ₹0.00)
+        if: inputs.mode == 'publish_library'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SOURCE_RUN_ID}" ]; then
+            echo "ERROR: source_run_id input is required for publish_library mode."
+            exit 1
+          fi
+          rm -rf /tmp/publish_lib_artifact
+          mkdir -p /tmp/publish_lib_artifact
+          gh run download "${SOURCE_RUN_ID}" \
+            -R "${GITHUB_REPOSITORY}" \
+            -n trailer30-renders \
+            -D /tmp/publish_lib_artifact
+          LIB_PATH="$(find /tmp/publish_lib_artifact -name 'toon_library_v1.blend' -type f | head -n1)"
+          if [ -z "${LIB_PATH}" ]; then
+            echo "ERROR: toon_library_v1.blend not found in trailer30-renders artifact from run ${SOURCE_RUN_ID}."
+            find /tmp/publish_lib_artifact -maxdepth 3 -ls
+            exit 1
+          fi
+          ls -lh "${LIB_PATH}"
+          if gh release view library-v1 -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Updating existing release library-v1..."
+            gh release upload library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --clobber
+          else
+            echo "Creating release library-v1..."
+            gh release create library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" \
+              --title "library-v1" \
+              --notes "Pre-baked compressed toon_library_v1.blend (Hero rig, 10 crowd hairstyles, accessories, 7 comic expressions, and cel-shaded Kenney city assets) from run ${SOURCE_RUN_ID}."
+          fi
+          gh release view library-v1 -R "${GITHUB_REPOSITORY}" --json url,tagName,assets
 
       - name: Rent PowerPod instance
         id: rent
@@ -133,3 +175,22 @@ jobs:
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
           SSH_KEY_ID: ${{ steps.rent.outputs.ssh_key_id }}
         run: python3 scripts/powerpod_ci.py destroy
+
+      - name: Auto-publish toon_library_v1.blend to release library-v1
+        if: always() && inputs.mode == 'rent_and_destroy' && hashFiles('trailer30_out/toon_library_v1.blend') != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          LIB_PATH="trailer30_out/toon_library_v1.blend"
+          ls -lh "${LIB_PATH}"
+          if gh release view library-v1 -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Updating existing release library-v1..."
+            gh release upload library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --clobber
+          else
+            echo "Creating release library-v1..."
+            gh release create library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" \
+              --title "library-v1" \
+              --notes "Pre-baked compressed toon_library_v1.blend (Hero rig, 10 crowd hairstyles, accessories, 7 comic expressions, and cel-shaded Kenney city assets) from run ${GITHUB_RUN_ID}."
+          fi
+          gh release view library-v1 -R "${GITHUB_REPOSITORY}" --json url,tagName,assets
