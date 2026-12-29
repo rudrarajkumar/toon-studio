@@ -10,16 +10,21 @@ import {
 
 export const EXPRESSION_STATES = ['neutral', 'confident', 'happy', 'cheer', 'joy', 'sad', 'sad_bearded', 'shock', 'panic', 'awkward'];
 export const CROWD_HAIR_STYLES = [
-  'luckbloxx_spiky',
-  'luckbloxx_parted',
-  'side_part_bob',
-  'curly_cap',
-  'long_bob',
+  'classic_side_part',
+  'layered_fringe',
+  'bowl_layers',
+  'midpart_wave',
+  'swept_side_wave',
+  'textured_crop',
+  'curtain_middle',
+  'spiky_quiff',
+  'pompadour_part',
+  'flowing_long_wave',
+  'curly_afro',
   'twin_buns',
   'high_ponytail',
-  'elder_tufts',
-  'wavy_curtains',
   'top_bun',
+  'elder_waves',
 ];
 
 const HEAD_RX = 0.214;
@@ -583,99 +588,651 @@ function buildFittedScalpGeom(phiFn, thickness = 0.016, segs = 32, rings = 8) {
   return g;
 }
 
+const HEAD_CENTER = new THREE.Vector3(0, HEAD_YC, 0);
+
 /**
- * Sculpted 3D Clay-Style Hair (swept-back waves + soft curved curtain ribbon bangs):
- * - Single watertight high-res shell (56x18) with REAL 3D vertex-displaced wave ridges flowing front-to-back
- * - Zero straight vertical line tendrils, zero protruding bump horns, zero chunky back lobes
+ * Global default wind vector (world-space m/s-equivalent force) used when updateHairPhysics
+ * is called without an explicit per-character wind override.
+ */
+const _globalWind = new THREE.Vector3(0, 0, 0);
+export function setGlobalWind(x = 0, y = 0, z = 0) {
+  _globalWind.set(x, y, z);
+}
+export function getGlobalWind() {
+  return _globalWind.clone();
+}
+
+function projectOutsideHeadEllipsoid(p, pad = 0.010) {
+  const rx = HEAD_RX + pad;
+  const ry = HEAD_RY + pad;
+  const rz = HEAD_RZ + pad;
+  const dx = p.x;
+  const dy = p.y - HEAD_YC;
+  const dz = p.z;
+  const k = (dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2;
+  if (k < 1.0 && k > 1e-8) {
+    const s = 1.0 / Math.sqrt(k);
+    p.x = dx * s;
+    p.y = HEAD_YC + dy * s;
+    p.z = dz * s;
+  }
+}
+
+function smoothStep(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c * c * (3 - 2 * c);
+}
+
+/**
+ * Eval quadratic or Catmull-Rom point & tangent from dynamic physics nodes.
+ */
+function sampleSpine(nodes, t, outP, outT) {
+  const n = nodes.length;
+  if (n === 2) {
+    outP.lerpVectors(nodes[0], nodes[1], t);
+    outT.subVectors(nodes[1], nodes[0]).normalize();
+    return;
+  }
+  const f = Math.max(0, Math.min(0.999999, t)) * (n - 1);
+  const idx = Math.floor(f);
+  const u = f - idx;
+  const p0 = nodes[Math.max(0, idx - 1)];
+  const p1 = nodes[idx];
+  const p2 = nodes[Math.min(n - 1, idx + 1)];
+  const p3 = nodes[Math.min(n - 1, idx + 2)];
+  const u2 = u * u;
+  const u3 = u2 * u;
+
+  outP.x = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * u + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u3);
+  outP.y = 0.5 * ((2 * p1.y) + (-p0.y + p2.y) * u + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u3);
+  outP.z = 0.5 * ((2 * p1.z) + (-p0.z + p2.z) * u + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u3);
+
+  outT.x = 0.5 * ((-p0.x + p2.x) + 2 * (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * u + 3 * (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * u2);
+  outT.y = 0.5 * ((-p0.y + p2.y) + 2 * (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * u + 3 * (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * u2);
+  outT.z = 0.5 * ((-p0.z + p2.z) + 2 * (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * u + 3 * (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * u2);
+  if (outT.lengthSq() < 1e-8) outT.subVectors(p2, p1);
+  outT.normalize();
+}
+
+/**
+ * Dynamic Fluted Sculpted Hair Lock (ribbon-ridge cross-section matching ZBrush/Blender clay hair):
+ * - Outward scalp-oriented frame prevents ribbon twisting on S-curves so carved flutes ALWAYS face light
+ * - Root-pinned Verlet spine drives real inertia lag, rotational whip, gravity, & directional wind
+ */
+function createDynamicSculptedLock(spec, hairMat) {
+  const {
+    controlPts,
+    wRoot = 0.028,
+    wMid = 0.044,
+    wTip = 0.004,
+    tRoot = 0.012,
+    tMid = 0.022,
+    tTip = 0.003,
+    flutes = 3,
+    rings = 14,
+    radialSegs = 12,
+    stiffness = 0.28,
+    mobility = 0.72,
+    phase = 0,
+    collidePad = 0.010,
+  } = spec;
+
+  const restNodes = controlPts.map((p) => (p.isVector3 ? p.clone() : new THREE.Vector3(...p)));
+  const nodes = restNodes.map((p) => p.clone());
+  const prevNodes = restNodes.map((p) => p.clone());
+  const segLens = [];
+  for (let i = 0; i < restNodes.length - 1; i++) {
+    segLens.push(Math.max(1e-4, restNodes[i].distanceTo(restNodes[i + 1])));
+  }
+
+  const ringVerts = radialSegs + 1;
+  const totalVerts = (rings + 1) * ringVerts + 2;
+  const posArr = new Float32Array(totalVerts * 3);
+  const uvArr = new Float32Array(totalVerts * 2);
+  const indices = [];
+
+  for (let k = 0; k < rings; k++) {
+    for (let i = 0; i < radialSegs; i++) {
+      const a = k * ringVerts + i;
+      const b = a + 1;
+      const c = a + ringVerts;
+      const d = c + 1;
+      // Verified outward CCW winding for right-handed (B, N, T) frame
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+  const startPoleIdx = (rings + 1) * ringVerts;
+  const endPoleIdx = startPoleIdx + 1;
+  const lastBase = rings * ringVerts;
+  for (let i = 0; i < radialSegs; i++) {
+    indices.push(startPoleIdx, i, i + 1);
+    indices.push(endPoleIdx, lastBase + i + 1, lastBase + i);
+  }
+
+  // Precompute UVs once (u across sculpted ribbon width, v root -> tip)
+  for (let k = 0; k <= rings; k++) {
+    const v = k / rings;
+    for (let i = 0; i <= radialSegs; i++) {
+      const ang = (i / radialSegs) * Math.PI * 2;
+      const u = 0.5 - 0.5 * Math.cos(ang);
+      const vi = (k * ringVerts + i) * 2;
+      uvArr[vi] = u;
+      uvArr[vi + 1] = v;
+    }
+  }
+  uvArr[startPoleIdx * 2] = 0.5;
+  uvArr[startPoleIdx * 2 + 1] = 0.0;
+  uvArr[endPoleIdx * 2] = 0.5;
+  uvArr[endPoleIdx * 2 + 1] = 1.0;
+
+  // Precompute cross-section normalized profile (plump smooth sculpted clay ribbon with gentle beveled valleys)
+  const profX = new Float32Array(ringVerts);
+  const profY = new Float32Array(ringVerts);
+  for (let i = 0; i <= radialSegs; i++) {
+    const ang = (i / radialSegs) * Math.PI * 2;
+    const ca = Math.cos(ang);
+    const sa = Math.sin(ang);
+    if (sa >= 0) {
+      const uTop = 0.5 - 0.5 * ca;
+      const arch = Math.pow(Math.max(0, Math.sin(uTop * Math.PI)), 0.50);
+      const fluteWave = flutes > 1
+        ? 0.90 + 0.10 * Math.pow(Math.abs(Math.sin(uTop * flutes * Math.PI)), 0.65)
+        : 1.0;
+      profX[i] = ca;
+      profY[i] = arch * fluteWave;
+    } else {
+      profX[i] = ca * 0.96;
+      profY[i] = sa * 0.24;
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  geom.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  geom.setIndex(indices);
+
+  const mesh = new THREE.Mesh(geom, hairMat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+
+  const _cP = new THREE.Vector3();
+  const _cT = new THREE.Vector3();
+  const _cR = new THREE.Vector3();
+  const _cN = new THREE.Vector3();
+  const _cB = new THREE.Vector3();
+  const _prevN = new THREE.Vector3();
+  const _tmp = new THREE.Vector3();
+
+  function rebuildVertices() {
+    for (let k = 0; k <= rings; k++) {
+      const t = k / rings;
+      sampleSpine(nodes, t, _cP, _cT);
+
+      // Outward scalp-normal frame prevents flipping/twisting on curved locks
+      _cR.subVectors(_cP, HEAD_CENTER);
+      if (_cR.lengthSq() < 1e-6) _cR.set(0, 1, 0);
+      else _cR.normalize();
+
+      _cN.copy(_cR).addScaledVector(_cT, -_cR.dot(_cT));
+      if (_cN.lengthSq() < 1e-4) {
+        if (k > 0) _cN.copy(_prevN).addScaledVector(_cT, -_prevN.dot(_cT));
+        else _cN.set(0, 1, 0).addScaledVector(_cT, -_cT.y);
+      }
+      if (_cN.lengthSq() < 1e-6) _cN.set(Math.abs(_cT.x) < 0.8 ? 1 : 0, 0, Math.abs(_cT.x) < 0.8 ? 0 : 1);
+      _cN.normalize();
+      _prevN.copy(_cN);
+
+      // Right-handed side axis: T x N = +B (verifies outward CCW winding!)
+      _cB.crossVectors(_cT, _cN).normalize();
+
+      let halfW, thick;
+      if (t < 0.24) {
+        const s = smoothStep(t / 0.24);
+        halfW = (wRoot + (wMid - wRoot) * s) * 0.5;
+        thick = tRoot + (tMid - tRoot) * s;
+      } else {
+        const s = Math.pow((t - 0.24) / 0.76, 1.32);
+        halfW = (wMid + (wTip - wMid) * s) * 0.5;
+        thick = tMid + (tTip - tMid) * s;
+      }
+
+      // Sink root edge slightly downward into base cap so zero floating root step
+      const base = k * ringVerts;
+      for (let i = 0; i <= radialSegs; i++) {
+        const lx = profX[i] * halfW;
+        const ly = profY[i] * thick;
+        const vi = (base + i) * 3;
+        posArr[vi] = _cP.x + _cB.x * lx + _cN.x * ly;
+        posArr[vi + 1] = _cP.y + _cB.y * lx + _cN.y * ly;
+        posArr[vi + 2] = _cP.z + _cB.z * lx + _cN.z * ly;
+      }
+
+      if (k === 0) {
+        posArr[startPoleIdx * 3] = _cP.x - _cT.x * (tRoot * 0.6);
+        posArr[startPoleIdx * 3 + 1] = _cP.y - _cT.y * (tRoot * 0.6);
+        posArr[startPoleIdx * 3 + 2] = _cP.z - _cT.z * (tRoot * 0.6);
+      } else if (k === rings) {
+        posArr[endPoleIdx * 3] = _cP.x + _cT.x * (tTip * 1.4 + 0.004);
+        posArr[endPoleIdx * 3 + 1] = _cP.y + _cT.y * (tTip * 1.4 + 0.004);
+        posArr[endPoleIdx * 3 + 2] = _cP.z + _cT.z * (tTip * 1.4 + 0.004);
+      }
+    }
+    geom.attributes.position.needsUpdate = true;
+    geom.computeVertexNormals();
+  }
+
+  rebuildVertices();
+
+  function reset() {
+    for (let i = 0; i < nodes.length; i++) {
+      nodes[i].copy(restNodes[i]);
+      prevNodes[i].copy(restNodes[i]);
+    }
+    rebuildVertices();
+  }
+
+  function stepPhysics(dt, windLocal, accelLocal, omegaLocal, timeSec, gravLocal) {
+    if (mobility <= 0.001) return false;
+    const dtClamped = Math.min(0.05, Math.max(0.001, dt));
+    const dt2 = dtClamped * dtClamped;
+    const damping = 0.84;
+    const windSpeed = windLocal.length();
+    const gust = 1.0 + 0.30 * Math.sin(timeSec * 5.2 + phase) + 0.16 * Math.sin(timeSec * 11.4 + phase * 1.9);
+    const flutterAmp = Math.min(1.0, windSpeed * 0.10) * 1.8;
+
+    let maxDisp = 0;
+    for (let i = 1; i < nodes.length; i++) {
+      const wFrac = i / (nodes.length - 1);
+      const w = mobility * Math.pow(wFrac, 1.55);
+
+      const vx = (nodes[i].x - prevNodes[i].x) * damping;
+      const vy = (nodes[i].y - prevNodes[i].y) * damping;
+      const vz = (nodes[i].z - prevNodes[i].z) * damping;
+      prevNodes[i].copy(nodes[i]);
+
+      // Rest shape spring (stronger near root, flexible at feather tips)
+      const kSpring = stiffness * (1.0 - 0.55 * wFrac) * 95.0;
+      let fx = (restNodes[i].x - nodes[i].x) * kSpring;
+      let fy = (restNodes[i].y - nodes[i].y) * kSpring;
+      let fz = (restNodes[i].z - nodes[i].z) * kSpring;
+
+      // Gravity pulling tips softly downward in head-local space
+      fx += gravLocal.x * w * 0.9;
+      fy += gravLocal.y * w * 0.9;
+      fz += gravLocal.z * w * 0.9;
+
+      // Linear motion inertia & aero drag opposite head movement
+      fx -= accelLocal.x * w * 0.42;
+      fy -= accelLocal.y * w * 0.42;
+      fz -= accelLocal.z * w * 0.42;
+
+      // Rotational whip when character turns head
+      _tmp.subVectors(nodes[i], HEAD_CENTER);
+      fx -= (omegaLocal.y * _tmp.z - omegaLocal.z * _tmp.y) * w * 0.85;
+      fy -= (omegaLocal.z * _tmp.x - omegaLocal.x * _tmp.z) * w * 0.85;
+      fz -= (omegaLocal.x * _tmp.y - omegaLocal.y * _tmp.x) * w * 0.85;
+
+      // Directional wind force + organic flutter perpendicular to wind
+      if (windSpeed > 0.01) {
+        fx += windLocal.x * gust * w * 1.45;
+        fy += windLocal.y * gust * w * 1.45;
+        fz += windLocal.z * gust * w * 1.45;
+        const fl = Math.sin(timeSec * 14.0 + phase + i * 1.3) * flutterAmp * w;
+        fy += fl * 0.45;
+        fz += fl * (Math.abs(windLocal.x) > Math.abs(windLocal.z) ? 0.55 : 0.15);
+        fx += fl * (Math.abs(windLocal.z) >= Math.abs(windLocal.x) ? 0.55 : 0.15);
+      }
+
+      nodes[i].x += vx + fx * dt2;
+      nodes[i].y += vy + fy * dt2;
+      nodes[i].z += vz + fz * dt2;
+    }
+
+    // Distance constraints + head ellipsoid collision (2 relaxation iterations)
+    for (let it = 0; it < 2; it++) {
+      nodes[0].copy(restNodes[0]);
+      for (let i = 0; i < nodes.length - 1; i++) {
+        _tmp.subVectors(nodes[i + 1], nodes[i]);
+        const dist = _tmp.length();
+        if (dist > 1e-6) {
+          const diff = (dist - segLens[i]) / dist;
+          if (i === 0) {
+            nodes[i + 1].addScaledVector(_tmp, -diff);
+          } else {
+            nodes[i].addScaledVector(_tmp, diff * 0.25);
+            nodes[i + 1].addScaledVector(_tmp, -diff * 0.75);
+          }
+        }
+      }
+      for (let i = 1; i < nodes.length; i++) {
+        projectOutsideHeadEllipsoid(nodes[i], collidePad);
+      }
+    }
+
+    for (let i = 1; i < nodes.length; i++) {
+      const d = nodes[i].distanceTo(restNodes[i]);
+      if (d > maxDisp) maxDisp = d;
+    }
+    rebuildVertices();
+    return maxDisp > 0.0002;
+  }
+
+  function getTipOffset() {
+    const last = nodes.length - 1;
+    return [
+      Number((nodes[last].x - restNodes[last].x).toFixed(4)),
+      Number((nodes[last].y - restNodes[last].y).toFixed(4)),
+      Number((nodes[last].z - restNodes[last].z).toFixed(4)),
+    ];
+  }
+
+  return { mesh, reset, stepPhysics, getTipOffset };
+}
+
+/**
+ * Helper to create a hair-local sculpted lock physics controller attached to headPivot.
+ */
+function createHairPhysicsController(headPivot, locks) {
+  const prevHeadPos = new THREE.Vector3();
+  const prevHeadVel = new THREE.Vector3();
+  const prevHeadQuat = new THREE.Quaternion();
+  const curPos = new THREE.Vector3();
+  const curVel = new THREE.Vector3();
+  const accelWorld = new THREE.Vector3();
+  const accelLocal = new THREE.Vector3();
+  const windLocal = new THREE.Vector3();
+  const gravLocal = new THREE.Vector3();
+  const curQuat = new THREE.Quaternion();
+  const invQuat = new THREE.Quaternion();
+  const deltaQuat = new THREE.Quaternion();
+  const omegaWorld = new THREE.Vector3();
+  const omegaLocal = new THREE.Vector3();
+  const _down = new THREE.Vector3(0, -1.6, 0);
+  let initialized = false;
+  let simTime = 0;
+
+  function reset() {
+    initialized = false;
+    simTime = 0;
+    prevHeadVel.set(0, 0, 0);
+    for (const l of locks) l.reset();
+  }
+
+  function update(dt = 1 / 30, windVec = null) {
+    const dtSafe = Math.min(0.05, Math.max(0.001, dt));
+    simTime += dtSafe;
+    headPivot.updateWorldMatrix(true, false);
+    headPivot.getWorldPosition(curPos);
+    headPivot.getWorldQuaternion(curQuat);
+    invQuat.copy(curQuat).invert();
+
+    if (!initialized) {
+      prevHeadPos.copy(curPos);
+      prevHeadQuat.copy(curQuat);
+      prevHeadVel.set(0, 0, 0);
+      initialized = true;
+    }
+
+    // Linear head velocity & inertia acceleration (+ aerodynamic drag opposite velocity)
+    curVel.subVectors(curPos, prevHeadPos).divideScalar(dtSafe);
+    accelWorld.subVectors(curVel, prevHeadVel).divideScalar(dtSafe);
+    // Clamp spikes on teleport/shot cuts
+    if (curVel.lengthSq() > 400) { curVel.set(0, 0, 0); accelWorld.set(0, 0, 0); }
+    accelWorld.clampLength(0, 38);
+    // Blend linear velocity drag so constant-speed running continuously streams hair backward!
+    accelLocal.copy(accelWorld).addScaledVector(curVel, 3.2).applyQuaternion(invQuat);
+
+    // Angular velocity from head quaternion delta
+    deltaQuat.copy(curQuat).multiply(prevHeadQuat.clone().invert());
+    if (deltaQuat.w < 0) deltaQuat.set(-deltaQuat.x, -deltaQuat.y, -deltaQuat.z, -deltaQuat.w);
+    const angle = 2 * Math.acos(Math.min(1, deltaQuat.w));
+    const sinHalf = Math.sqrt(Math.max(0, 1 - deltaQuat.w * deltaQuat.w));
+    if (sinHalf > 1e-4) {
+      omegaWorld.set(deltaQuat.x / sinHalf, deltaQuat.y / sinHalf, deltaQuat.z / sinHalf).multiplyScalar(angle / dtSafe);
+      omegaWorld.clampLength(0, 18);
+    } else {
+      omegaWorld.set(0, 0, 0);
+    }
+    omegaLocal.copy(omegaWorld).applyQuaternion(invQuat);
+
+    const wVec = windVec || _globalWind;
+    windLocal.copy(wVec).applyQuaternion(invQuat);
+    gravLocal.copy(_down).applyQuaternion(invQuat);
+
+    for (const l of locks) {
+      l.stepPhysics(dtSafe, windLocal, accelLocal, omegaLocal, simTime, gravLocal);
+    }
+
+    prevHeadPos.copy(curPos);
+    prevHeadVel.copy(curVel);
+    prevHeadQuat.copy(curQuat);
+  }
+
+  function getState() {
+    const offsets = locks.map((l) => l.getTipOffset());
+    let avgX = 0, avgY = 0, avgZ = 0, maxMag = 0;
+    for (const [x, y, z] of offsets) {
+      avgX += x; avgY += y; avgZ += z;
+      const m = Math.hypot(x, y, z);
+      if (m > maxMag) maxMag = m;
+    }
+    const cnt = Math.max(1, offsets.length);
+    return {
+      lockCount: locks.length,
+      avgTipOffset: [Number((avgX / cnt).toFixed(4)), Number((avgY / cnt).toFixed(4)), Number((avgZ / cnt).toFixed(4))],
+      maxTipDisp: Number(maxMag.toFixed(4)),
+    };
+  }
+
+  return { update, reset, getState };
+}
+
+function buildLockFromSpherical(spec) {
+  const pts = spec.angles.map(([thDeg, phiDeg, lift]) =>
+    headPoint(THREE.MathUtils.degToRad(thDeg), THREE.MathUtils.degToRad(phiDeg), lift)
+  );
+  if (spec.extraOffset) {
+    pts.forEach((p, idx) => {
+      const o = spec.extraOffset[idx];
+      if (o) { p.x += o[0]; p.y += o[1]; p.z += o[2]; }
+    });
+  }
+  return { ...spec, controlPts: pts };
+}
+
+/**
+ * Projects a direction (dx, dy, dz) cleanly onto the head ellipsoid at radial offset `lift`
+ * — eliminates spherical pole pinching so locks flow seamlessly over the top crown!
+ */
+function ellipsoidAtDir(dx, dy, dz, lift = 0.012) {
+  const len = Math.hypot(dx, dy, dz) || 1.0;
+  const nx = dx / len;
+  const ny = dy / len;
+  const nz = dz / len;
+  const phi = Math.acos(Math.max(-1, Math.min(1, ny)));
+  const th = Math.atan2(nx, nz);
+  return headPoint(th, phi, lift);
+}
+
+/**
+ * Generates smooth pole-free swept-back lock points across an ellipsoid latitude arc from `alpha0` (front) to `alpha1` (back).
+ * `xRatio` in [-0.95..+0.95] selects parallel ribbon lanes cleanly across the head width.
+ */
+function buildSweptCrownArc({ xRatio, alpha0Deg, alpha1Deg, swayFn, liftFn, numPts = 6 }) {
+  const pts = [];
+  const a0 = THREE.MathUtils.degToRad(alpha0Deg);
+  const a1 = THREE.MathUtils.degToRad(alpha1Deg);
+  for (let i = 0; i < numPts; i++) {
+    const t = i / (numPts - 1);
+    const alpha = a0 + (a1 - a0) * t; // 0 = front equator (+Z), PI/2 = top (+Y), PI = back equator (-Z)
+    const sway = swayFn ? swayFn(t) : 0;
+    const xBase = Math.max(-0.96, Math.min(0.96, xRatio + sway));
+    const rYZ = Math.sqrt(Math.max(0.02, 1.0 - xBase * xBase));
+    const ny = Math.sin(alpha) * rYZ;
+    const nz = Math.cos(alpha) * rYZ;
+    const lift = liftFn ? liftFn(t) : 0.014;
+    pts.push(ellipsoidAtDir(xBase, ny, nz, lift));
+  }
+  return pts;
+}
+
+/**
+ * Hero Slick-Back Wavy Sculpted Hair (Iteration 3 — Pole-free seamless ZBrush Row 2 #4 + wispy side sweep):
+ * - ZERO pole pinch or bald back crown! Every lock follows exact Cartesian ellipsoid arcs front -> crown -> nape!
+ * - Clean single-layer forehead hairline sloping gracefully around temples with ZERO criss-cross Z-fighting
+ * - Smooth plump sculpted clay ribbons (flutes=1 on geo + crisp silky normalMap grooves!)
+ * - Side sweeps curve organically DOWN behind ears right into tapered nape feather tips
+ * - Full root-pinned Verlet physics (inertia lag, head-turn whip, directional wind + gusts)
  */
 function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
+  const locks = [];
 
-  const sculptedGeom = cachedGeom('hero_sculpted_flow_v3', () => {
-    const segs = 56;
-    const rings = 18;
-    const positions = [];
-    const uvs = [];
-    const indices = [];
-
-    const phiFn = (th) => {
+  // 1. Snug sculpted inner base cap (subtle hairline, tiny hull thickness so silhouette stays razor clean)
+  const baseCapGeom = cachedGeom('hero_base_cap_v6', () =>
+    buildFittedScalpGeom((th) => {
       const front = Math.max(0, Math.cos(th));
       const back = Math.max(0, -Math.cos(th));
-      const partNotch = Math.exp(-((th / 0.28) ** 2)) * 8;
-      return THREE.MathUtils.degToRad(92 - 38 * (front ** 1.3) - partNotch + 38 * (back ** 1.15));
-    };
+      const hairline = 70 - 18 * (front ** 1.15) + 46 * (back ** 1.15);
+      return THREE.MathUtils.degToRad(hairline);
+    }, 0.008, 48, 12)
+  );
+  group.add(makeOutlinedPart('hero_base_cap_v6', baseCapGeom, hairMat, outlineT * 0.22, true, inkHex));
 
-    for (let r = 0; r <= rings; r++) {
-      const frac = r / rings;
-      for (let s = 0; s <= segs; s++) {
-        const th = (s / segs) * Math.PI * 2;
-        const backW = Math.max(0, -Math.cos(th));
-        const frontW = Math.max(0, Math.cos(th));
-        const phi = phiFn(th) * frac;
-
-        // Real 3D sculpted strand ridges sweeping organically from hairline to nape
-        const ridgePrimary = Math.sin(th * 9.0 + frac * 1.45) * 0.0052;
-        const ridgeFine = Math.sin(th * 18.0 - frac * 1.10) * 0.0020;
-        const ridgeFade = Math.sin(Math.min(1, frac * 1.05) * Math.PI);
-        const ridgeDisp = (ridgePrimary + ridgeFine) * ridgeFade * (0.55 + 0.45 * backW);
-
-        const frontTaper = (r === rings) ? (1.0 - 0.55 * frontW) : 1.0;
-        const volumeLift = 0.020 * frontTaper + backW * (frac ** 2.2) * 0.012 + ridgeDisp;
-
-        const p = headPoint(th, phi, volumeLift);
-        p.y -= backW * (frac ** 2.4) * 0.024;
-        positions.push(p.x, p.y, p.z);
-        uvs.push((s / segs) * 2.5, frac);
-      }
-    }
-
-    // Watertight inner tuck closing the bottom rim flush against the skull
-    for (let s = 0; s <= segs; s++) {
-      const th = (s / segs) * Math.PI * 2;
-      const phi = phiFn(th) * 0.99;
-      const p = headPoint(th, phi, 0.0);
-      positions.push(p.x, p.y, p.z);
-      uvs.push((s / segs) * 2.5, 1.0);
-    }
-
-    const totalRingRows = rings + 1;
-    for (let r = 0; r < totalRingRows; r++) {
-      for (let s = 0; s < segs; s++) {
-        const a = r * (segs + 1) + s;
-        const b = a + 1;
-        const c = a + (segs + 1);
-        const d = c + 1;
-        indices.push(a, c, b, b, c, d);
-      }
-    }
-
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-    g.setIndex(indices);
-    g.computeVertexNormals();
-    return g;
-  });
-  group.add(makeOutlinedPart('hero_sculpted_flow_v3', sculptedGeom, hairMat, outlineT * 0.72, true, inkHex));
-
-  // Soft curved S-wave curtain ribbon bangs framing temples (replaces straight vertical lines)
-  const buildCurvedCurtainBang = (sign) => {
-    const key = `hero_curtain_bang_v3_${sign > 0 ? 'r' : 'l'}`;
-    const g = cachedGeom(key, () => {
-      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 6),  THREE.MathUtils.degToRad(36), 0.022);
-      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 26), THREE.MathUtils.degToRad(48), 0.032);
-      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 48), THREE.MathUtils.degToRad(66), 0.030);
-      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 64), THREE.MathUtils.degToRad(86), 0.026);
-      return buildWavyLockGeom(
-        [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
-        0.040, 0.015, 16, 10,
-      );
-    });
-    return makeOutlinedPart(key, g, hairMat, outlineT * 0.56, true, inkHex);
+  const addLockPts = (controlPts, opts) => {
+    const built = createDynamicSculptedLock({ controlPts, ...opts }, hairMat);
+    group.add(built.mesh);
+    locks.push(built);
   };
-  group.add(buildCurvedCurtainBang(-1));
-  group.add(buildCurvedCurtainBang(1));
 
+  // 2. Seamless Full-Crown Swept-Back Ribbons (13 parallel pole-free arcs with organic width/wave variation!)
+  const crownLanes = [-0.84, -0.70, -0.56, -0.42, -0.28, -0.14, 0.0, 0.14, 0.28, 0.42, 0.56, 0.70, 0.84];
+  crownLanes.forEach((xr, i) => {
+    const u = Math.abs(xr);
+    const dome = Math.max(0, 1.0 - u * u);
+    const frontAlpha = 41 - u * 16;   // higher arched center forehead -> wraps cleanly down to temples
+    const backAlpha = 202 + dome * 14 + (i % 3 === 0 ? 5 : -3);
+    // Natural hand-sculpted asymmetric S-wave flow (eliminates mechanical ruler lines on back view!)
+    const swayDir = -0.095 * dome + (i % 2 === 0 ? 0.032 : -0.022);
+    const wVar = ((i * 37) % 5 - 2) * 0.004;
+    const pts = buildSweptCrownArc({
+      xRatio: xr,
+      alpha0Deg: frontAlpha,
+      alpha1Deg: backAlpha,
+      numPts: 7,
+      swayFn: (t) => Math.sin(t * Math.PI * 1.25 + (i % 2) * 0.35) * swayDir,
+      liftFn: (t) => {
+        const rootRamp = smoothStep(t / 0.12);
+        const pomp = Math.exp(-(((t - 0.18) / 0.22) ** 2)) * (0.015 + 0.017 * dome);
+        const base = 0.010 + 0.009 * dome * Math.sin(t * Math.PI) + (i % 2 === 0 ? 0.0025 : 0);
+        return (0.003 + (base + pomp) * rootRamp);
+      },
+    });
+    const last = pts[pts.length - 1];
+    last.y -= 0.014 + dome * 0.012;
+    last.z -= 0.006;
+
+    addLockPts(pts, {
+      wRoot: 0.050 + dome * 0.010 + wVar,
+      wMid: 0.070 + dome * 0.012 + wVar,
+      wTip: 0.011 + (1 - dome) * 0.004,
+      tRoot: 0.012,
+      tMid: 0.020 + dome * 0.007,
+      tTip: 0.004,
+      flutes: 1,
+      rings: 20,
+      radialSegs: 12,
+      stiffness: 0.50,
+      mobility: 0.52 + (1 - u) * 0.16,
+      phase: i * 0.42,
+      collidePad: 0.009,
+    });
+  });
+
+  // 3. Sleek Side-Temple Layered Wave Ribbons (Left & Right — 4 curving locks blending smoothly into nape!)
+  for (const sign of [-1, 1]) {
+    for (let row = 0; row < 4; row++) {
+      const f = row / 3;
+      const pts = [
+        headPoint(THREE.MathUtils.degToRad(sign * (52 + f * 18)), THREE.MathUtils.degToRad(54 + f * 28), 0.004),
+        headPoint(THREE.MathUtils.degToRad(sign * (78 + f * 10)), THREE.MathUtils.degToRad(59 + f * 30), 0.013),
+        headPoint(THREE.MathUtils.degToRad(sign * 108), THREE.MathUtils.degToRad(72 + f * 27), 0.014),
+        headPoint(THREE.MathUtils.degToRad(sign * 138), THREE.MathUtils.degToRad(94 + f * 22), 0.012),
+        headPoint(THREE.MathUtils.degToRad(sign * (162 - f * 8)), THREE.MathUtils.degToRad(118 + f * 13), 0.009),
+      ];
+      pts[4].y -= 0.012 + f * 0.006;
+      addLockPts(pts, {
+        wRoot: 0.046,
+        wMid: 0.058,
+        wTip: 0.009,
+        tRoot: 0.008,
+        tMid: 0.014,
+        tTip: 0.004,
+        flutes: 1,
+        rings: 14,
+        radialSegs: 12,
+        stiffness: 0.54,
+        mobility: 0.48 + f * 0.14,
+        phase: (sign > 0 ? 0.4 : 1.8) + row * 0.55,
+        collidePad: 0.008,
+      });
+    }
+  }
+
+  // 4. Lower Back Tapered Nape Feather Tips (7 lush overlapping wisps filling neckline 100%)
+  [-48, -32, -16, 0, 16, 32, 48].forEach((offset, i) => {
+    const thBase = 180 + offset;
+    const centerBias = 1.0 - Math.abs(offset) / 56;
+    const pts = [
+      headPoint(THREE.MathUtils.degToRad(thBase), THREE.MathUtils.degToRad(86), 0.009),
+      headPoint(THREE.MathUtils.degToRad(thBase + (i % 2 === 0 ? 3 : -3)), THREE.MathUtils.degToRad(108), 0.014),
+      headPoint(THREE.MathUtils.degToRad(thBase - offset * 0.14), THREE.MathUtils.degToRad(128 + centerBias * 7), 0.011),
+    ];
+    pts[2].y -= 0.016 + centerBias * 0.010;
+    pts[2].z -= 0.005;
+    addLockPts(pts, {
+      wRoot: 0.072,
+      wMid: 0.078,
+      wTip: 0.009,
+      tRoot: 0.010,
+      tMid: 0.015,
+      tTip: 0.004,
+      flutes: 1,
+      rings: 10,
+      radialSegs: 10,
+      stiffness: 0.42,
+      mobility: 0.72,
+      phase: 2.9 + i * 0.42,
+      collidePad: 0.008,
+    });
+  });
+
+  // 5. Soft Swept Temple Tendrils (cohesive curve hugging temples — zero horizontal needle poking in wind!)
+  for (const sign of [-1, 1]) {
+    const pts = [
+      headPoint(THREE.MathUtils.degToRad(sign * 46), THREE.MathUtils.degToRad(50), 0.008),
+      headPoint(THREE.MathUtils.degToRad(sign * 56), THREE.MathUtils.degToRad(62), 0.013),
+      headPoint(THREE.MathUtils.degToRad(sign * 66), THREE.MathUtils.degToRad(77), 0.012),
+      headPoint(THREE.MathUtils.degToRad(sign * 76), THREE.MathUtils.degToRad(92), 0.009),
+    ];
+    addLockPts(pts, {
+      wRoot: 0.032,
+      wMid: 0.036,
+      wTip: 0.006,
+      tRoot: 0.007,
+      tMid: 0.011,
+      tTip: 0.003,
+      flutes: 1,
+      rings: 12,
+      radialSegs: 10,
+      stiffness: 0.62,
+      mobility: 0.46,
+      phase: sign > 0 ? 0.6 : 2.2,
+      collidePad: 0.009,
+    });
+  }
+
+  group.userData.hairLocks = locks;
   return group;
 }
 
@@ -791,79 +1348,406 @@ function buildLuckBloxxPartedHair(hairMat, outlineT, inkHex = INK_HEX) {
   return group;
 }
 
+function addBaseCap(group, key, hairlineFn, hairMat, outlineT, inkHex) {
+  const capGeom = cachedGeom(key, () => buildFittedScalpGeom(hairlineFn, 0.008, 40, 10));
+  group.add(makeOutlinedPart(key, capGeom, hairMat, outlineT * 0.22, true, inkHex));
+}
+
+function addBackShingles(addLockPts, count, phiTop, phiBot, dropY, lift, opts = {}) {
+  for (let i = 0; i < count; i++) {
+    const f = count === 1 ? 0 : (i / (count - 1)) * 2 - 1; // -1..+1
+    const thBase = 180 + f * (opts.spreadDeg || 68);
+    const centerBias = 1.0 - Math.abs(f);
+    const pts = [
+      headPoint(THREE.MathUtils.degToRad(thBase), THREE.MathUtils.degToRad(phiTop), 0.006),
+      headPoint(THREE.MathUtils.degToRad(thBase + (i % 2 === 0 ? 3 : -3)), THREE.MathUtils.degToRad((phiTop + phiBot) * 0.5), lift + 0.004 * centerBias),
+      headPoint(THREE.MathUtils.degToRad(thBase - f * 4), THREE.MathUtils.degToRad(phiBot + centerBias * 5), lift * 0.85),
+    ];
+    if (dropY) {
+      pts[2].y -= dropY + centerBias * (opts.dropExtra || 0.008);
+      pts[2].z -= opts.flareBack || 0.004;
+    }
+    addLockPts(pts, {
+      wRoot: opts.wRoot || 0.068,
+      wMid: opts.wMid || 0.076,
+      wTip: opts.wTip || 0.010,
+      tRoot: opts.tRoot || 0.010,
+      tMid: opts.tMid || 0.017,
+      tTip: opts.tTip || 0.004,
+      flutes: 1,
+      rings: 10,
+      radialSegs: 10,
+      stiffness: opts.stiffness ?? 0.42,
+      mobility: opts.mobility ?? 0.72,
+      phase: 2.0 + i * 0.45,
+      collidePad: 0.008,
+    });
+  }
+}
+
+/**
+ * Shared Sculpted Clay Hair Library — builds all 15 distinct crowd hairstyles
+ * using the exact same sculpted ribbon locks + Verlet wind/motion physics engine as Hero!
+ */
 function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
-  if (style === 'hero_slick_tendrils') return buildSlickBackTendrilHair(hairMat, outlineT, inkHex);
-  if (style === 'luckbloxx_spiky') return buildLuckBloxxSpikyHair(hairMat, outlineT, inkHex);
-  if (style === 'luckbloxx_parted') return buildLuckBloxxPartedHair(hairMat, outlineT, inkHex);
+  const aliases = {
+    luckbloxx_spiky: 'spiky_quiff',
+    luckbloxx_parted: 'midpart_wave',
+    side_part_bob: 'classic_side_part',
+    curly_cap: 'curly_afro',
+    long_bob: 'flowing_long_wave',
+    wavy_curtains: 'curtain_middle',
+    elder_tufts: 'elder_waves',
+  };
+  const resolved = aliases[style] || style;
+  if (resolved === 'hero_slick_tendrils') return buildSlickBackTendrilHair(hairMat, outlineT, inkHex);
 
   const group = new THREE.Group();
-  if (style === 'elder_tufts') {
-    const puffG = cachedGeom('hair_elder_puff', () => new THREE.SphereGeometry(0.054, 12, 8));
-    for (const sx of [-1, 1]) {
-      const m1 = makeOutlinedPart('hair_elder_puff', puffG, hairMat, outlineT * 0.78, true, inkHex);
-      m1.position.set(sx * (HEAD_RX + 0.003), HEAD_YC + 0.042, -0.015);
-      m1.scale.set(0.82, 1.15, 1.10);
-      group.add(m1);
+  const locks = [];
+  const addLockPts = (controlPts, opts) => {
+    const built = createDynamicSculptedLock({ controlPts, ...opts }, hairMat);
+    group.add(built.mesh);
+    locks.push(built);
+  };
+
+  if (resolved === 'elder_waves') {
+    // Distinguished receding crown (skin shows on top; lush silver sculpted waves wrap temples & back!)
+    for (const sign of [-1, 1]) {
+      for (let r = 0; r < 5; r++) {
+        const f = r / 4;
+        const pts = [
+          headPoint(THREE.MathUtils.degToRad(sign * (56 + f * 14)), THREE.MathUtils.degToRad(58 + f * 24), 0.005),
+          headPoint(THREE.MathUtils.degToRad(sign * 96), THREE.MathUtils.degToRad(62 + f * 26), 0.018),
+          headPoint(THREE.MathUtils.degToRad(sign * 136), THREE.MathUtils.degToRad(84 + f * 22), 0.018),
+          headPoint(THREE.MathUtils.degToRad(sign * 168), THREE.MathUtils.degToRad(108 + f * 14), 0.012),
+        ];
+        addLockPts(pts, {
+          wRoot: 0.048, wMid: 0.064, wTip: 0.012, tRoot: 0.011, tMid: 0.018, tTip: 0.005,
+          flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.56, mobility: 0.48, phase: r * 0.5 + sign, collidePad: 0.008,
+        });
+      }
     }
+    addBackShingles(addLockPts, 9, 64, 122, 0.014, 0.016, { wRoot: 0.072, wMid: 0.078, spreadDeg: 68 });
+    group.userData.hairLocks = locks;
     return group;
   }
 
-  const phiMap = {
-    side_part_bob: (th) => {
-      const front = Math.max(0, Math.cos(th));
-      const asym = 0.5 + 0.5 * Math.sin(th + 0.6);
-      return THREE.MathUtils.degToRad(84 - 28 * front + 10 * front * asym + 18 * Math.max(0, -Math.cos(th)));
-    },
-    long_bob: (th) => THREE.MathUtils.degToRad(110 - 54 * (Math.max(0, Math.cos(th)) ** 1.4) + 12 * Math.max(0, -Math.cos(th))),
-    twin_buns: (th) => THREE.MathUtils.degToRad(80 - 28 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
-    high_ponytail: (th) => THREE.MathUtils.degToRad(78 - 26 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
-    curly_cap: (th) => THREE.MathUtils.degToRad(74 - 24 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
-    wavy_curtains: (th) => {
-      const front = Math.max(0, Math.cos(th));
-      return THREE.MathUtils.degToRad(88 - 26 * front - 14 * (front ** 4) + 14 * Math.max(0, -Math.cos(th)));
-    },
-    top_bun: (th) => THREE.MathUtils.degToRad(76 - 24 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
+  // Helper for sleek hugging temple side locks (eliminates bare smooth cap sides!)
+  const addSideSweeps = (rows = 3, phiStartBase = 56, lift = 0.011, mob = 0.44) => {
+    for (const sign of [-1, 1]) {
+      for (let r = 0; r < rows; r++) {
+        const f = rows === 1 ? 0 : r / (rows - 1);
+        const pts = [
+          headPoint(THREE.MathUtils.degToRad(sign * (56 + f * 14)), THREE.MathUtils.degToRad(phiStartBase + f * 26), 0.004),
+          headPoint(THREE.MathUtils.degToRad(sign * (86 + f * 8)), THREE.MathUtils.degToRad(phiStartBase + 6 + f * 26), lift),
+          headPoint(THREE.MathUtils.degToRad(sign * 124), THREE.MathUtils.degToRad(phiStartBase + 20 + f * 24), lift),
+          headPoint(THREE.MathUtils.degToRad(sign * 162), THREE.MathUtils.degToRad(phiStartBase + 46 + f * 14), 0.008),
+        ];
+        addLockPts(pts, {
+          wRoot: 0.048, wMid: 0.060, wTip: 0.010, tRoot: 0.009, tMid: 0.014, tTip: 0.004,
+          flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.56, mobility: mob, phase: r * 0.5 + sign, collidePad: 0.008,
+        });
+      }
+    }
   };
 
-  const fn = phiMap[style] || phiMap.side_part_bob;
-  const capGeom = cachedGeom(`hair_cap_v4_${style}`, () => buildFittedScalpGeom(fn, 0.017));
-  group.add(makeOutlinedPart(`hair_cap_v4_${style}`, capGeom, hairMat, outlineT * 0.80, true, inkHex));
-
-  if (style === 'twin_buns') {
-    const bunG = cachedGeom('hair_bun', () => new THREE.SphereGeometry(0.062, 12, 10));
-    for (const sx of [-1, 1]) {
-      const b = makeOutlinedPart('hair_bun', bunG, hairMat, outlineT * 0.78, true, inkHex);
-      b.position.set(sx * 0.188, HEAD_YC + 0.146, -0.045);
-      group.add(b);
+  // Common full-head inner base cap (tailored per style so forehead part stays clean skin!)
+  const capHairline = (th) => {
+    const front = Math.max(0, Math.cos(th));
+    const back = Math.max(0, -Math.cos(th));
+    if (resolved === 'spiky_quiff' || resolved === 'pompadour_part') {
+      return THREE.MathUtils.degToRad(72 - 20 * (front ** 1.2) + 42 * (back ** 1.1));
     }
-  } else if (style === 'top_bun') {
-    const bunG = cachedGeom('hair_bun', () => new THREE.SphereGeometry(0.062, 12, 10));
-    const b = makeOutlinedPart('hair_bun', bunG, hairMat, outlineT * 0.78, true, inkHex);
-    b.position.set(0, HEAD_YC + HEAD_RY + 0.040, -0.045);
-    b.scale.set(1.08, 0.92, 1.08);
-    group.add(b);
-  } else if (style === 'high_ponytail') {
-    const ponyG = cachedGeom('hair_ponytail_v3', () =>
-      buildBezierLockGeom([0, HEAD_YC + 0.138, -0.162], [0, HEAD_YC - 0.025, -0.292], [0, 0.048, -0.075], 0.050)
-    );
-    group.add(makeOutlinedPart('hair_ponytail_v3', ponyG, hairMat, outlineT * 0.78, true, inkHex));
-  } else if (style === 'curly_cap') {
-    const curlG = cachedGeom('hair_curl_puff', () => new THREE.SphereGeometry(0.058, 10, 8));
-    const coords = [
-      [-0.135, HEAD_YC + 0.148, 0.04],
-      [0.0, HEAD_YC + 0.178, 0.07],
-      [0.135, HEAD_YC + 0.148, 0.04],
-      [-0.125, HEAD_YC + 0.164, -0.07],
-      [0.125, HEAD_YC + 0.164, -0.07],
-      [0.0, HEAD_YC + 0.202, -0.01],
+    if (resolved === 'midpart_wave' || resolved === 'curtain_middle') {
+      // Gentle low forehead hairline notch beneath tightly-parted S-wave curtains
+      const notch = Math.exp(-((th / 0.28) ** 2)) * 8;
+      return THREE.MathUtils.degToRad(72 - 14 * (front ** 1.2) - notch + 46 * (back ** 1.1));
+    }
+    return THREE.MathUtils.degToRad(74 - 16 * (front ** 1.2) + 46 * (back ** 1.1));
+  };
+  addBaseCap(group, `hair_base_v6_${resolved}`, capHairline, hairMat, outlineT, inkHex);
+
+  if (resolved === 'classic_side_part' || resolved === 'swept_side_wave' || resolved === 'pompadour_part') {
+    const partX = resolved === 'pompadour_part' ? -0.44 : -0.34;
+    const isPomp = resolved === 'pompadour_part';
+    const isSweep = resolved === 'swept_side_wave';
+    const lanes = 11;
+    for (let i = 0; i < lanes; i++) {
+      const xr = -0.82 + (i / (lanes - 1)) * 1.64;
+      const rightSide = xr >= partX;
+      const distPart = Math.abs(xr - partX);
+      const dome = Math.max(0, 1.0 - xr * xr);
+      const sweepDir = rightSide ? (isSweep ? 0.24 : 0.16) : -0.10;
+      const frontA = isPomp
+        ? 44 - Math.abs(xr) * 14
+        : (rightSide ? 30 + distPart * 12 : 38 + distPart * 10);
+      const pts = buildSweptCrownArc({
+        xRatio: xr,
+        alpha0Deg: frontA,
+        alpha1Deg: 196 + dome * 12,
+        numPts: 7,
+        swayFn: (t) => Math.sin(t * Math.PI * 1.1) * sweepDir * (1.0 - 0.35 * distPart),
+        liftFn: (t) => {
+          const rootRamp = smoothStep(t / 0.12);
+          const pomp = isPomp && rightSide
+            ? Math.exp(-(((t - 0.20) / 0.22) ** 2)) * (0.036 * dome + 0.012)
+            : Math.exp(-(((t - 0.22) / 0.24) ** 2)) * (0.018 * dome + 0.008);
+          return 0.004 + (0.011 + pomp) * rootRamp;
+        },
+      });
+      if (!isPomp && rightSide && distPart < 0.65) {
+        pts[0].y -= 0.022 * (1 - distPart);
+        pts[0].x += 0.016;
+      }
+      addLockPts(pts, {
+        wRoot: 0.058, wMid: 0.076, wTip: 0.012, tRoot: 0.011, tMid: 0.019 + (isPomp ? 0.006 * dome : 0), tTip: 0.004,
+        flutes: 1, rings: 16, radialSegs: 10, stiffness: 0.48, mobility: 0.56, phase: i * 0.4, collidePad: 0.009,
+      });
+    }
+    addSideSweeps(3, 56, 0.011, 0.44);
+    addBackShingles(addLockPts, 7, 76, 122, 0.012, 0.013, { wRoot: 0.074, wMid: 0.080, spreadDeg: 62 });
+  } else if (resolved === 'layered_fringe' || resolved === 'bowl_layers') {
+    // Ref Row 1 #2 & #3 — Full soft overlapping downward bangs covering forehead smoothly!
+    const isBowl = resolved === 'bowl_layers';
+    const bangCount = isBowl ? 9 : 11;
+    for (let i = 0; i < bangCount; i++) {
+      const f = (i / (bangCount - 1)) * 2 - 1;
+      const th = f * (isBowl ? 66 : 62);
+      const center = 1.0 - Math.abs(f);
+      const phiTip = isBowl ? 73 - Math.abs(f) * 5 : 70 + (i % 2) * 3 - Math.abs(f) * 4;
+      const pts = [
+        headPoint(THREE.MathUtils.degToRad(th * 0.35), THREE.MathUtils.degToRad(8 + Math.abs(f) * 6), 0.014),
+        headPoint(THREE.MathUtils.degToRad(th * 0.78), THREE.MathUtils.degToRad(34), 0.025 + center * (isBowl ? 0.011 : 0.006)),
+        headPoint(THREE.MathUtils.degToRad(th * 0.96), THREE.MathUtils.degToRad(56), 0.022 + center * (isBowl ? 0.009 : 0.004)),
+        headPoint(THREE.MathUtils.degToRad(th + (isBowl ? -f * 4 : (i % 2 === 0 ? 2 : -2))), THREE.MathUtils.degToRad(phiTip), 0.015),
+      ];
+      addLockPts(pts, {
+        wRoot: isBowl ? 0.068 : 0.058,
+        wMid: isBowl ? 0.078 : 0.066,
+        wTip: isBowl ? 0.022 : 0.010,
+        tRoot: 0.012,
+        tMid: isBowl ? 0.022 : 0.016,
+        tTip: 0.004,
+        flutes: 1, rings: 14, radialSegs: 10, stiffness: 0.38, mobility: 0.84, phase: i * 0.5, collidePad: 0.011,
+      });
+    }
+    for (const sign of [-1, 1]) {
+      for (let r = 0; r < 4; r++) {
+        const pts = [
+          headPoint(THREE.MathUtils.degToRad(sign * (60 + r * 14)), THREE.MathUtils.degToRad(22 + r * 12), 0.014),
+          headPoint(THREE.MathUtils.degToRad(sign * (74 + r * 14)), THREE.MathUtils.degToRad(58 + r * 8), 0.020),
+          headPoint(THREE.MathUtils.degToRad(sign * (86 + r * 18)), THREE.MathUtils.degToRad(94 + r * 8), 0.016),
+        ];
+        addLockPts(pts, {
+          wRoot: 0.064, wMid: 0.072, wTip: 0.014, tRoot: 0.011, tMid: 0.018, tTip: 0.004,
+          flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.38, mobility: 0.82, phase: r * 0.6 + sign, collidePad: 0.010,
+        });
+      }
+    }
+    addBackShingles(addLockPts, 9, 28, 118, 0.014, 0.018, { wRoot: 0.074, wMid: 0.080, spreadDeg: 72 });
+  } else if (resolved === 'midpart_wave' || resolved === 'curtain_middle') {
+    // Ref Row 1 #4 & Row 2 #2 — Tightly parted lush S-wave curtains meeting cleanly at center hairline!
+    const isFull = resolved === 'curtain_middle';
+    for (const sign of [-1, 1]) {
+      const count = isFull ? 7 : 6;
+      for (let i = 0; i < count; i++) {
+        const f = i / (count - 1);
+        const startTh = sign * (0.4 + f * 26);
+        const archTh = sign * (5 + f * 22);
+        const midTh = sign * (16 + f * 48);
+        const endTh = sign * (38 + f * 62);
+        const waveOut = isFull ? 0.030 : 0.022;
+        const pts = [
+          headPoint(THREE.MathUtils.degToRad(startTh), THREE.MathUtils.degToRad(10 + f * 12), 0.013),
+          headPoint(THREE.MathUtils.degToRad(archTh), THREE.MathUtils.degToRad(34 + f * 10), 0.029 + (1 - f) * 0.010),
+          headPoint(THREE.MathUtils.degToRad(midTh), THREE.MathUtils.degToRad(62 + f * 10), waveOut),
+          headPoint(THREE.MathUtils.degToRad(endTh), THREE.MathUtils.degToRad(isFull ? 92 + f * 6 : 82 + f * 12), waveOut * 0.85),
+        ];
+        if (isFull && i < 2) {
+          pts[3].y -= 0.020;
+          pts[3].x -= sign * 0.010 * (1 - i * 0.4);
+        }
+        addLockPts(pts, {
+          wRoot: 0.074, wMid: 0.084, wTip: 0.012, tRoot: 0.013, tMid: 0.022, tTip: 0.004,
+          flutes: 1, rings: 14, radialSegs: 12, stiffness: 0.32, mobility: 0.92, phase: i * 0.55 + (sign > 0 ? 0 : 1.7), collidePad: 0.012,
+        });
+      }
+    }
+    addSideSweeps(3, 60, 0.012, 0.52);
+    addBackShingles(addLockPts, 9, 26, 120, 0.016, 0.018, { wRoot: 0.074, wMid: 0.080, spreadDeg: 74 });
+  } else if (resolved === 'textured_crop') {
+    // Ref Row 2 #1 — Short layered forward-angled feathered crop + filled sides!
+    for (let row = 0; row < 3; row++) {
+      const count = 8;
+      for (let i = 0; i < count; i++) {
+        const f = (i / (count - 1)) * 2 - 1;
+        const th = f * (68 - row * 4);
+        const phi0 = 14 + row * 12;
+        const phi1 = 42 + row * 14;
+        const pts = [
+          headPoint(THREE.MathUtils.degToRad(th * 0.8), THREE.MathUtils.degToRad(phi0), 0.012),
+          headPoint(THREE.MathUtils.degToRad(th + (row % 2 === 0 ? 8 : -6)), THREE.MathUtils.degToRad((phi0 + phi1) * 0.5), 0.023),
+          headPoint(THREE.MathUtils.degToRad(th + (row % 2 === 0 ? 14 : -10)), THREE.MathUtils.degToRad(phi1), 0.019),
+        ];
+        addLockPts(pts, {
+          wRoot: 0.052, wMid: 0.060, wTip: 0.008, tRoot: 0.011, tMid: 0.017, tTip: 0.004,
+          flutes: 1, rings: 8, radialSegs: 10, stiffness: 0.62, mobility: 0.44, phase: row * 1.1 + i * 0.4, collidePad: 0.008,
+        });
+      }
+    }
+    addSideSweeps(3, 56, 0.011, 0.42);
+    addBackShingles(addLockPts, 8, 34, 116, 0.006, 0.014, { wRoot: 0.072, wMid: 0.076, spreadDeg: 74 });
+  } else if (resolved === 'spiky_quiff') {
+    // Ref Row 2 #3 — Dynamic upward-sculpted spiky quiff spanning wide across forehead + sleek sculpted sides!
+    const spikes = [-54, -40, -26, -12, 0, 12, 26, 40, 54];
+    spikes.forEach((th0, i) => {
+      const center = Math.max(0, 1.0 - Math.abs(th0) / 62);
+      const pts = [
+        headPoint(THREE.MathUtils.degToRad(th0), THREE.MathUtils.degToRad(50 + Math.abs(th0) * 0.14), 0.005),
+        headPoint(THREE.MathUtils.degToRad(th0 * 0.9), THREE.MathUtils.degToRad(26 + Math.abs(th0) * 0.1), 0.022 + center * 0.026),
+        headPoint(THREE.MathUtils.degToRad(th0 * 0.72), THREE.MathUtils.degToRad(10 + Math.abs(th0) * 0.1), 0.044 + center * 0.036),
+      ];
+      pts[2].z += 0.022 * center;
+      pts[2].y += 0.020 * center;
+      addLockPts(pts, {
+        wRoot: 0.056, wMid: 0.064, wTip: 0.006, tRoot: 0.013, tMid: 0.022, tTip: 0.004,
+        flutes: 1, rings: 10, radialSegs: 10, stiffness: 0.56, mobility: 0.54, phase: i * 0.5, collidePad: 0.010,
+      });
+    });
+    [-44, -22, 0, 22, 44].forEach((th0, i) => {
+      const pts = [
+        headPoint(THREE.MathUtils.degToRad(th0), THREE.MathUtils.degToRad(24), 0.014),
+        headPoint(THREE.MathUtils.degToRad(180 - th0), THREE.MathUtils.degToRad(18), 0.030),
+        headPoint(THREE.MathUtils.degToRad(180 - th0), THREE.MathUtils.degToRad(54), 0.020),
+      ];
+      addLockPts(pts, {
+        wRoot: 0.066, wMid: 0.072, wTip: 0.009, tRoot: 0.012, tMid: 0.019, tTip: 0.004,
+        flutes: 1, rings: 10, radialSegs: 10, stiffness: 0.52, mobility: 0.54, phase: 1.5 + i * 0.5, collidePad: 0.010,
+      });
+    });
+    addSideSweeps(4, 54, 0.011, 0.44);
+    addBackShingles(addLockPts, 7, 68, 120, 0.010, 0.013, { wRoot: 0.074, wMid: 0.078, spreadDeg: 64 });
+  } else if (resolved === 'flowing_long_wave') {
+    const lanes = [-0.82, -0.62, -0.40, -0.18, 0.04, 0.26, 0.48, 0.70, 0.86];
+    lanes.forEach((xr, i) => {
+      const u = Math.abs(xr);
+      const dome = 1.0 - u * u;
+      const pts = buildSweptCrownArc({
+        xRatio: xr,
+        alpha0Deg: 40 - u * 16,
+        alpha1Deg: 215,
+        numPts: 7,
+        swayFn: (t) => Math.sin(t * Math.PI * 2.0 + i * 0.5) * 0.07 + 0.06 * dome,
+        liftFn: (t) => 0.008 + 0.022 * Math.sin(t * Math.PI) * (0.65 + 0.35 * dome),
+      });
+      const last = pts[pts.length - 1];
+      last.y -= 0.095 + dome * 0.030;
+      last.z -= 0.025;
+      addLockPts(pts, {
+        wRoot: 0.060, wMid: 0.078, wTip: 0.010, tRoot: 0.011, tMid: 0.020, tTip: 0.004,
+        flutes: 1, rings: 18, radialSegs: 12, stiffness: 0.24, mobility: 1.25, phase: i * 0.45, collidePad: 0.012,
+      });
+    });
+    for (const sign of [-1, 1]) {
+      const pts = [
+        headPoint(THREE.MathUtils.degToRad(sign * 34), THREE.MathUtils.degToRad(40), 0.014),
+        headPoint(THREE.MathUtils.degToRad(sign * 66), THREE.MathUtils.degToRad(68), 0.024),
+        headPoint(THREE.MathUtils.degToRad(sign * 88), THREE.MathUtils.degToRad(104), 0.022),
+      ];
+      pts[2].y -= 0.065;
+      pts[2].x += sign * 0.018;
+      addLockPts(pts, {
+        wRoot: 0.044, wMid: 0.056, wTip: 0.007, tRoot: 0.010, tMid: 0.016, tTip: 0.003,
+        flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.20, mobility: 1.35, phase: sign > 0 ? 0.8 : 2.3, collidePad: 0.012,
+      });
+    }
+  } else if (resolved === 'curly_afro') {
+    // Lush compact sculpted rounded curls hugging dome smoothly (no sticking-out knots or temple gaps!)
+    const ringsCfg = [
+      { phi: 16, n: 7, lift: 0.015 },
+      { phi: 38, n: 12, lift: 0.018 },
+      { phi: 62, n: 14, lift: 0.015 },
+      { phi: 88, n: 13, lift: 0.013 },
+      { phi: 112, n: 10, lift: 0.011 },
     ];
-    for (const [cx, cy, cz] of coords) {
-      const m = makeOutlinedPart('hair_curl_puff', curlG, hairMat, outlineT * 0.70, true, inkHex);
-      m.position.set(cx, cy, cz);
-      m.scale.set(1.08, 0.92, 1.08);
-      group.add(m);
+    let ci = 0;
+    for (const rc of ringsCfg) {
+      for (let i = 0; i < rc.n; i++) {
+        const th = (i / rc.n) * 360 + rc.phi * 1.4;
+        const normTh = ((th + 180) % 360) - 180;
+        if (rc.phi > 52 && Math.abs(normTh) < 52) continue;
+        const pts = [
+          headPoint(THREE.MathUtils.degToRad(th - 18), THREE.MathUtils.degToRad(rc.phi - 10), rc.lift * 0.65),
+          headPoint(THREE.MathUtils.degToRad(th), THREE.MathUtils.degToRad(rc.phi), rc.lift + 0.008),
+          headPoint(THREE.MathUtils.degToRad(th + 18), THREE.MathUtils.degToRad(rc.phi + 10), rc.lift * 0.65),
+        ];
+        addLockPts(pts, {
+          wRoot: 0.068, wMid: 0.088, wTip: 0.044, tRoot: 0.016, tMid: 0.024, tTip: 0.013,
+          flutes: 1, rings: 8, radialSegs: 10, stiffness: 0.72, mobility: 0.28, phase: ci++ * 0.4, collidePad: 0.008,
+        });
+      }
+    }
+  } else if (resolved === 'twin_buns' || resolved === 'top_bun' || resolved === 'high_ponytail') {
+    const lanes = 11;
+    for (let i = 0; i < lanes; i++) {
+      const xr = -0.82 + (i / (lanes - 1)) * 1.64;
+      const u = Math.abs(xr);
+      const pts = buildSweptCrownArc({
+        xRatio: xr,
+        alpha0Deg: 40 - u * 16,
+        alpha1Deg: resolved === 'top_bun' ? 120 : 185,
+        numPts: 5,
+        swayFn: (t) => (resolved === 'top_bun' ? -xr * 0.45 * t : 0),
+        liftFn: (t) => 0.008 + 0.010 * Math.sin(t * Math.PI),
+      });
+      addLockPts(pts, {
+        wRoot: 0.058, wMid: 0.068, wTip: 0.018, tRoot: 0.010, tMid: 0.016, tTip: 0.006,
+        flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.54, mobility: 0.44, phase: i * 0.4, collidePad: 0.009,
+      });
+    }
+    addSideSweeps(3, 56, 0.011, 0.42);
+    addBackShingles(addLockPts, 7, 78, 120, 0.008, 0.012, { wRoot: 0.072, wMid: 0.076, spreadDeg: 62 });
+
+    const addSculptedBun = (cx, cy, cz, r) => {
+      for (let k = 0; k < 5; k++) {
+        const a0 = (k / 5) * Math.PI * 2;
+        const pts = [];
+        for (let s = 0; s < 5; s++) {
+          const ang = a0 + s * 0.58;
+          const elev = (s / 4) * 1.0 - 0.35;
+          const rad = r * (1.0 - 0.32 * Math.abs(elev));
+          pts.push(new THREE.Vector3(cx + Math.cos(ang) * rad, cy + elev * r * 0.9, cz + Math.sin(ang) * rad));
+        }
+        addLockPts(pts, {
+          wRoot: r * 0.72, wMid: r * 0.85, wTip: r * 0.25, tRoot: r * 0.36, tMid: r * 0.48, tTip: r * 0.14,
+          flutes: 1, rings: 10, radialSegs: 10, stiffness: 0.72, mobility: 0.20, phase: k, collidePad: 0.006,
+        });
+      }
+    };
+
+    if (resolved === 'twin_buns') {
+      addSculptedBun(-0.185, HEAD_YC + 0.155, -0.048, 0.056);
+      addSculptedBun(0.185, HEAD_YC + 0.155, -0.048, 0.056);
+    } else if (resolved === 'top_bun') {
+      addSculptedBun(0, HEAD_YC + HEAD_RY + 0.044, -0.048, 0.062);
+    } else {
+      for (let p = 0; p < 5; p++) {
+        const ox = (p - 2) * 0.018;
+        const pts = [
+          new THREE.Vector3(ox * 0.5, HEAD_YC + 0.125, -0.178),
+          new THREE.Vector3(ox * 1.1, HEAD_YC + 0.148, -0.258),
+          new THREE.Vector3(ox * 1.5, HEAD_YC + 0.045, -0.320),
+          new THREE.Vector3(ox * 1.2, HEAD_YC - 0.105, -0.305),
+        ];
+        addLockPts(pts, {
+          wRoot: 0.042, wMid: 0.064, wTip: 0.007, tRoot: 0.014, tMid: 0.022, tTip: 0.004,
+          flutes: 1, rings: 14, radialSegs: 10, stiffness: 0.18, mobility: 1.48, phase: p * 0.55, collidePad: 0.012,
+        });
+      }
     }
   }
+
+  group.userData.hairLocks = locks;
   return group;
 }
 
@@ -1239,19 +2123,21 @@ export function createCharacter(opts = {}) {
     levelText = '',
     hairVar = 0,
     inkHex = INK_HEX,
+    clayMode = false,
   } = opts;
 
   const s = height / 1.25;
   const outlineT = 0.0078;
 
-  // Bright warm-fair skin with gentle 0.12 shadow lift so backlit faces stay fair without washing out brows
-  const skinMat = makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.12 });
-  const shirtMat = makeToonMat(shirtHex);
+  const skinMat = clayMode
+    ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(skinHex), roughness: 0.56, metalness: 0.0, sheen: 0.25, sheenRoughness: 0.65 })
+    : makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.12 });
+  const shirtMat = clayMode ? skinMat : makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.84).getStyle();
-  const pocketMat = makeToonMat(pocketColor);
-  const pantsMat = makeToonMat(pantsHex);
+  const pocketMat = clayMode ? skinMat : makeToonMat(pocketColor);
+  const pantsMat = clayMode ? skinMat : makeToonMat(pantsHex);
   const hairMat = makeHairToonMat(hairHex);
-  const shoeMat = makeToonMat(shoeHex);
+  const shoeMat = clayMode ? skinMat : makeToonMat(shoeHex);
   const soleMat = makeToonMat('#F8FAFC');
   const stringMat = makeToonMat('#E2E8F0');
 
@@ -1345,14 +2231,18 @@ export function createCharacter(opts = {}) {
   faceMesh.userData.noOutline = true;
   headPivot.add(faceMesh);
 
+  let hairGroup = null;
   if (hairStyle === 'hero_slick_tendrils') {
-    headPivot.add(buildSlickBackTendrilHair(hairMat, outlineT, inkHex));
+    hairGroup = buildSlickBackTendrilHair(hairMat, clayMode ? 0 : outlineT, inkHex);
+    headPivot.add(hairGroup);
   } else if (hairStyle && hairStyle !== 'none') {
-    const hairGroup = buildCrowdHairGroup(hairStyle, hairMat, outlineT, inkHex);
+    hairGroup = buildCrowdHairGroup(hairStyle, hairMat, clayMode ? 0 : outlineT, inkHex);
     hairGroup.scale.set(1 + 0.025 * hairVar, 1 + 0.025 * Math.abs(hairVar), 1);
     hairGroup.rotation.y = THREE.MathUtils.degToRad(5 * hairVar);
     headPivot.add(hairGroup);
   }
+  const hairLocks = hairGroup?.userData?.hairLocks || [];
+  const hairPhysics = hairLocks.length ? createHairPhysicsController(headPivot, hairLocks) : null;
 
   if (hasFullBeard) {
     headPivot.add(buildFullBeardGroup(hairMat, outlineT, inkHex));
@@ -1462,6 +2352,9 @@ export function createCharacter(opts = {}) {
     pivots: { root, hip, head: headPivot },
     setArmPose,
     setLegPose,
+    updateHairPhysics: (dt, windVec) => { if (hairPhysics) hairPhysics.update(dt, windVec); },
+    resetHairPhysics: () => { if (hairPhysics) hairPhysics.reset(); },
+    getHairPhysicsState: () => (hairPhysics ? hairPhysics.getState() : { lockCount: 0, avgTipOffset: [0, 0, 0], maxTipDisp: 0 }),
     headMesh,
     faceMesh,
     levelBadge,

@@ -28,7 +28,7 @@ import {
   createCharacter,
 } from './character_rig.js';
 
-const BEARD_ALLOWED = new Set(['luckbloxx_spiky', 'luckbloxx_parted', 'side_part_bob', 'curly_cap', 'elder_tufts']);
+const BEARD_ALLOWED = new Set(['spiky_quiff', 'classic_side_part', 'swept_side_wave', 'curly_afro', 'elder_waves', 'textured_crop', 'pompadour_part']);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -1131,6 +1131,13 @@ export async function buildAlleyScene() {
       fan.root.position.y = Math.max(0, wave) * 0.055;
       fan.setArmPose('l', { swingX: fan.baseArmL + wave * 0.24, swingZ: 0.36, bend: 0.58 + wave * 0.15, bendOut: 0.35 });
       fan.setArmPose('r', { swingX: fan.baseArmR - wave * 0.24, swingZ: -0.36, bend: 0.58 - wave * 0.15, bendOut: 0.35 });
+    }
+    if (f === 0) {
+      hero.resetHairPhysics();
+      for (let i = 0; i < crowd.length; i++) crowd[i].resetHairPhysics();
+    } else {
+      hero.updateHairPhysics(1 / 24);
+      for (let i = 0; i < crowd.length; i++) crowd[i].updateHairPhysics(1 / 24);
     }
     camAlley.position.z = 2.45 - (f / 120.0) * 0.28;
     camAlley.lookAt(0.15, 1.95, -10.5);
