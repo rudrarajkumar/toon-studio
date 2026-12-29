@@ -869,7 +869,7 @@ function buildRubberTubeGeom(curve, radius, tubularSegs = 18, radialSegs = 12, c
       const b = a + 1;
       const c = b0 + j;
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
 
@@ -946,39 +946,36 @@ function buildHoodUpGroup(hoodMat, innerMat, outlineT) {
   const indices = [];
   const rimPts = [];
 
-  // Wrap smoothly from top-front arch over the cap, around cheeks, down to back collar
+  // Wrap smoothly from snug front face opening over the cap crown, around cheeks, down into collar
   for (let iv = 0; iv <= vSegs; iv++) {
     const v = iv / vSegs; // 0 = front opening edge, 1 = rear back/collar
     for (let iu = 0; iu <= uSegs; iu++) {
-      const u = iu / uSegs; // 0 = bottom-left cheek/collar, 0.5 = top crown, 1 = bottom-right cheek/collar
+      const u = iu / uSegs; // 0 = bottom-left chin/collar, 0.5 = top crown, 1 = bottom-right chin/collar
       const s = (u - 0.5) * 2; // -1 .. +1
       const absS = Math.abs(s);
 
-      // Front opening curve: arches over the baseball cap crown (above brow) & hugs cheeks down to collar
-      const frontY = HEAD_YC + 0.145 * Math.cos(absS * Math.PI * 0.5) - 0.135 * (absS ** 1.35);
-      const frontX = Math.sin(s * Math.PI * 0.52) * (HEAD_RX + 0.044);
-      const frontZ = (0.145 * Math.cos(absS * Math.PI * 0.45) - 0.025 * (absS ** 1.6)) * (HEAD_RZ + 0.056) / 0.20;
+      // Front opening curve: snug rounded arch framing the white marshmallow face & cap visor
+      const frontX = Math.sin(s * Math.PI * 0.50) * (HEAD_RX + 0.022);
+      const frontY = HEAD_YC + 0.145 * Math.cos(absS * Math.PI * 0.48) - 0.165 * (absS ** 1.32);
+      const frontZ = 0.095 * Math.cos(absS * Math.PI * 0.55) - 0.015 * absS;
 
       if (iv === 0) {
         rimPts.push(new THREE.Vector3(frontX, frontY, frontZ));
       }
 
-      // Sweep backwards & softly fuller over the crown and down to the back neck/collar
-      const backTheta = s * Math.PI;
-      const rearPull = v;
-      const swell = Math.sin(v * Math.PI) * 0.036 + 0.024 * (1 - absS);
+      // Sweep cleanly backwards over head into a full cozy back hood & shoulder drape
+      const phiBack = THREE.MathUtils.lerp(0.0, Math.PI, v);
+      const swell = Math.sin(v * Math.PI) * 0.032;
+      const rearRx = (HEAD_RX + 0.028 + swell) * Math.sin(Math.max(0.18, Math.min(Math.PI * 0.52, (1 - v * 0.35) * Math.PI * 0.5)));
+      const backX = Math.sin(s * Math.PI * 0.50) * rearRx;
+      const backY = THREE.MathUtils.lerp(frontY, HEAD_YC + 0.045 - 0.15 * absS, v * 0.65)
+        + Math.sin(v * Math.PI * 0.85) * 0.068 * Math.max(0, 1 - absS * 1.15)
+        - (v * v) * 0.10 * (0.4 + 0.6 * absS);
+      const backZ = THREE.MathUtils.lerp(frontZ, -(HEAD_RZ + 0.068 + swell * 0.5), Math.sin(phiBack * 0.5));
 
-      const backY = THREE.MathUtils.lerp(
-        HEAD_YC + 0.095 - 0.15 * absS,
-        -0.025 + 0.20 * (1 - absS * 0.4),
-        Math.min(1, v * 1.15),
-      );
-      const crownLift = Math.sin(v * Math.PI * 0.85) * 0.048 * Math.max(0, 1 - absS * 1.25);
-
-      const px = THREE.MathUtils.lerp(frontX, Math.sin(backTheta) * (HEAD_RX + 0.040 + swell) * (1 - 0.28 * v * v), rearPull);
-      const py = THREE.MathUtils.lerp(frontY, Math.max(-0.045, backY * (1 - v) + (HEAD_YC + 0.205 * (1 - absS * 0.65)) * v * 0.25), rearPull * 0.72) + crownLift;
-      const pz = THREE.MathUtils.lerp(frontZ, -(HEAD_RZ + 0.072 + swell * 0.65), Math.sin(v * Math.PI * 0.5));
-
+      const px = THREE.MathUtils.lerp(frontX, backX, v);
+      const py = Math.max(-0.045, backY);
+      const pz = backZ;
       positions.push(px, py, pz);
     }
   }
@@ -989,7 +986,7 @@ function buildHoodUpGroup(hoodMat, innerMat, outlineT) {
       const b = a + 1;
       const c = a + (uSegs + 1);
       const d = c + 1;
-      indices.push(a, c, b, b, c, d);
+      indices.push(a, b, c, b, d, c);
     }
   }
 
@@ -998,35 +995,48 @@ function buildHoodUpGroup(hoodMat, innerMat, outlineT) {
   hoodGeom.setIndex(indices);
   hoodGeom.computeVertexNormals();
 
-  // Outer cloth shell (DoubleSide so no thin gaps) + crisp outer ink outline
+  // Solid outer cloth shell + crisp dark outer outline
   const outerShell = new THREE.Mesh(hoodGeom, hoodMat);
   outerShell.castShadow = true;
   outerShell.receiveShadow = true;
   group.add(outerShell);
 
-  const hoodOut = new THREE.Mesh(makeOutlineGeometry(hoodGeom, outlineT * 0.92), getOutlineMaterial(INK_HEX));
+  const hoodOut = new THREE.Mesh(makeOutlineGeometry(hoodGeom, outlineT * 0.90), getOutlineMaterial(INK_HEX));
   hoodOut.castShadow = false;
   hoodOut.receiveShadow = false;
   group.add(hoodOut);
 
-  // Dark inner shadow lining visible inside the hood framing the cap & marshmallow face
+  // Dark inner shadow lining visible inside the hood framing the cap & face
   const innerGeom = makeOutlineGeometry(hoodGeom, -0.008);
   const innerMesh = new THREE.Mesh(innerGeom, innerMat);
   innerMesh.castShadow = false;
   innerMesh.receiveShadow = false;
   group.add(innerMesh);
 
-  // Thick cozy rolled sweatshirt hem along the front face opening
+  // Cozy rolled sweatshirt hem along the front face opening
   const rimCurve = new THREE.CatmullRomCurve3(rimPts);
-  const rimGeom = new THREE.TubeGeometry(rimCurve, 32, 0.024, 10, false);
+  const rimGeom = new THREE.TubeGeometry(rimCurve, 32, 0.022, 10, false);
   const rimMesh = new THREE.Mesh(rimGeom, hoodMat);
   rimMesh.castShadow = true;
   rimMesh.receiveShadow = true;
-  const rimOut = new THREE.Mesh(makeOutlineGeometry(rimGeom, outlineT * 0.78), getOutlineMaterial(INK_HEX));
+  const rimOut = new THREE.Mesh(makeOutlineGeometry(rimGeom, outlineT * 0.72), getOutlineMaterial(INK_HEX));
   rimOut.castShadow = false;
   rimOut.receiveShadow = false;
   rimMesh.add(rimOut);
   group.add(rimMesh);
+
+  // Rounded back hood cap closing off the back of the head completely
+  const backCapG = new THREE.SphereGeometry(HEAD_RX + 0.044, 22, 16);
+  backCapG.scale(1.04, 1.02, 1.08);
+  const backCap = new THREE.Mesh(backCapG, hoodMat);
+  backCap.position.set(0, HEAD_YC + 0.028, -0.056);
+  backCap.castShadow = true;
+  backCap.receiveShadow = true;
+  const backCapOut = new THREE.Mesh(makeOutlineGeometry(backCapG, outlineT * 0.90), getOutlineMaterial(INK_HEX));
+  backCapOut.castShadow = false;
+  backCapOut.receiveShadow = false;
+  backCap.add(backCapOut);
+  group.add(backCap);
 
   return group;
 }
@@ -1161,12 +1171,12 @@ export function createCharacter(opts = {}) {
   headPivot.add(faceMesh);
 
   if (hoodUp) {
-    // Hood UP + uploaded baseball_cap.glb combo (visor poking cleanly out front above eyebrows)
+    // Hood UP + Box3-normalized baseball_cap.glb (width == 0.45m, visor facing +Z above eyebrows)
     if (baseballCapProto) {
       const cap = baseballCapProto.clone(true);
-      cap.scale.set(0.049, 0.047, 0.049);
-      cap.position.set(0, HEAD_YC + 0.056, 0.004);
-      cap.rotation.x = THREE.MathUtils.degToRad(-6);
+      cap.scale.set(0.45, 0.43, 0.47);
+      cap.position.set(0, HEAD_YC + 0.055, 0.088);
+      cap.rotation.x = THREE.MathUtils.degToRad(-5);
       headPivot.add(cap);
     }
     const hoodUpGrp = buildHoodUpGroup(hoodOuterMat, innerHoodMat, outlineT);

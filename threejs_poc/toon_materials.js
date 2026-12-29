@@ -541,8 +541,21 @@ export function loadBaseballCapPrototype(url = '/assets/baseball_cap.glb') {
         }
 
         const anchor = new THREE.Group();
+        raw.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(raw);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        box.getSize(size);
+        box.getCenter(center);
+
+        // Normalize so cap width (X) == 1.0 unit, bottom-center of crown at (0, 0, 0)
+        const scale = size.x > 1e-4 ? 1.0 / size.x : 1.0;
+        raw.scale.setScalar(scale);
+        raw.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
         anchor.add(raw);
-        console.log(`[CAP] Loaded baseball cap ${url} (meshes=${meshes.length})`);
+        console.log(
+          `[CAP] Loaded baseball cap ${url} (meshes=${meshes.length}, rawSize=[${size.x.toFixed(2)},${size.y.toFixed(2)},${size.z.toFixed(2)}], normScale=${scale.toFixed(4)})`,
+        );
         resolve(anchor);
       },
       undefined,
