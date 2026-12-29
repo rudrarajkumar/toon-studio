@@ -517,6 +517,160 @@ def cmd_preflight(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _extract_vram_gb(offer: dict) -> float | None:
+    for key in ("vram_gb", "gpu_ram_gb", "gpu_vram_gb", "vram"):
+        val = offer.get(key)
+        if val is not None:
+            f = float(val)
+            return f / 1024.0 if f > 512 else f
+    for key in ("gpu_ram", "gpu_ram_mb", "vram_mb"):
+        val = offer.get(key)
+        if val is not None:
+            f = float(val)
+            return f / 1024.0 if f > 512 else f
+    return None
+
+
+def cmd_scan_offers(args: argparse.Namespace) -> None:
+    """Read-only template list + filtered GPU offer table (₹0.00 spent)."""
+    api_key = get_api_key()
+    print("=== 1. Balance (READ-ONLY) ===")
+    code, bal = api_request("GET", "/balance", api_key)
+    print(f"HTTP {code}: {sanitize_mapping(bal) if isinstance(bal, dict) else bal}")
+
+    print("\n=== 2. Available Templates ===")
+    code, tmpls = api_request("GET", "/templates", api_key)
+    if code == 200:
+        items = tmpls.get("templates", tmpls) if isinstance(tmpls, dict) else tmpls
+        for t in items or []:
+            if isinstance(t, dict):
+                print(
+                    f"id={t.get('id')} | slug={t.get('slug')} | name={t.get('name')}"
+                    + (f" | desc={t.get('description')}" if t.get("description") else "")
+                )
+    else:
+        print(f"HTTP {code}: {tmpls}")
+
+    targets = ["RTX 3090", "RTX A4000", "RTX 4060 Ti", "RTX 4090"]
+    min_vram = float(args.min_vram)
+    min_rel = float(args.min_reliability)
+    min_down = float(args.min_down_mbps)
+    min_disk = float(args.min_disk_gb)
+    est_disk = float(args.est_disk_gb)
+    est_dl_gb = float(args.est_dl_gb)
+    est_minutes = float(args.est_minutes)
+    printed_keys = False
+
+    print(
+        f"\n=== 3. Filtered Offers (VRAM>={min_vram:g}GB, rel>={min_rel}, "
+        f"down>={min_down:g}Mbps, disk>={min_disk:g}GB) ==="
+    )
+    print(
+        f"Cost formula: ({est_minutes:g}/60)*hourly + "
+        f"(storage_per_gb_month * {est_disk:g} * ({est_minutes:g}/43200)) + "
+        f"({est_dl_gb:g} * dl_per_gb)"
+    )
+
+    for gpu in targets:
+        qs = urllib.parse.urlencode(
+            {
+                "gpu": gpu,
+                "min_vram": int(min_vram),
+                "min_disk": int(min_disk),
+                "min_reliability": min_rel,
+                "sort": "price",
+                "limit": 100,
+            }
+        )
+        code, offers = api_request("GET", f"/offers?{qs}", api_key, timeout=25)
+        print(f"\n--- {gpu} (HTTP {code}) ---")
+        if code != 200:
+            print(f"ERROR: {offers}")
+            continue
+        raw_items = offers.get("offers", offers) if isinstance(offers, dict) else offers
+        if not isinstance(raw_items, list):
+            print("Unexpected payload:", type(raw_items).__name__)
+            continue
+        if raw_items and not printed_keys and isinstance(raw_items[0], dict):
+            safe_keys = sorted(
+                k for k in raw_items[0].keys() if not any(s in k.lower() for s in REDACT_SUBSTRINGS)
+            )
+            print(f"[RAW_OFFER_KEYS]: {safe_keys}")
+            printed_keys = True
+
+        kept = []
+        for o in raw_items:
+            if not isinstance(o, dict):
+                continue
+            vram = _extract_vram_gb(o)
+            rel = float(o.get("reliability") or 0.0)
+            down = float(o.get("inet_down_mbps") or 0.0)
+            disk = float(o.get("disk_gb_available") or 0.0)
+            if vram is not None and vram < min_vram:
+                continue
+            if rel < min_rel or down < min_down or disk < min_disk:
+                continue
+            hourly = float(o.get("npr_per_hour") or o.get("per_gpu_per_hour") or 0.0)
+            stor_mo = float(o.get("npr_storage_per_gb_month") or 0.0)
+            dl_gb = float(o.get("npr_per_gb_download") or 0.0)
+            ul_gb = float(o.get("npr_per_gb_upload") or 0.0)
+            compute_20m = hourly * (est_minutes / 60.0)
+            disk_20m = stor_mo * est_disk * (est_minutes / 43200.0)
+            xfer_30g = dl_gb * est_dl_gb
+            total_est = compute_20m + disk_20m + xfer_30g
+            kept.append(
+                (
+                    total_est,
+                    hourly,
+                    o.get("id"),
+                    o.get("gpu") or o.get("gpu_name") or gpu,
+                    vram,
+                    o.get("num_gpus"),
+                    rel,
+                    down,
+                    float(o.get("inet_up_mbps") or 0.0),
+                    disk,
+                    float(o.get("disk_bw_mbs") or 0.0),
+                    dl_gb,
+                    ul_gb,
+                    stor_mo,
+                    compute_20m,
+                    disk_20m,
+                    xfer_30g,
+                    o.get("cuda_max_good") or o.get("cuda_version") or o.get("cuda"),
+                )
+            )
+        kept.sort(key=lambda r: (r[0], r[1]))
+        print(f"Total fetched={len(raw_items)}, matched filters={len(kept)}")
+        for row in kept[:10]:
+            (
+                total_est,
+                hourly,
+                oid,
+                gname,
+                vram,
+                ngpus,
+                rel,
+                down,
+                up,
+                disk,
+                disk_bw,
+                dl_gb,
+                ul_gb,
+                stor_mo,
+                c20,
+                d20,
+                x30,
+                cuda,
+            ) = row
+            print(
+                f"id={oid} | gpu={gname} (x{ngpus}) | vram={vram}GB | cuda={cuda} | "
+                f"npr/hr={hourly:.2f} | rel={rel:.4f} | down={down:.1f}Mbps | up={up:.1f}Mbps | "
+                f"disk={disk:.1f}GB ({disk_bw:.0f}MB/s) | dl={dl_gb:.2f}/GB | ul={ul_gb:.2f}/GB | "
+                f"stor={stor_mo:.1f}/GB/mo | est20m={total_est:.2f} (comp={c20:.2f}+disk={d20:.2f}+dl30G={x30:.2f})"
+            )
+
+
 def cmd_rent(args: argparse.Namespace) -> None:
     api_key = get_api_key()
 
@@ -1358,6 +1512,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_preflight = subparsers.add_parser("preflight", help="Read-only PowerPod preflight check")
     p_preflight.add_argument("--gpu-filter", default=None, help="GPU filter for offer search")
     p_preflight.set_defaults(func=cmd_preflight)
+
+    p_scan = subparsers.add_parser("scan-offers", help="Read-only templates + filtered 16GB+ GPU offers scan")
+    p_scan.add_argument("--min-vram", type=float, default=16.0)
+    p_scan.add_argument("--min-reliability", type=float, default=0.99)
+    p_scan.add_argument("--min-down-mbps", type=float, default=200.0)
+    p_scan.add_argument("--min-disk-gb", type=float, default=60.0)
+    p_scan.add_argument("--est-disk-gb", type=float, default=60.0)
+    p_scan.add_argument("--est-dl-gb", type=float, default=30.0)
+    p_scan.add_argument("--est-minutes", type=float, default=20.0)
+    p_scan.set_defaults(func=cmd_scan_offers)
 
     p_rent = subparsers.add_parser("rent", help="Rent a PowerPod instance")
     p_rent.add_argument("--offer-id", default=None, help="Optional positive integer offer_id (auto-picks if blank)")

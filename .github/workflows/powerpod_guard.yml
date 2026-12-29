@@ -10,6 +10,7 @@ on:
         type: choice
         options:
           - check_only
+          - scan_offers
           - publish_library
           - rent_and_destroy
           - threejs_gpu_bench
@@ -91,6 +92,12 @@ jobs:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           GPU_FILTER: ${{ inputs.gpu_filter }}
         run: python3 scripts/powerpod_ci.py preflight
+
+      - name: Free read-only template & 16GB+ offer scan (₹0.00)
+        if: inputs.mode == 'scan_offers'
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+        run: python3 scripts/powerpod_ci.py scan-offers
 
       - name: Publish toon_library_v1.blend from artifact (FREE ₹0.00)
         if: inputs.mode == 'publish_library'
