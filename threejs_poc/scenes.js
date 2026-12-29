@@ -5,6 +5,9 @@ import {
   convertGlbToToon,
   createContactShadowMesh,
   createLevelBadge,
+  createSunLensFlareRig,
+  createVolumetricSunShaft,
+  createWindowBeamPrism,
   getOutlineMaterial,
   loadLogoDecalMaterial,
   makeBrickMat,
@@ -147,20 +150,23 @@ function makeSignTexture(text, bgHex = '#F59E0B') {
 }
 
 /**
- * SHOT 01: Sunlit Coastal Metropolis Avenue + Aerial Dive with Omnipresent Realistic Sky & Soft Bloom.
+ * SHOT 01: Golden-Hour Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2)
+ * with Realistic Golden Sky, Volumetric Diagonal Sun Rays & Optical Sun Lens Flare.
  */
 export async function buildSkylineScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#D6ECFC', 84, 275);
-  const skyDome = makeRealisticSkyDome({ sunDir: [0.34, 0.36, -0.87], cloudCoverage: 0.52, timeOffset: 10.0 });
+  scene.fog = new THREE.Fog('#F0D4B4', 86, 275);
+  const skySunDir = new THREE.Vector3(0.34, 0.26, -0.90).normalize();
+  const skyDome = makeRealisticSkyDome({ sunDir: [0.34, 0.26, -0.90], cloudCoverage: 0.48, timeOffset: 10.0 });
   scene.add(skyDome);
 
-  const hemi = new THREE.HemisphereLight('#E0E6FC', '#C2C8E4', 2.05);
+  // Calibrated Three.js r188 golden-hour lighting (zero overexposure)
+  const hemi = new THREE.HemisphereLight('#FFF4E4', '#C8AE98', 0.66);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#FFF8EC', 1.95);
-  sun.position.set(60, 88, 55);
+  const sun = new THREE.DirectionalLight('#FFE4BE', 1.65);
+  sun.position.set(60, 74, 48);
   sun.target.position.set(0, 0, -65);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
@@ -174,28 +180,28 @@ export async function buildSkylineScene() {
   scene.add(sun);
   scene.add(sun.target);
 
-  const groundMat = makeToonMat('#B5C0CE');
-  const roadMat = makeToonMat('#5E6B7D');
+  const groundMat = makeToonMat('#B5B8C2');
+  const roadMat = makeToonMat('#5D6778');
   const walkMat = makeSidewalkTileMat(2, 54);
-  const stripeMat = new THREE.MeshBasicMaterial({ color: '#F0F4F8' });
-  const oceanMat = makeToonMat('#87CEFA');
-  const hillMat = makeToonMat('#A8D5BA');
+  const stripeMat = new THREE.MeshBasicMaterial({ color: '#EDE6D8' });
+  const oceanMat = makeToonMat('#7BB8E8');
+  const hillMat = makeToonMat('#A8CCA8');
   const trunkMat = makeToonMat('#8B5A3C');
   const leafGreen = makeToonMat('#4ADE80');
   const leafPink = makeToonMat('#F9A8D4');
   const poleMat = makeToonMat('#334155');
-  const lampGlow = makeGlowMat('#FFF2B8', 2.0);
+  const lampGlow = makeGlowMat('#FFE4A0', 1.9);
   const brickOrange = makeToonMat('#E88B5A');
   const brickCream = makeToonMat('#F2CFA5');
-  const glassTower = makeGlassMat('#D6F0FF', '#89C5F4', '#5897D8');
+  const glassTower = makeGlassMat('#DCEEFF', '#8AC2F0', '#5894D4');
   const winDay = makeRecessedWindowMat(false);
   const winWarm = makeRecessedWindowMat(true);
-  const trimWhite = makeToonMat('#EBE4D8');
+  const trimWhite = makeToonMat('#EAE0D0');
   const darkSteel = makeToonMat('#33475E');
-  const roofSlab = makeToonMat('#D4CBBF');
+  const roofSlab = makeToonMat('#D2C7B8');
   const awnRed = makeToonMat('#EF4444');
   const awnBlue = makeToonMat('#3B82F6');
-  const awnWht = makeToonMat('#ECEFF4');
+  const awnWht = makeToonMat('#EAE5DC');
   const bridgeRed = makeToonMat('#DC2626');
   const bridgeDeck = makeToonMat('#475569');
 
@@ -401,6 +407,22 @@ export async function buildSkylineScene() {
     scene.add(cShadow);
   }
 
+  // Diagonal volumetric golden sun shafts slanting across the avenue
+  for (const [sx, sy, sz, rotZ, len, rTop, rBot, op] of [
+    [13, 32, -44, -0.46, 36, 2.4, 7.5, 0.14],
+    [11, 30, -76, -0.44, 38, 2.8, 8.8, 0.13],
+    [6, 34, -108, -0.42, 42, 3.2, 9.6, 0.11],
+  ]) {
+    const shaft = createVolumetricSunShaft({ length: len, radiusTop: rTop, radiusBot: rBot, colorHex: '#FFD58A', opacity: op });
+    shaft.position.set(sx, sy, sz);
+    shaft.rotation.z = rotZ;
+    shaft.rotation.x = 0.22;
+    scene.add(shaft);
+  }
+
+  const skyFlare = createSunLensFlareRig(skySunDir, 0.88);
+  scene.add(skyFlare.group);
+
   const camHero = new THREE.PerspectiveCamera(46, 16 / 9, 0.5, 900);
   camHero.position.set(0, 11.5, -2.0);
   camHero.lookAt(0, 11.0, -68.0);
@@ -414,8 +436,8 @@ export async function buildSkylineScene() {
     buildMs: Math.round(performance.now() - t0),
     glbLoaded: { apartments: validApts.length, skyscrapers: validSkys.length, cars: validCars.length },
     views: [
-      { id: 'shot_01_skyline_hero', camera: camHero },
-      { id: 'shot_01_skyline_aerial', camera: camAerial },
+      { id: 'shot_01_skyline_hero', camera: camHero, beforeRender: () => skyFlare.update(camHero, true) },
+      { id: 'shot_01_skyline_aerial', camera: camAerial, beforeRender: () => skyFlare.update(camAerial, false) },
     ],
     seekToFrame: (f) => {
       skyDome.userData.updateTime(f / 24.0);
@@ -424,20 +446,25 @@ export async function buildSkylineScene() {
 }
 
 /**
- * SHOT 05: Sunlit Urban Brick Alley + Exact LuckBloxx White Hero & 42-Fan Crowd
- * (Rubber-Hose Limbs, Wraparound Beards, Spiky/Parted Hair, Soft Bloom Glow, Realistic Sky).
+ * SHOT 05 + SHOT 07 (Window-Shaped Room Sunrays) + SHOT 08 (Hero Eyebrow-less 'joy' + Sun Rays + Lens Flare):
+ * Panels 3, 4, 5, 6, 7, 8 — all using calibrated golden-hour lighting, long wavy Hero hair,
+ * purple/dark-blue normal eyes + bold eyebrows, rubber-hose joints, and realistic warm sky.
  */
 export async function buildAlleyScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#D6ECFC', 58, 195);
-  const skyDome = makeRealisticSkyDome({ sunDir: [-0.28, 0.42, -0.86], cloudCoverage: 0.52, timeOffset: 24.0 });
+  const outdoorFog = new THREE.Fog('#F0D4B4', 60, 195);
+  scene.fog = outdoorFog;
+
+  // Aligned so sun disk + optical flare appear cleanly in BOTH Panel 3 (Alley sky gap) & Panel 8 (Joy close-up)
+  const outdoorSunDir = new THREE.Vector3(0.22, 0.20, -0.95).normalize();
+  const skyDome = makeRealisticSkyDome({ sunDir: [0.22, 0.20, -0.95], cloudCoverage: 0.48, timeOffset: 24.0 });
   scene.add(skyDome);
 
-  const hemi = new THREE.HemisphereLight('#E0E6FC', '#C2C8E4', 2.05);
+  const hemi = new THREE.HemisphereLight('#FFF5E6', '#C8AE98', 0.66);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#FFF8EC', 1.95);
+  const sun = new THREE.DirectionalLight('#FFE4BE', 1.65);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 2;
@@ -450,25 +477,49 @@ export async function buildAlleyScene() {
   scene.add(sun);
   scene.add(sun.target);
 
-  const setAlleySun = (focusX, focusZ) => {
-    sun.position.set(focusX - 5.2, 24.0, focusZ + 12.0);
+  const applyShadowBounds = (l, r, t, b, near, far) => {
+    sun.shadow.camera.left = l;
+    sun.shadow.camera.right = r;
+    sun.shadow.camera.top = t;
+    sun.shadow.camera.bottom = b;
+    sun.shadow.camera.near = near;
+    sun.shadow.camera.far = far;
+    sun.shadow.camera.updateProjectionMatrix();
+  };
+
+  const outdoorFlare = createSunLensFlareRig(outdoorSunDir, 0.90);
+  scene.add(outdoorFlare.group);
+
+  const setAlleySun = (focusX, focusZ, camForFlare = null) => {
+    scene.fog = outdoorFog;
+    hemi.intensity = 0.66;
+    sun.intensity = 1.65;
+    sun.color.set('#FFE4BE');
+    sun.position.set(focusX - 5.2, 22.0, focusZ + 12.0);
     sun.target.position.set(focusX, 0, focusZ);
     sun.target.updateMatrixWorld();
+    applyShadowBounds(-22, 22, 24, -20, 2, 90);
+    outdoorFlare.update(camForFlare || camAlley, Boolean(camForFlare));
   };
 
   const setStageSun = (focusX, focusZ) => {
-    sun.position.set(focusX - 12.0, 6.8, focusZ + 11.0);
+    scene.fog = outdoorFog;
+    hemi.intensity = 0.66;
+    sun.intensity = 1.65;
+    sun.color.set('#FFE4BE');
+    sun.position.set(focusX - 11.5, 6.8, focusZ + 10.5);
     sun.target.position.set(focusX, 0.8, focusZ);
     sun.target.updateMatrixWorld();
+    applyShadowBounds(-8, 8, 8, -8, 1, 45);
+    outdoorFlare.update(camFace, false);
   };
-  setAlleySun(0, -4);
 
-  const rightBrick = makeBrickMat('#E4C19D', '#D5AE88', '#B08C71', 5.5, 3.6);
-  const leftBrick = makeBrickMat('#C8ACA0', '#B69A8C', '#8C746A', 5.5, 3.6);
+  const rightBrick = makeBrickMat('#E2BC96', '#D4AA82', '#AE8A6E', 5.5, 3.6);
+  const leftBrick = makeBrickMat('#C8A99A', '#B69788', '#8C7268', 5.5, 3.6);
   const trimMat = makeToonMat('#EAE0D0');
   const shutterMat = makeToonMat('#1E9C7B');
-  const asphaltMat = makeToonMat('#75879E');
-  const curbMat = makeToonMat('#E4DED4');
+  const asphaltMat = makeToonMat('#728096');
+  const curbMat = makeToonMat('#E4DCD0');
   const boxMat = makeToonMat('#C99667');
   const tapeMat = makeToonMat('#E5D2B6');
   const ironMat = makeToonMat('#5E322C');
@@ -477,7 +528,7 @@ export async function buildAlleyScene() {
   const dumpRibMat = makeToonMat('#3C5740');
   const winDay = makeRecessedWindowMat(false);
   const winWarm = makeRecessedWindowMat(true);
-  const acMat = makeToonMat('#E2E8F0');
+  const acMat = makeToonMat('#E2E6EE');
   const potMat = makeToonMat('#D97742');
   const leafMat = makeToonMat('#4ADE80');
 
@@ -520,12 +571,20 @@ export async function buildAlleyScene() {
     }
   }
 
-  // Warm glowing wall sconce lamp in alley
-  const alleyLamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), makeGlowMat('#FFE8A0', 2.0));
+  const alleyLamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), makeGlowMat('#FFE298', 1.9));
   alleyLamp.position.set(2.74, 3.15, -3.45);
   alleyLamp.userData.noOutline = true;
   scene.add(alleyLamp);
   scene.add(makeBox(0.22, 0.08, 0.12, ironMat, [2.84, 3.26, -3.45], false, false));
+
+  // Diagonal volumetric golden sun shafts cutting down into the alley
+  for (const [ax, ay, az, op] of [[1.4, 8.4, -4.8, 0.14], [1.2, 8.8, -8.5, 0.12]]) {
+    const sh = createVolumetricSunShaft({ length: 11.5, radiusTop: 0.75, radiusBot: 2.3, colorHex: '#FFD58A', opacity: op });
+    sh.position.set(ax, ay, az);
+    sh.rotation.z = -0.34;
+    sh.rotation.x = 0.16;
+    scene.add(sh);
+  }
 
   for (const [px, pz] of [[-2.84, -3.3], [2.84, -6.8]]) {
     const pGeom = new THREE.CylinderGeometry(0.06, 0.06, 8.2, 12);
@@ -636,15 +695,15 @@ export async function buildAlleyScene() {
 
   const logoMat = await loadLogoDecalMaterial('/assets/kei_logo.png');
 
-  // HERO: Exact LuckBloxx face ratios (charcoal-black eyes/brows/mouth), white skin, resting hood, rubber-hose limbs
+  // HERO: Long wavy flow hair (from photo) + purple/dark-blue normal eyes + bold eyebrows + white skin + rubber-hose limbs
   const heroOpts = {
     height: 1.28,
     shirtHex: '#565E6C',
     pantsHex: '#324B74',
-    hairHex: '#1E1C28',
+    hairHex: '#181620',
     skinHex: '#FFFFFF',
     shoeHex: '#2D3440',
-    hairStyle: 'hero_signature',
+    hairStyle: 'hero_long_wavy',
     expression: 'confident',
     hasHoodie: true,
     hasRedBracelet: true,
@@ -665,16 +724,16 @@ export async function buildAlleyScene() {
   scene.add(hero.root);
 
   const heroBadge = createLevelBadge('900', 0.36);
-  heroBadge.position.set(0.45, 1.56, -1.15);
+  heroBadge.position.set(0.45, 1.58, -1.15);
   scene.add(heroBadge);
 
-  // 42-fan surging crowd — all using exact LuckBloxx face ratios, wraparound beards, spiky/parted hair & rubber-hose limbs
+  // 42-fan surging crowd — purple/dark-blue normal eyes, bold eyebrows, beards, varied hair & rubber-hose limbs
   const rng = mulberry32(505);
   const shirtPalette = ['#EF4444', '#3B82F6', '#F59E0B', '#14B8A6', '#8B5CF6', '#F97316', '#EC4899', '#22C55E', '#6366F1', '#EAB308', '#0EA5E9'];
   const pantsPalette = ['#2E4A7D', '#334155', '#3F3F46', '#1E3A5F', '#475569'];
   const hairPalette = ['#4A2E1B', '#2A1D1B', '#6B3E26', '#8C5228', '#3B2820', '#232430', '#9A441A', '#5C3A21', '#B07D48', '#374151'];
   const shoePalette = ['#334155', '#2563EB', '#D97706', '#0D9488', '#E11D48', '#6D28D9'];
-  const exprCycle = ['sad', 'shock', 'happy', 'cheer', 'confident', 'shock'];
+  const exprCycle = ['sad', 'confident', 'happy', 'cheer', 'confident', 'shock'];
   const staggeredLevels = { 1: '31', 4: '72', 7: '45', 10: '18' };
 
   const rows = [
@@ -736,29 +795,158 @@ export async function buildAlleyScene() {
     }
   }
 
-  // Dedicated Turnaround Stage at X = +48 (Panels 4 & 5)
+  // Dedicated Turnaround Stage at X = +48 (Panels 4 & 5: Hero Normal Look + Long Wavy Hair)
   const sx = 48.0;
-  const stageFloorMat = makeToonMat('#D2DCE8');
-  const stageWallMat = makeBrickMat('#E2C19E', '#D3AF8A', '#AE8C71', 3.5, 2.2);
+  const stageFloorMat = makeToonMat('#D2CEC8');
+  const stageWallMat = makeBrickMat('#DFBC96', '#D0AA82', '#AC896E', 3.5, 2.2);
   scene.add(makeBox(8, 0.2, 8, stageFloorMat, [sx, -0.1, 0], false, true));
   scene.add(makeBox(8, 4.4, 0.3, stageWallMat, [sx, 2.2, -2.4], false, true));
 
   const heroFront = createCharacter(heroOpts);
   heroFront.root.position.set(sx, 0, 0);
-  heroFront.root.rotation.y = THREE.MathUtils.degToRad(-20);
-  heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(12);
+  heroFront.root.rotation.y = THREE.MathUtils.degToRad(-18);
+  heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(10);
   heroFront.setArmPose('l', { swingX: -0.25, swingZ: 0.30, bend: 0.78, bendOut: 0.35 });
   heroFront.setArmPose('r', { swingX: -0.45, swingZ: -0.34, bend: 0.96, bendOut: 0.35 });
   heroFront.setLegPose('l', { swingX: -0.16, swingZ: 0.05, bend: 0.24 });
   heroFront.setLegPose('r', { swingX: 0.18, swingZ: -0.05, bend: 0.26 });
   scene.add(heroFront.root);
 
+  // =========================================================================
+  // PANEL 7 STAGE (X = -48): REAL 3D CUTOUT 2x2 WINDOW ROOM + WINDOW-SHAPED SUNRAYS
+  // =========================================================================
+  const rx = -48.0;
+  const roomWallMat = makeToonMat('#C4AF94');
+  const roomFloorMat = makeToonMat('#7D6E62');
+  const roomTrimMat = makeToonMat('#5A4638');
+  const roomCeilMat = makeToonMat('#9E8D78');
+
+  // Floor, ceiling, back wall & right wall (front side open behind camera)
+  scene.add(makeBox(6.8, 0.24, 6.4, roomFloorMat, [rx, -0.12, 0.2], false, true));
+  scene.add(makeBox(6.8, 0.24, 6.4, roomCeilMat, [rx, 4.12, 0.2], true, true));
+  scene.add(makeBox(6.8, 4.2, 0.30, roomWallMat, [rx, 2.0, -2.75], true, true));
+  scene.add(makeBox(0.30, 4.2, 6.4, roomWallMat, [rx + 3.25, 2.0, 0.2], true, true));
+  scene.add(makeBox(6.6, 0.18, 0.06, roomTrimMat, [rx, 0.09, -2.58], false, true)); // baseboard
+
+  // Left wall (x = rx - 3.2) with REAL 3D cutout window opening: y in [1.00, 3.10], z in [-0.65, +1.15]
+  const wx = rx - 3.20;
+  scene.add(makeBox(0.28, 1.00, 6.4, roomWallMat, [wx, 0.50, 0.2], true, true));       // bottom wall under window
+  scene.add(makeBox(0.28, 0.90, 6.4, roomWallMat, [wx, 3.55, 0.2], true, true));       // top wall above window
+  scene.add(makeBox(0.28, 2.10, 2.35, roomWallMat, [wx, 2.05, -1.825], true, true));   // back side of window
+  scene.add(makeBox(0.28, 2.10, 2.25, roomWallMat, [wx, 2.05, 2.275], true, true));    // front side of window
+
+  // Solid 3D window frame & 2x2 crossbar mullions (cast crisp real window-pane shadows onto back wall!)
+  scene.add(makeBox(0.34, 0.10, 1.92, roomTrimMat, [wx, 1.00, 0.25], true, true));     // sill
+  scene.add(makeBox(0.34, 0.10, 1.92, roomTrimMat, [wx, 3.10, 0.25], true, true));     // header
+  scene.add(makeBox(0.34, 2.10, 0.10, roomTrimMat, [wx, 2.05, -0.65], true, true));    // back jamb
+  scene.add(makeBox(0.34, 2.10, 0.10, roomTrimMat, [wx, 2.05, 1.15], true, true));     // front jamb
+  scene.add(makeBox(0.26, 2.10, 0.10, roomTrimMat, [wx, 2.05, 0.25], true, true));     // center VERTICAL mullion
+  scene.add(makeBox(0.26, 0.10, 1.80, roomTrimMat, [wx, 2.05, 0.25], true, true));     // center HORIZONTAL transom
+
+  // Warm sunlit sky glow panel outside the window (triggers soft golden window bloom)
+  const extGlow = makeBox(0.06, 2.35, 2.05, makeGlowMat('#FFE2A0', 1.85), [wx - 0.34, 2.05, 0.25], false, false);
+  extGlow.userData.noOutline = true;
+  scene.add(extGlow);
+
+  // Exact ray direction from window center (wx, 2.05, 0.25) to back-wall target (rx + 0.15, 1.35, -2.60)
+  const roomRayDir = new THREE.Vector3(3.35, -0.70, -2.85).normalize();
+  const paneRight = new THREE.Vector3(0, 0, 1);
+  const paneUp = new THREE.Vector3(0, 1, 0);
+
+  // 4 extruded rectangular volumetric air shafts matching each of the 4 window panes strictly along roomRayDir
+  for (const pz of [-0.19, 0.69]) {
+    for (const py of [1.54, 2.56]) {
+      const prism = createWindowBeamPrism({
+        paneCenter: new THREE.Vector3(wx + 0.14, py, pz),
+        paneRight,
+        paneUp,
+        width: 0.78,
+        height: 0.92,
+        rayDir: roomRayDir,
+        length: 4.35,
+        colorHex: '#FFD27D',
+        opacity: 0.11,
+      });
+      scene.add(prism);
+    }
+  }
+
+  // Hero standing cleanly inside the golden window patch against the back wall (matching user's golden-hour room photos)
+  const heroRoom = createCharacter({ ...heroOpts, expression: 'confident' });
+  heroRoom.root.position.set(rx + 0.05, 0, -2.05);
+  heroRoom.root.rotation.y = THREE.MathUtils.degToRad(-24);
+  heroRoom.pivots.head.rotation.y = THREE.MathUtils.degToRad(16);
+  heroRoom.setArmPose('l', { swingX: -0.18, swingZ: 0.22, bend: 0.62, bendOut: 0.25 });
+  heroRoom.setArmPose('r', { swingX: -0.30, swingZ: -0.24, bend: 0.74, bendOut: 0.25 });
+  heroRoom.setLegPose('l', { swingX: -0.10, swingZ: 0.04, bend: 0.16 });
+  heroRoom.setLegPose('r', { swingX: 0.12, swingZ: -0.04, bend: 0.18 });
+  scene.add(heroRoom.root);
+
+  const setRoomSun = () => {
+    scene.fog = null; // keep indoor golden shadow contrast rich & clean
+    hemi.intensity = 0.24;
+    sun.intensity = 2.45;
+    sun.color.set('#FFD288');
+    sun.position.set(
+      wx - roomRayDir.x * 14.0,
+      2.05 - roomRayDir.y * 14.0,
+      0.25 - roomRayDir.z * 14.0,
+    );
+    sun.target.position.set(rx + 0.15, 1.35, -2.60);
+    sun.target.updateMatrixWorld();
+    applyShadowBounds(-5.5, 5.5, 5.5, -5.5, 2, 34);
+    outdoorFlare.update(camRoom, false);
+  };
+
+  // =========================================================================
+  // PANEL 8 STAGE (X = +96): HERO EYEBROW-LESS 'JOY' EXPRESSION + SUN RAYS + LENS FLARE
+  // =========================================================================
+  const jx = 96.0;
+  scene.add(makeBox(10, 0.24, 10, makeToonMat('#C8C0B4'), [jx, -0.12, 0], false, true));
+  scene.add(makeBox(10, 0.78, 0.34, makeBrickMat('#DFBC96', '#D0AA82', '#AC896E', 4.5, 0.6), [jx, 0.39, -1.9], true, true));
+  scene.add(makeBox(10.2, 0.10, 0.42, trimMat, [jx, 0.82, -1.9], true, true));
+
+  const heroJoy = createCharacter({
+    ...heroOpts,
+    expression: 'joy', // Eyebrow-less huge glossy dual-highlight wonder/joy eyes + delighted open smile!
+  });
+  heroJoy.root.position.set(jx - 0.34, 0, 0.0);
+  heroJoy.root.rotation.y = THREE.MathUtils.degToRad(16);
+  heroJoy.pivots.head.rotation.set(THREE.MathUtils.degToRad(-4), THREE.MathUtils.degToRad(-6), THREE.MathUtils.degToRad(4));
+  heroJoy.setArmPose('l', { swingX: -1.15, swingZ: 0.48, bend: 0.92, bendOut: 0.42 });
+  heroJoy.setArmPose('r', { swingX: -0.95, swingZ: -0.44, bend: 0.88, bendOut: 0.42 });
+  heroJoy.setLegPose('l', { swingX: -0.12, swingZ: 0.05, bend: 0.20 });
+  heroJoy.setLegPose('r', { swingX: 0.14, swingZ: -0.05, bend: 0.22 });
+  scene.add(heroJoy.root);
+
+  // Diagonal golden volumetric sun shafts streaming from upper-right sky past Hero
+  for (const [ox, oy, oz, op] of [[1.35, 3.2, -1.6, 0.15], [0.65, 3.4, -2.2, 0.13]]) {
+    const sh = createVolumetricSunShaft({ length: 6.2, radiusTop: 0.38, radiusBot: 1.25, colorHex: '#FFD58A', opacity: op });
+    sh.position.set(jx + ox, oy, oz);
+    sh.rotation.z = -0.46;
+    sh.rotation.x = 0.20;
+    scene.add(sh);
+  }
+
+  const setJoySun = () => {
+    scene.fog = outdoorFog;
+    hemi.intensity = 0.66;
+    sun.intensity = 1.65;
+    sun.color.set('#FFE4BE');
+    sun.position.set(jx + 6.5, 6.2, -10.5);
+    sun.target.position.set(jx - 0.34, 0.85, 0);
+    sun.target.updateMatrixWorld();
+    applyShadowBounds(-8, 8, 8, -8, 1, 45);
+    outdoorFlare.update(camJoy, true);
+  };
+
+  // Cameras for Panels 3–8
   const camAlley = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 450);
   camAlley.position.set(-0.16, 0.90, 1.68);
   camAlley.lookAt(0.12, 1.72, -10.2);
 
   const camFace = new THREE.PerspectiveCamera(28, 16 / 9, 0.1, 100);
-  camFace.position.set(sx - 0.28, 1.04, 2.02);
+  camFace.position.set(sx - 0.26, 1.04, 2.08);
   camFace.lookAt(sx, 0.98, 0);
 
   const camFull = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 100);
@@ -768,6 +956,16 @@ export async function buildAlleyScene() {
   const camCrowd = new THREE.PerspectiveCamera(35, 16 / 9, 0.1, 200);
   camCrowd.position.set(0.10, 1.12, -3.25);
   camCrowd.lookAt(0.15, 0.94, -7.2);
+
+  // Verified trigonometry: frames BOTH the glowing 2x2 window + 4 beams on left AND crisp 4-pane light patch + Hero on right-center
+  const camRoom = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 100);
+  camRoom.position.set(rx + 2.45, 1.55, 2.45);
+  camRoom.lookAt(rx - 0.85, 1.32, -1.65);
+
+  // Verified trigonometry: Hero eyebrow-less 'joy' portrait on left-center, golden sun + lens flare + shafts at upper-right
+  const camJoy = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 450);
+  camJoy.position.set(jx + 0.10, 1.02, 2.05);
+  camJoy.lookAt(jx - 0.15, 1.05, 0.0);
 
   const seekToFrame = (f) => {
     const t = f / 24.0;
@@ -790,10 +988,12 @@ export async function buildAlleyScene() {
     buildMs: Math.round(performance.now() - t0),
     glbLoaded: { skyscrapers: skyTmpls.length, crowdCount: crowd.length },
     views: [
-      { id: 'shot_05_alley_hero', camera: camAlley, beforeRender: () => setAlleySun(0, -4) },
+      { id: 'shot_05_alley_hero', camera: camAlley, beforeRender: () => setAlleySun(0, -4, camAlley) },
       { id: 'shot_05_hero_face', camera: camFace, beforeRender: () => setStageSun(sx, 0) },
       { id: 'shot_05_hero_full', camera: camFull, beforeRender: () => setStageSun(sx, 0) },
-      { id: 'shot_05_crowd_closeup', camera: camCrowd, beforeRender: () => setAlleySun(0, -6) },
+      { id: 'shot_05_crowd_closeup', camera: camCrowd, beforeRender: () => setAlleySun(0, -6, null) },
+      { id: 'shot_07_room_sunrays', camera: camRoom, beforeRender: setRoomSun },
+      { id: 'shot_08_hero_joy_lensflare', camera: camJoy, beforeRender: setJoySun },
     ],
     seekToFrame,
   };

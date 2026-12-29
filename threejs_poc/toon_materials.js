@@ -5,8 +5,9 @@ let _toonGradientMap = null;
 let _outlineMat = null;
 let _contactShadowMat = null;
 let _logoMatPromise = null;
+const _flareTexCache = {};
 
-export const INK_HEX = '#1E1C28';
+export const INK_HEX = '#1B1530';
 
 export function getToonGradientMap() {
   if (_toonGradientMap) return _toonGradientMap;
@@ -51,9 +52,9 @@ export function makeToonMat(colorHex, opts = {}) {
 }
 
 /**
- * HDR glowing material for lamps & bulbs (exceeds UnrealBloomPass threshold=1.12 for soft glow).
+ * HDR glowing material for lamps, bulbs & sunlit window panes (triggers calibrated bloom cleanly).
  */
-export function makeGlowMat(colorHex = '#FFF4C8', intensity = 2.0) {
+export function makeGlowMat(colorHex = '#FFE4A0', intensity = 1.9) {
   const key = `glow_${colorHex}_${intensity}`;
   if (_matCache.has(key)) return _matCache.get(key);
   const col = new THREE.Color(colorHex).multiplyScalar(intensity);
@@ -63,12 +64,13 @@ export function makeGlowMat(colorHex = '#FFF4C8', intensity = 2.0) {
 }
 
 /**
- * Omnipresent realistic daytime GLSL sky (Rayleigh/Mie atmosphere + 3D perspective fBM cumulus clouds).
- * Outputs true Linear HDR colors for EffectComposer + UnrealBloomPass + OutputPass.
+ * Omnipresent realistic warm golden-afternoon GLSL sky:
+ * Deep azure zenith transitioning into warm peach-gold/apricot horizon with sunlit warm-cream cumulus clouds
+ * and a soft golden solar halo. Outputs true Linear HDR colors for EffectComposer + OutputPass.
  */
 export function makeRealisticSkyDome(opts = {}) {
   const {
-    sunDir = [0.38, 0.42, -0.82],
+    sunDir = [0.34, 0.30, -0.89],
     cloudCoverage = 0.50,
     timeOffset = 12.0,
   } = opts;
@@ -98,7 +100,7 @@ export function makeRealisticSkyDome(opts = {}) {
     fragmentShader: `
       precision highp float;
       uniform vec3 uSunDir;
-      uniform float uTime;
+    uniform float uTime;
       uniform float uCoverage;
       varying vec3 vDir;
 
@@ -136,23 +138,27 @@ export function makeRealisticSkyDome(opts = {}) {
         vec3 sunDir = normalize(uSunDir);
         float y = clamp(dir.y, -1.0, 1.0);
 
-        vec3 zenithCol  = vec3(0.18, 0.48, 0.88);
-        vec3 midSkyCol  = vec3(0.42, 0.72, 0.97);
-        vec3 horizonCol = vec3(0.84, 0.93, 0.99);
-        vec3 groundCol  = vec3(0.75, 0.84, 0.92);
+        vec3 zenithCol  = vec3(0.22, 0.48, 0.80);
+        vec3 midSkyCol  = vec3(0.56, 0.72, 0.88);
+        vec3 horizonCol = vec3(0.97, 0.82, 0.64);
+        vec3 groundCol  = vec3(0.86, 0.74, 0.62);
 
-        float hT = pow(clamp(y, 0.0, 1.0), 0.46);
-        vec3 sky = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.44, hT));
-        sky = mix(sky, zenithCol, smoothstep(0.30, 1.0, hT));
+        float hT = pow(clamp(y, 0.0, 1.0), 0.48);
+        vec3 sky = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.42, hT));
+        sky = mix(sky, zenithCol, smoothstep(0.28, 1.0, hT));
         if (y < 0.0) {
           sky = mix(horizonCol, groundCol, smoothstep(0.0, -0.25, y));
         }
 
         float sunDot = max(dot(dir, sunDir), 0.0);
-        float mieWide = pow(sunDot, 5.0) * 0.16;
-        float mieTight = pow(sunDot, 40.0) * 0.34;
-        float sunDisk = smoothstep(0.9985, 0.9995, sunDot) * 0.95;
-        vec3 sunAdd = vec3(1.0, 0.96, 0.86) * (mieWide + mieTight + sunDisk) * smoothstep(-0.04, 0.10, y);
+        float warmHorizonBand = pow(sunDot, 2.5) * smoothstep(0.45, -0.02, y) * 0.28;
+        sky += vec3(1.0, 0.66, 0.34) * warmHorizonBand;
+
+        float mieWide = pow(sunDot, 6.0) * 0.22;
+        float mieTight = pow(sunDot, 36.0) * 0.40;
+        float sunDisk = smoothstep(0.9975, 0.9993, sunDot) * 1.15;
+        vec3 sunAdd = vec3(1.0, 0.86, 0.58) * (mieWide + mieTight) + vec3(1.0, 0.94, 0.76) * sunDisk;
+        sunAdd *= smoothstep(-0.04, 0.08, y);
 
         if (y > 0.008) {
           vec2 uv = dir.xz / (y + 0.16);
@@ -168,19 +174,19 @@ export function makeRealisticSkyDome(opts = {}) {
 
           float dSun = fbm(p + sunDir.xz * 0.16);
           float lit = clamp((d - dSun) * 2.8 + 0.56, 0.0, 1.0);
-          vec3 cloudShadow = mix(vec3(0.66, 0.76, 0.88), vec3(0.76, 0.84, 0.93), clamp(y * 1.4, 0.0, 1.0));
-          vec3 cloudLit = vec3(0.98, 0.98, 0.96) + vec3(0.06, 0.04, 0.01) * pow(sunDot, 4.0);
+          vec3 cloudShadow = mix(vec3(0.76, 0.68, 0.72), vec3(0.82, 0.76, 0.78), clamp(y * 1.4, 0.0, 1.0));
+          vec3 cloudLit = vec3(1.0, 0.93, 0.82) + vec3(0.14, 0.08, 0.02) * pow(sunDot, 3.0);
           vec3 cloudCol = mix(cloudShadow, cloudLit, lit);
 
           float horizonFade = smoothstep(0.008, 0.22, y);
-          sky = mix(sky, cloudCol, density * horizonFade * 0.90);
+          sky = mix(sky, cloudCol, density * horizonFade * 0.88);
 
-          float cirrus = smoothstep(0.57, 0.86, fbm(uv * 1.18 - drift * 0.5 + vec2(11.4, 3.8)));
-          sky = mix(sky, vec3(0.95, 0.97, 0.99), cirrus * horizonFade * 0.22);
+          float cirrus = smoothstep(0.58, 0.86, fbm(uv * 1.18 - drift * 0.5 + vec2(11.4, 3.8)));
+          sky = mix(sky, vec3(1.0, 0.94, 0.86), cirrus * horizonFade * 0.20);
         }
 
-        // Convert sRGB palette to true linear space; sky stays <= 0.96 so only sunDisk blooms above 1.12
-        vec3 linearSky = pow(clamp(sky, 0.0, 0.98), vec3(2.2)) + sunAdd * 0.65;
+        // Convert sRGB palette to true linear space; sky stays below bloom threshold (~0.87) while sunDisk blooms cleanly
+        vec3 linearSky = pow(clamp(sky, 0.0, 0.94), vec3(2.2)) + sunAdd * 0.72;
         gl_FragColor = vec4(linearSky, 1.0);
       }
     `,
@@ -196,6 +202,329 @@ export function makeRealisticSkyDome(opts = {}) {
     uniforms.uTime.value = timeOffset + tSec;
   };
   return dome;
+}
+
+/**
+ * Single-pass volumetric outdoor diagonal sun-ray shaft (FrontSide avoids double-wall additive buildup).
+ */
+export function createVolumetricSunShaft({
+  length = 26,
+  radiusTop = 1.6,
+  radiusBot = 5.4,
+  colorHex = '#FFD58A',
+  opacity = 0.16,
+} = {}) {
+  const geom = new THREE.CylinderGeometry(radiusTop, radiusBot, length, 20, 1, true);
+  geom.translate(0, -length * 0.5, 0);
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.FrontSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: opacity },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        vUv = uv;
+        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+        vViewPos = -mvPos.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      void main() {
+        vec3 N = normalize(vNormalV);
+        vec3 V = normalize(vViewPos);
+        float fresnel = pow(max(dot(N, V), 0.0), 1.85);
+        float along = smoothstep(0.0, 0.28, vUv.y) * smoothstep(1.0, 0.78, vUv.y);
+        float streak = 0.82 + 0.18 * sin(vUv.x * 25.1327);
+        float alpha = fresnel * along * streak * uOpacity;
+        gl_FragColor = vec4(uColor * alpha, 1.0);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.renderOrder = 20;
+  mesh.userData.noOutline = true;
+  return mesh;
+}
+
+/**
+ * Audited Window-Shaped Volumetric Air Shaft Prism:
+ * Extrudes a single rectangular window pane (width x height) along rayDir.
+ * Uses smooth grazing-angle view fade + corner-edge sine feathering (zero hard polygon seams, calibrated opacity).
+ */
+export function createWindowBeamPrism({
+  paneCenter,
+  paneRight,
+  paneUp,
+  width,
+  height,
+  rayDir,
+  length = 5.4,
+  colorHex = '#FFD27D',
+  opacity = 0.11,
+}) {
+  const hw = width * 0.5;
+  const hh = height * 0.5;
+  const dir = rayDir.clone().normalize();
+
+  const c0 = [
+    paneCenter.clone().addScaledVector(paneRight, -hw).addScaledVector(paneUp, -hh),
+    paneCenter.clone().addScaledVector(paneRight,  hw).addScaledVector(paneUp, -hh),
+    paneCenter.clone().addScaledVector(paneRight,  hw).addScaledVector(paneUp,  hh),
+    paneCenter.clone().addScaledVector(paneRight, -hw).addScaledVector(paneUp,  hh),
+  ];
+  const spread = 1.05;
+  const c1 = [
+    paneCenter.clone().addScaledVector(paneRight, -hw * spread).addScaledVector(paneUp, -hh * spread).addScaledVector(dir, length),
+    paneCenter.clone().addScaledVector(paneRight,  hw * spread).addScaledVector(paneUp, -hh * spread).addScaledVector(dir, length),
+    paneCenter.clone().addScaledVector(paneRight,  hw * spread).addScaledVector(paneUp,  hh * spread).addScaledVector(dir, length),
+    paneCenter.clone().addScaledVector(paneRight, -hw * spread).addScaledVector(paneUp,  hh * spread).addScaledVector(dir, length),
+  ];
+
+  // Unshared per-face vertices so each flat wall has an exact face normal for grazing-angle feathering
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+
+  for (let i = 0; i < 4; i++) {
+    const j = (i + 1) % 4;
+    const base = positions.length / 3;
+    const a = c0[i], b = c0[j], c = c1[j], d = c1[i];
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
+    // uv.x = distance along beam (0 at pane -> 1 at far end), uv.y = transverse edge (0..1 -> fades smoothly to 0 at corners)
+    uvs.push(0, 0, 0, 1, 1, 1, 1, 0);
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uOpacity: { value: opacity },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vWorldPos;
+      void main() {
+        vUv = uv;
+        vec4 wp = modelMatrix * vec4(position, 1.0);
+        vWorldPos = wp.xyz;
+        vec4 mvPos = viewMatrix * wp;
+        vViewPos = -mvPos.xyz;
+        vNormalV = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * mvPos;
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec2 vUv;
+      varying vec3 vNormalV;
+      varying vec3 vViewPos;
+      varying vec3 vWorldPos;
+      void main() {
+        vec3 N = normalize(vNormalV);
+        vec3 V = normalize(vViewPos);
+        float viewFade = smoothstep(0.06, 0.52, abs(dot(N, V)));
+        float along = smoothstep(0.0, 0.08, vUv.x) * pow(1.0 - vUv.x, 1.30);
+        float edge = pow(sin(clamp(vUv.y, 0.0, 1.0) * 3.14159265), 0.75);
+        float dust = 0.88 + 0.12 * sin(vWorldPos.x * 11.0 + vWorldPos.y * 9.0 + vWorldPos.z * 7.0);
+        float a = viewFade * along * edge * dust * uOpacity;
+        gl_FragColor = vec4(uColor * a, 1.0);
+      }
+    `,
+  });
+
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.renderOrder = 25;
+  mesh.userData.noOutline = true;
+  return mesh;
+}
+
+function getFlareTexture(kind) {
+  if (_flareTexCache[kind]) return _flareTexCache[kind];
+  const S = 256;
+  const c = document.createElement('canvas');
+  c.width = S;
+  c.height = S;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, S, S);
+  const cx = S * 0.5;
+  const cy = S * 0.5;
+
+  if (kind === 'starburst') {
+    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, cx);
+    g.addColorStop(0.0, 'rgba(255, 252, 232, 1.0)');
+    g.addColorStop(0.18, 'rgba(255, 224, 150, 0.80)');
+    g.addColorStop(0.48, 'rgba(255, 178, 92, 0.25)');
+    g.addColorStop(1.0, 'rgba(255, 150, 60, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    ctx.save();
+    ctx.translate(cx, cy);
+    for (const [ang, len, thick, alpha] of [
+      [0, cx * 0.98, 7, 0.62],
+      [Math.PI * 0.5, cx * 0.72, 4, 0.34],
+      [0.52, cx * 0.78, 3, 0.30],
+      [-0.52, cx * 0.78, 3, 0.30],
+    ]) {
+      ctx.save();
+      ctx.rotate(ang);
+      const rg = ctx.createLinearGradient(-len, 0, len, 0);
+      rg.addColorStop(0.0, 'rgba(255, 220, 140, 0.0)');
+      rg.addColorStop(0.5, `rgba(255, 245, 210, ${alpha})`);
+      rg.addColorStop(1.0, 'rgba(255, 220, 140, 0.0)');
+      ctx.fillStyle = rg;
+      ctx.fillRect(-len, -thick * 0.5, len * 2, thick);
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (kind === 'ring') {
+    const g = ctx.createRadialGradient(cx, cy, cx * 0.58, cx, cy, cx * 0.95);
+    g.addColorStop(0.0, 'rgba(255, 210, 130, 0.0)');
+    g.addColorStop(0.55, 'rgba(255, 200, 120, 0.26)');
+    g.addColorStop(0.82, 'rgba(255, 145, 95, 0.40)');
+    g.addColorStop(1.0, 'rgba(255, 120, 80, 0.0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(cx, cy, cx * 0.96, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.25;
+      const px = Math.cos(a) * cx * 0.84;
+      const py = Math.sin(a) * cx * 0.84;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    const g = ctx.createRadialGradient(0, 0, 4, 0, 0, cx * 0.86);
+    g.addColorStop(0.0, 'rgba(255, 232, 178, 0.34)');
+    g.addColorStop(0.72, 'rgba(255, 192, 118, 0.20)');
+    g.addColorStop(1.0, 'rgba(255, 165, 95, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  _flareTexCache[kind] = tex;
+  return tex;
+}
+
+/**
+ * Audited Headless-Vulkan & SwiftShader safe Optical Sun Lens Flare rig:
+ * Explicit camera.matrixWorldInverse refresh guarantees exact Frame-0 NDC projection.
+ */
+export function createSunLensFlareRig(sunDirectionVec3, intensityScale = 1.0) {
+  const group = new THREE.Group();
+  group.userData.noOutline = true;
+
+  const specs = [
+    { kind: 'starburst', t: 1.00, size: 0.40, color: '#FFF0C8', opacity: 0.62 * intensityScale },
+    { kind: 'ring',      t: 0.62, size: 0.23, color: '#FFC884', opacity: 0.38 * intensityScale },
+    { kind: 'hex',       t: 0.34, size: 0.13, color: '#FFD99B', opacity: 0.44 * intensityScale },
+    { kind: 'hex',       t: -0.22, size: 0.17, color: '#FFB478', opacity: 0.34 * intensityScale },
+    { kind: 'ring',      t: -0.58, size: 0.27, color: '#FF9F68', opacity: 0.28 * intensityScale },
+    { kind: 'hex',       t: -0.88, size: 0.11, color: '#FFE2A8', opacity: 0.32 * intensityScale },
+  ];
+
+  const sprites = specs.map((sp) => {
+    const mat = new THREE.SpriteMaterial({
+      map: getFlareTexture(sp.kind),
+      color: new THREE.Color(sp.color),
+      transparent: true,
+      opacity: sp.opacity,
+      blending: THREE.AdditiveBlending,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+    });
+    const sprite = new THREE.Sprite(mat);
+    sprite.renderOrder = 1005;
+    sprite.frustumCulled = false;
+    sprite.userData.noOutline = true;
+    group.add(sprite);
+    return { sprite, spec: sp };
+  });
+
+  const sunDir = sunDirectionVec3.clone().normalize();
+  const _sunWorld = new THREE.Vector3();
+  const _ndc = new THREE.Vector3();
+  const _camForward = new THREE.Vector3();
+  const _worldPos = new THREE.Vector3();
+
+  function update(camera, visible = true) {
+    if (!visible) {
+      group.visible = false;
+      return;
+    }
+    camera.updateMatrixWorld(true);
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    camera.getWorldDirection(_camForward);
+    const facing = _camForward.dot(sunDir);
+    if (facing <= 0.18) {
+      group.visible = false;
+      return;
+    }
+    _sunWorld.copy(camera.position).addScaledVector(sunDir, 200);
+    _ndc.copy(_sunWorld).project(camera);
+    if (_ndc.z > 1.0 || Math.abs(_ndc.x) > 1.45 || Math.abs(_ndc.y) > 1.45) {
+      group.visible = false;
+      return;
+    }
+    group.visible = true;
+    const edgeFade = Math.max(0, 1.0 - Math.max(Math.abs(_ndc.x), Math.abs(_ndc.y)) * 0.55);
+    const distFromCam = 2.2;
+    const halfH = Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)) * distFromCam;
+
+    for (const { sprite, spec } of sprites) {
+      _worldPos.set(_ndc.x * spec.t, _ndc.y * spec.t, 0.5).unproject(camera);
+      _worldPos.sub(camera.position).normalize().multiplyScalar(distFromCam).add(camera.position);
+      sprite.position.copy(_worldPos);
+      const sc = halfH * 2.0 * spec.size;
+      sprite.scale.set(sc, sc, 1);
+      sprite.material.opacity = spec.opacity * Math.min(1.0, edgeFade * 1.15);
+    }
+  }
+
+  return { group, update };
 }
 
 export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#5B98D8') {
@@ -217,7 +546,7 @@ export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#
   ctx.fillRect(0, 0, W, H);
 
   const drawSlash = (yStart, thickness, alpha) => {
-    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.fillStyle = `rgba(255, 248, 232, ${alpha})`;
     ctx.beginPath();
     ctx.moveTo(0, yStart);
     ctx.lineTo(W, yStart - W * 0.55);
@@ -244,7 +573,7 @@ export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#
 }
 
 export function makeRecessedWindowMat(warmLit = false) {
-  const key = `recessed_win_v3_${warmLit ? 'warm' : 'day'}`;
+  const key = `recessed_win_v4_${warmLit ? 'warm' : 'day'}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const S = 256;
@@ -255,13 +584,13 @@ export function makeRecessedWindowMat(warmLit = false) {
 
   const grad = ctx.createLinearGradient(0, 0, 0, S);
   if (warmLit) {
-    grad.addColorStop(0.0, '#FFF6C4');
-    grad.addColorStop(0.65, '#FFE084');
-    grad.addColorStop(1.0, '#F0B85A');
+    grad.addColorStop(0.0, '#FFF2B8');
+    grad.addColorStop(0.65, '#FFD374');
+    grad.addColorStop(1.0, '#E8A84E');
   } else {
-    grad.addColorStop(0.0, '#78B6E8');
-    grad.addColorStop(0.55, '#9BD0F5');
-    grad.addColorStop(1.0, '#5B8DC4');
+    grad.addColorStop(0.0, '#7FB4E2');
+    grad.addColorStop(0.55, '#A6CEF0');
+    grad.addColorStop(1.0, '#628EC0');
   }
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, S, S);
@@ -270,7 +599,7 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.fillRect(0, 0, S, 24);
   ctx.fillRect(0, 0, 14, S);
 
-  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.30)' : 'rgba(255, 255, 255, 0.44)';
+  ctx.fillStyle = warmLit ? 'rgba(255, 250, 236, 0.30)' : 'rgba(255, 248, 232, 0.44)';
   ctx.beginPath();
   ctx.moveTo(0, 118);
   ctx.lineTo(138, 0);
@@ -279,7 +608,7 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.20)' : 'rgba(255, 255, 255, 0.32)';
+  ctx.fillStyle = warmLit ? 'rgba(255, 250, 236, 0.20)' : 'rgba(255, 248, 232, 0.32)';
   ctx.beginPath();
   ctx.moveTo(0, 176);
   ctx.lineTo(205, 0);
@@ -288,7 +617,7 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = '#F8F5EE';
+  ctx.fillStyle = '#F6F0E4';
   ctx.fillRect(S * 0.5 - 5, 0, 10, S);
   ctx.fillRect(0, S * 0.5 - 5, S, 10);
 
@@ -299,9 +628,9 @@ export function makeRecessedWindowMat(warmLit = false) {
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradientMap(),
-    emissive: warmLit ? new THREE.Color('#FFE494') : new THREE.Color('#000000'),
+    emissive: warmLit ? new THREE.Color('#FFD982') : new THREE.Color('#000000'),
     emissiveMap: warmLit ? tex : null,
-    emissiveIntensity: warmLit ? 0.85 : 0.0,
+    emissiveIntensity: warmLit ? 1.15 : 0.0,
   });
   _matCache.set(key, mat);
   return mat;
@@ -317,9 +646,9 @@ export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
   canvas.height = S;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#E8DEC9';
+  ctx.fillStyle = '#E6D8C2';
   ctx.fillRect(0, 0, S, S);
-  ctx.strokeStyle = '#C5B8A0';
+  ctx.strokeStyle = '#C2B29A';
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, S - 4, S - 4);
   ctx.beginPath();
@@ -344,9 +673,9 @@ export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
 }
 
 export function makeBrickMat(
-  wallHex = '#E5C3A0',
-  altHex = '#D7B08B',
-  mortarHex = '#B28F74',
+  wallHex = '#E2BC96',
+  altHex = '#D4AA82',
+  mortarHex = '#AE8A6E',
   repeatX = 5,
   repeatY = 3.5,
 ) {
@@ -402,9 +731,9 @@ export function makePuddleMat() {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#A8D8FA');
-  grad.addColorStop(0.55, '#7BB4E4');
-  grad.addColorStop(1.0, '#587496');
+  grad.addColorStop(0.0, '#E8CEAA');
+  grad.addColorStop(0.55, '#96B8D6');
+  grad.addColorStop(1.0, '#5E7492');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
@@ -429,9 +758,9 @@ export function createContactShadowMesh(width, depth, opacity = 0.36) {
     c.height = S;
     const ctx = c.getContext('2d');
     const g = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.14, S * 0.5, S * 0.5, S * 0.5);
-    g.addColorStop(0.0, 'rgba(18, 22, 42, 0.85)');
-    g.addColorStop(0.65, 'rgba(18, 22, 42, 0.48)');
-    g.addColorStop(1.0, 'rgba(18, 22, 42, 0.0)');
+    g.addColorStop(0.0, 'rgba(24, 18, 36, 0.85)');
+    g.addColorStop(0.65, 'rgba(24, 18, 36, 0.48)');
+    g.addColorStop(1.0, 'rgba(24, 18, 36, 0.0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, S, S);
     const tex = new THREE.CanvasTexture(c);

@@ -7,7 +7,7 @@ import {
   createLevelBadge,
 } from './toon_materials.js';
 
-export const EXPRESSION_STATES = ['neutral', 'happy', 'cheer', 'sad', 'sad_bearded', 'awkward', 'panic', 'shock', 'confident'];
+export const EXPRESSION_STATES = ['neutral', 'confident', 'happy', 'cheer', 'joy', 'sad', 'sad_bearded', 'shock', 'panic', 'awkward'];
 export const CROWD_HAIR_STYLES = [
   'luckbloxx_spiky',
   'luckbloxx_parted',
@@ -21,7 +21,6 @@ export const CROWD_HAIR_STYLES = [
   'top_bun',
 ];
 
-// Exact LuckBloxx wide-marshmallow sphere ratio (1.07 : 1.00)
 const HEAD_RX = 0.214;
 const HEAD_RY = 0.200;
 const HEAD_RZ = 0.204;
@@ -93,7 +92,7 @@ function makeOutlinedPart(geomKey, geom, mat, outlineThickness = 0.0078, castSha
     const outMesh = new THREE.Mesh(outGeom, getOutlineMaterial(inkHex));
     outMesh.castShadow = false;
     outMesh.receiveShadow = false;
-    outMesh.userData.noOutline = true; // prevent FrontSide normal-pass double fringe
+    outMesh.userData.noOutline = true;
     mesh.add(outMesh);
   }
   return mesh;
@@ -453,7 +452,7 @@ function buildBezierLockGeom(rootArr, tipArr, bendArr, baseR, segs = 10, rings =
     side.normalize();
     const binorm = new THREE.Vector3().crossVectors(side, tan).normalize();
 
-    const r = baseR * Math.max(0.04, (1 - t) ** 0.72) * (k === 0 ? 0.92 : 1.0);
+    const r = baseR * Math.max(0.06, (1 - t) ** 0.68) * (k === 0 ? 0.92 : 1.0);
     for (let i = 0; i <= segs; i++) {
       const ang = (i / segs) * Math.PI * 2;
       const v = pos.clone()
@@ -471,6 +470,68 @@ function buildBezierLockGeom(rootArr, tipArr, bendArr, baseR, segs = 10, rings =
       indices.push(a, c, b, b, c, d);
     }
   }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Audited Watertight S-Wave Sculpted Hair Lock:
+ * Uses right-handed Frenet frames (T x N = B) with verified OUTWARD CCW winding (a, b, c -> B x T = +N)
+ * and closed rounded start/tip poles so no wavy curl ever renders inside-out or hollow.
+ */
+function buildWavyLockGeom(controlPts, baseR, tipR = 0.014, tubularSegs = 14, radialSegs = 8) {
+  const curve = new THREE.CatmullRomCurve3(controlPts.map((p) => new THREE.Vector3(...p)));
+  const frames = curve.computeFrenetFrames(tubularSegs, false);
+  const positions = [];
+  const indices = [];
+  const ringVerts = radialSegs + 1;
+
+  for (let k = 0; k <= tubularSegs; k++) {
+    const t = k / tubularSegs;
+    const pos = curve.getPointAt(t);
+    const N = frames.normals[k];
+    const B = frames.binormals[k];
+    const r = baseR * (1 - t * 0.72) + tipR * (t * 0.72);
+    const swell = 1.0 + 0.14 * Math.sin(t * Math.PI);
+    for (let i = 0; i <= radialSegs; i++) {
+      const ang = (i / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const v = pos.clone()
+        .addScaledVector(N, r * swell * 1.12 * ca)
+        .addScaledVector(B, r * swell * 0.78 * sa);
+      positions.push(v.x, v.y, v.z);
+    }
+  }
+
+  for (let k = 0; k < tubularSegs; k++) {
+    for (let i = 0; i < radialSegs; i++) {
+      const a = k * ringVerts + i;
+      const b = a + 1;
+      const c = a + ringVerts;
+      const d = c + 1;
+      // Verified outward CCW winding for right-handed (T, N, B): (b - a) x (c - a) = B x T = +N
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+
+  // Closed rounded start & tip poles (outward-facing)
+  const startPos = curve.getPointAt(0).clone().addScaledVector(frames.tangents[0], -baseR * 0.55);
+  const endPos = curve.getPointAt(1).clone().addScaledVector(frames.tangents[tubularSegs], tipR * 0.85);
+  const startPoleIdx = positions.length / 3;
+  positions.push(startPos.x, startPos.y, startPos.z);
+  const endPoleIdx = positions.length / 3;
+  positions.push(endPos.x, endPos.y, endPos.z);
+  const lastRingBase = tubularSegs * ringVerts;
+
+  for (let i = 0; i < radialSegs; i++) {
+    indices.push(startPoleIdx, i + 1, i);
+    indices.push(endPoleIdx, lastRingBase + i, lastRingBase + i + 1);
+  }
+
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   g.setIndex(indices);
@@ -509,10 +570,66 @@ function buildFittedScalpGeom(phiFn, thickness = 0.016, segs = 32, rings = 8) {
 }
 
 /**
- * Audited LuckBloxx wraparound beard + thick sculpted mustache:
- * - Upper cheek seam tapers flush to 0.0 (zero floating gap)
- * - Mustache sits cleanly at phi=115.5 deg (below eye bottom 111.7 deg, above sad_bearded mouth 123.2 deg)
+ * Audited Hero Long Wavy Flow Hair (imitating user's reference photo):
+ * - Off-center parted sweeping wavy curtain bangs clearing brows by >14 deg
+ * - Watertight layered shoulder/collar-length S-wave locks curling outward around jaw & nape
+ * - Cleanly clears resting back hoodie hood with zero clipping
  */
+function buildLongWavyFlowHair(hairMat, outlineT, inkHex = INK_HEX) {
+  const group = new THREE.Group();
+
+  const scalpGeom = cachedGeom('hero_long_wavy_scalp_v2', () =>
+    buildFittedScalpGeom((th) => {
+      const front = Math.max(0, Math.cos(th));
+      const back = Math.max(0, -Math.cos(th));
+      const partNotch = Math.exp(-(((th + 0.16) / 0.24) ** 2)) * 14;
+      return THREE.MathUtils.degToRad(94 - 44 * (front ** 1.25) - partNotch + 28 * back);
+    }, 0.022)
+  );
+  group.add(makeOutlinedPart('hero_long_wavy_scalp_v2', scalpGeom, hairMat, outlineT * 0.80, true, inkHex));
+
+  const bangLeft = cachedGeom('hero_wavy_bang_v2_l', () => {
+    const p0 = headPoint(THREE.MathUtils.degToRad(-12), THREE.MathUtils.degToRad(34), 0.024);
+    const p1 = headPoint(THREE.MathUtils.degToRad(-32), THREE.MathUtils.degToRad(48), 0.032);
+    const p2 = headPoint(THREE.MathUtils.degToRad(-54), THREE.MathUtils.degToRad(72), 0.030);
+    const p3 = headPoint(THREE.MathUtils.degToRad(-68), THREE.MathUtils.degToRad(96), 0.036);
+    return buildWavyLockGeom(
+      [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
+      0.044, 0.022, 14, 8,
+    );
+  });
+  const bangRight = cachedGeom('hero_wavy_bang_v2_r', () => {
+    const p0 = headPoint(THREE.MathUtils.degToRad(-4), THREE.MathUtils.degToRad(34), 0.026);
+    const p1 = headPoint(THREE.MathUtils.degToRad(24), THREE.MathUtils.degToRad(46), 0.036);
+    const p2 = headPoint(THREE.MathUtils.degToRad(50), THREE.MathUtils.degToRad(68), 0.032);
+    const p3 = headPoint(THREE.MathUtils.degToRad(68), THREE.MathUtils.degToRad(94), 0.038);
+    return buildWavyLockGeom(
+      [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
+      0.048, 0.024, 14, 8,
+    );
+  });
+  group.add(makeOutlinedPart('hero_wavy_bang_v2_l', bangLeft, hairMat, outlineT * 0.72, true, inkHex));
+  group.add(makeOutlinedPart('hero_wavy_bang_v2_r', bangRight, hairMat, outlineT * 0.72, true, inkHex));
+
+  const sideBackLocks = [
+    ['hero_wave_v2_l1', [[-0.195, HEAD_YC + 0.095, 0.025], [-0.242, HEAD_YC - 0.020, 0.015], [-0.232, HEAD_YC - 0.135, -0.010], [-0.268, HEAD_YC - 0.210, -0.035]], 0.046],
+    ['hero_wave_v2_l2', [[-0.190, HEAD_YC + 0.080, -0.065], [-0.238, HEAD_YC - 0.035, -0.085], [-0.220, HEAD_YC - 0.150, -0.105], [-0.252, HEAD_YC - 0.230, -0.125]], 0.050],
+    ['hero_wave_v2_r1', [[0.195, HEAD_YC + 0.095, 0.025], [0.242, HEAD_YC - 0.020, 0.015], [0.232, HEAD_YC - 0.135, -0.010], [0.268, HEAD_YC - 0.210, -0.035]], 0.046],
+    ['hero_wave_v2_r2', [[0.190, HEAD_YC + 0.080, -0.065], [0.238, HEAD_YC - 0.035, -0.085], [0.220, HEAD_YC - 0.150, -0.105], [0.252, HEAD_YC - 0.230, -0.125]], 0.050],
+    ['hero_wave_v2_b1', [[-0.145, HEAD_YC + 0.075, -0.155], [-0.172, HEAD_YC - 0.045, -0.200], [-0.155, HEAD_YC - 0.155, -0.188], [-0.182, HEAD_YC - 0.228, -0.214]], 0.054],
+    ['hero_wave_v2_b2', [[-0.045, HEAD_YC + 0.070, -0.188], [-0.055, HEAD_YC - 0.055, -0.228], [-0.042, HEAD_YC - 0.160, -0.212], [-0.058, HEAD_YC - 0.232, -0.238]], 0.058],
+    ['hero_wave_v2_b3', [[0.048, HEAD_YC + 0.070, -0.188], [0.058, HEAD_YC - 0.055, -0.228], [0.045, HEAD_YC - 0.160, -0.212], [0.062, HEAD_YC - 0.232, -0.238]], 0.058],
+    ['hero_wave_v2_b4', [[0.145, HEAD_YC + 0.075, -0.155], [0.172, HEAD_YC - 0.045, -0.200], [0.155, HEAD_YC - 0.155, -0.188], [0.182, HEAD_YC - 0.228, -0.214]], 0.054],
+  ];
+
+  for (const [key, pts, rad] of sideBackLocks) {
+    const g = cachedGeom(key, () => buildWavyLockGeom(pts, rad, 0.020, 12, 8));
+    group.add(makeOutlinedPart(key, g, hairMat, outlineT * 0.72, true, inkHex));
+  }
+
+  return group;
+}
+
 function buildFullBeardGroup(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
 
@@ -625,27 +742,8 @@ function buildLuckBloxxPartedHair(hairMat, outlineT, inkHex = INK_HEX) {
   return group;
 }
 
-/**
- * LuckBloxx-native Hero hair: sleek parted forehead bangs hugging the brow line +
- * subtle chunky crown tufts (replaces mismatched tall anime V-crest spikes).
- */
-function buildHeroHairGroup(hairMat, outlineT, inkHex = INK_HEX) {
-  const group = buildLuckBloxxPartedHair(hairMat, outlineT, inkHex);
-
-  const topY = HEAD_YC + HEAD_RY;
-  const crownTufts = [
-    ['hero_lb_crown_0', [-0.04, topY - 0.008, 0.025], [-0.075, topY + 0.052, 0.005], [-0.012, 0.012, 0.006], 0.042],
-    ['hero_lb_crown_1', [0.015, topY - 0.006, 0.020], [0.050, topY + 0.058, 0.000], [0.012, 0.014, 0.006], 0.046],
-    ['hero_lb_crown_2', [0.075, topY - 0.014, 0.005], [0.125, topY + 0.042, -0.012], [0.014, 0.010, 0.004], 0.040],
-  ];
-  for (const [key, r, t, b, rad] of crownTufts) {
-    const g = cachedGeom(key, () => buildBezierLockGeom(r, t, b, rad, 8, 5));
-    group.add(makeOutlinedPart(key, g, hairMat, outlineT * 0.72, true, inkHex));
-  }
-  return group;
-}
-
 function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
+  if (style === 'hero_long_wavy') return buildLongWavyFlowHair(hairMat, outlineT, inkHex);
   if (style === 'luckbloxx_spiky') return buildLuckBloxxSpikyHair(hairMat, outlineT, inkHex);
   if (style === 'luckbloxx_parted') return buildLuckBloxxPartedHair(hairMat, outlineT, inkHex);
 
@@ -814,13 +912,15 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT, inkHex = INK_HEX) 
 }
 
 /**
- * Audited Exact LuckBloxx Face System (Hero + entire 42-fan crowd):
- * - Oversized tall vertical oval eyes (~26.6% of head height) with dual white highlights
- * - Broad pill-rounded charcoal-black brows hugging closely above each eye
- * - Mouth tucked cleanly between/below eye bottoms (or directly below mustache for bearded faces)
+ * Audited Unified Face System (Hero + entire 42-fan crowd):
+ * - Normal expressions ('confident', 'neutral', 'happy', 'cheer', 'sad', 'sad_bearded', 'shock', 'panic', 'awkward'):
+ *   Deep dark-blue (#140A54) + vibrant royal-purple (#5A28E8) two-tone eyes with crisp white highlight
+ *   AND bold chunky rounded eyebrows matching your reference images.
+ * - 'joy' (seeing something interesting / joyful):
+ *   Tall glossy dual-highlight eyes with ZERO eyebrows + delighted open smile.
  */
 function getFaceMaterial(state) {
-  const key = `luckbloxx_exact_v7_${state}`;
+  const key = `unified_face_v9_${state}`;
   if (_faceMatCache.has(key)) return _faceMatCache.get(key);
 
   const S = 512;
@@ -830,34 +930,68 @@ function getFaceMaterial(state) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, S, S);
 
-  const ink = '#1E1C28';
+  const ink = '#191042';
+  const eyeDarkBlue = '#140A54';
+  const eyePurple = '#5A28E8';
   const lx = S * 0.29;
   const rx = S * 0.71;
   const ey = S * 0.58;
-  const my = S * 0.79;
-  const ERX = 55;
-  const ERY = 88;
+  const my = S * 0.80;
+  const ERX = 56;
+  const ERY = 78;
 
   ctx.strokeStyle = ink;
   ctx.fillStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const drawExactEye = (cx, cy, erx = ERX, ery = ERY) => {
-    ctx.fillStyle = ink;
+  const drawPurpleBlueEye = (cx, cy, erx = ERX, ery = ERY, flatTopLid = false) => {
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(cx, cy, erx, ery, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.ellipse(cx + erx * 0.26, cy - ery * 0.27, erx * 0.34, ery * 0.26, -0.20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(cx - erx * 0.22, cy + ery * 0.36, erx * 0.14, ery * 0.11, 0.28, 0, Math.PI * 2);
-    ctx.fill();
+    if (flatTopLid) {
+      const lidY = cy - ery * 0.44;
+      ctx.ellipse(cx, cy, erx, ery * 0.86, 0, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.fillStyle = eyeDarkBlue;
+      ctx.fillRect(cx - erx - 4, lidY, erx * 2 + 8, ery * 2);
+      ctx.fillStyle = eyePurple;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + ery * 0.58, erx * 0.82, ery * 0.46, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Crisp white specular dot seated cleanly inside dark-blue upper pupil
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(cx + erx * 0.24, cy - ery * 0.05, erx * 0.23, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 22;
+      ctx.beginPath();
+      ctx.moveTo(cx - erx * 1.18, cy - ery * 0.44);
+      ctx.lineTo(cx + erx * 1.18, cy - ery * 0.44);
+      ctx.stroke();
+    } else {
+      ctx.ellipse(cx, cy, erx, ery, 0, 0, Math.PI * 2);
+      ctx.fillStyle = eyeDarkBlue;
+      ctx.fill();
+      ctx.clip();
+      ctx.fillStyle = eyePurple;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + ery * 0.58, erx * 0.86, ery * 0.48, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(cx + erx * 0.25, cy - ery * 0.24, erx * 0.32, ery * 0.24, -0.20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx - erx * 0.22, cy + ery * 0.36, erx * 0.14, ery * 0.11, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
   };
 
-  const drawPillBrow = (x1, y1, cx, cy, x2, y2, width = 21) => {
+  const drawBoldArchBrow = (x1, y1, cx, cy, x2, y2, width = 26) => {
     ctx.strokeStyle = ink;
     ctx.lineWidth = width;
     ctx.beginPath();
@@ -866,31 +1000,70 @@ function getFaceMaterial(state) {
     ctx.stroke();
   };
 
-  const drawPeachBlush = (alpha = 0.48) => {
+  const drawPeachBlush = (alpha = 0.46) => {
     ctx.fillStyle = `rgba(246, 165, 152, ${alpha})`;
     ctx.beginPath();
-    ctx.ellipse(lx - 54, ey + 72, 34, 18, -0.06, 0, Math.PI * 2);
+    ctx.ellipse(lx - 54, ey + 68, 34, 18, -0.06, 0, Math.PI * 2);
     ctx.fill();
     ctx.beginPath();
-    ctx.ellipse(rx + 54, ey + 72, 34, 18, 0.06, 0, Math.PI * 2);
+    ctx.ellipse(rx + 54, ey + 68, 34, 18, 0.06, 0, Math.PI * 2);
     ctx.fill();
   };
 
-  if (state === 'shock' || state === 'panic') {
-    drawExactEye(lx, ey, ERX, ERY);
-    drawExactEye(rx, ey, ERX, ERY);
-    drawPillBrow(lx - 56, ey - ERY - 6, lx, ey - ERY - 36, lx + 52, ey - ERY - 12, 20);
-    drawPillBrow(rx - 52, ey - ERY - 12, rx, ey - ERY - 36, rx + 56, ey - ERY - 6, 20);
+  if (state === 'joy') {
+    // SPECIAL 'JOY' / WONDER EXPRESSION: Tall glossy dual-highlight eyes with ZERO eyebrows
+    drawPeachBlush(0.50);
+    const joyH = 90;
+    for (const cx of [lx, rx]) {
+      ctx.fillStyle = '#1E1C28';
+      ctx.beginPath();
+      ctx.ellipse(cx, ey, 56, joyH, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(cx + 56 * 0.26, ey - joyH * 0.27, 56 * 0.34, joyH * 0.26, -0.20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx - 56 * 0.22, ey + joyH * 0.36, 56 * 0.14, joyH * 0.11, 0.28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.37, my - 14);
+    ctx.quadraticCurveTo(S * 0.50, my - 8, S * 0.63, my - 14);
+    ctx.bezierCurveTo(S * 0.63, my + 40, S * 0.37, my + 40, S * 0.37, my - 14);
+    ctx.closePath();
+    ctx.fillStyle = '#5E1824';
+    ctx.fill();
+    ctx.clip();
+    ctx.fillStyle = '#F06E7E';
+    ctx.beginPath();
+    ctx.ellipse(S * 0.50, my + 24, 42, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#1E1C28';
+    ctx.lineWidth = 12;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.37, my - 14);
+    ctx.quadraticCurveTo(S * 0.50, my - 8, S * 0.63, my - 14);
+    ctx.bezierCurveTo(S * 0.63, my + 40, S * 0.37, my + 40, S * 0.37, my - 14);
+    ctx.closePath();
+    ctx.stroke();
+  } else if (state === 'shock' || state === 'panic') {
+    drawPurpleBlueEye(lx, ey, ERX, ERY + 8, false);
+    drawPurpleBlueEye(rx, ey, ERX, ERY + 8, false);
+    drawBoldArchBrow(lx - 58, ey - 102, lx, ey - 134, lx + 52, ey - 108, 24);
+    drawBoldArchBrow(rx - 52, ey - 108, rx, ey - 134, rx + 58, ey - 102, 24);
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.ellipse(S * 0.50, my, 26, 34, 0, 0, Math.PI * 2);
+    ctx.ellipse(S * 0.50, my + 2, 26, 34, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (state === 'sad' || state === 'sad_bearded') {
     const mY = state === 'sad_bearded' ? S * 0.88 : my;
-    drawExactEye(lx, ey, ERX, ERY - 4);
-    drawExactEye(rx, ey, ERX, ERY - 4);
-    drawPillBrow(lx - 56, ey - ERY + 4, lx - 2, ey - ERY - 14, lx + 52, ey - ERY - 26, 20);
-    drawPillBrow(rx - 52, ey - ERY - 26, rx + 2, ey - ERY - 14, rx + 56, ey - ERY + 4, 20);
+    drawPurpleBlueEye(lx, ey, ERX, ERY + 2, false);
+    drawPurpleBlueEye(rx, ey, ERX, ERY + 2, false);
+    drawBoldArchBrow(lx - 58, ey - 94, lx - 2, ey - 114, lx + 52, ey - 122, 24);
+    drawBoldArchBrow(rx - 52, ey - 122, rx + 2, ey - 114, rx + 58, ey - 94, 24);
     ctx.strokeStyle = ink;
     ctx.lineWidth = 15;
     ctx.beginPath();
@@ -898,23 +1071,23 @@ function getFaceMaterial(state) {
     ctx.quadraticCurveTo(S * 0.50, mY - 12, S * 0.59, mY + 10);
     ctx.stroke();
   } else if (state === 'happy') {
-    drawPeachBlush(0.48);
-    drawExactEye(lx, ey, ERX - 2, ERY - 4);
-    drawExactEye(rx, ey, ERX - 2, ERY - 4);
-    drawPillBrow(lx - 56, ey - ERY - 8, lx, ey - ERY - 34, lx + 52, ey - ERY - 10, 20);
-    drawPillBrow(rx - 52, ey - ERY - 10, rx, ey - ERY - 34, rx + 56, ey - ERY - 8, 20);
+    drawPeachBlush(0.46);
+    drawPurpleBlueEye(lx, ey, ERX, ERY + 4, false);
+    drawPurpleBlueEye(rx, ey, ERX, ERY + 4, false);
+    drawBoldArchBrow(lx - 58, ey - 98, lx, ey - 132, lx + 52, ey - 104, 25);
+    drawBoldArchBrow(rx - 52, ey - 104, rx, ey - 132, rx + 58, ey - 98, 25);
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 16;
+    ctx.lineWidth = 17;
     ctx.beginPath();
     ctx.moveTo(S * 0.39, my - 6);
     ctx.quadraticCurveTo(S * 0.50, my + 26, S * 0.61, my - 6);
     ctx.stroke();
   } else if (state === 'cheer') {
     drawPeachBlush(0.46);
-    drawExactEye(lx, ey, ERX - 2, ERY - 4);
-    drawExactEye(rx, ey, ERX - 2, ERY - 4);
-    drawPillBrow(lx - 56, ey - ERY - 6, lx, ey - ERY - 36, lx + 52, ey - ERY - 12, 20);
-    drawPillBrow(rx - 52, ey - ERY - 12, rx, ey - ERY - 36, rx + 56, ey - ERY - 6, 20);
+    drawPurpleBlueEye(lx, ey, ERX, ERY + 4, false);
+    drawPurpleBlueEye(rx, ey, ERX, ERY + 4, false);
+    drawBoldArchBrow(lx - 58, ey - 98, lx, ey - 134, lx + 52, ey - 104, 25);
+    drawBoldArchBrow(rx - 52, ey - 104, rx, ey - 134, rx + 58, ey - 98, 25);
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(S * 0.36, my - 16);
@@ -939,29 +1112,33 @@ function getFaceMaterial(state) {
     ctx.stroke();
   } else if (state === 'awkward') {
     drawPeachBlush(0.42);
-    drawExactEye(lx, ey + 4, ERX - 2, ERY - 8);
-    drawExactEye(rx, ey + 4, ERX - 2, ERY - 8);
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.fillRect(lx - 64, ey - ERY - 4, 128, 52);
-    ctx.fillRect(rx - 64, ey - ERY - 4, 128, 52);
-    ctx.restore();
+    drawPurpleBlueEye(lx, ey + 4, ERX, ERY, true);
+    drawPurpleBlueEye(rx, ey + 4, ERX, ERY, true);
+    drawBoldArchBrow(lx - 58, ey - 70, lx, ey - 84, lx + 54, ey - 78, 24);
+    drawBoldArchBrow(rx - 54, ey - 78, rx, ey - 84, rx + 58, ey - 70, 24);
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 16;
-    ctx.beginPath(); ctx.moveTo(lx - 58, ey - ERY + 48); ctx.lineTo(lx + 58, ey - ERY + 48); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 58, ey - ERY + 48); ctx.lineTo(rx + 58, ey - ERY + 48); ctx.stroke();
-    ctx.lineWidth = 14;
-    ctx.beginPath(); ctx.moveTo(S * 0.41, my + 2); ctx.quadraticCurveTo(S * 0.50, my - 10, S * 0.59, my + 6); ctx.stroke();
+    ctx.lineWidth = 15;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.40, my + 4);
+    ctx.quadraticCurveTo(S * 0.46, my - 8, S * 0.52, my + 4);
+    ctx.quadraticCurveTo(S * 0.57, my + 12, S * 0.61, my + 2);
+    ctx.stroke();
+    ctx.fillStyle = '#58C4FF';
+    ctx.beginPath();
+    ctx.ellipse(S * 0.85, S * 0.30, 12, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
   } else {
-    drawExactEye(lx, ey, ERX, ERY);
-    drawExactEye(rx, ey, ERX, ERY);
-    drawPillBrow(lx - 58, ey - ERY - 12, lx + 2, ey - ERY - 36, lx + 54, ey - ERY - 6, 21);
-    drawPillBrow(rx - 54, ey - ERY - 6, rx - 2, ey - ERY - 36, rx + 58, ey - ERY - 12, 21);
+    // DEFAULT NORMAL / CONFIDENT / NEUTRAL:
+    // Purple & dark-blue flat-top eyes + bold rounded slightly-arched eyebrows + tucked smile
+    drawPurpleBlueEye(lx, ey + 4, ERX, ERY, true);
+    drawPurpleBlueEye(rx, ey + 4, ERX, ERY, true);
+    drawBoldArchBrow(lx - 60, ey - 72, lx, ey - 94, lx + 56, ey - 74, 26);
+    drawBoldArchBrow(rx - 56, ey - 74, rx, ey - 94, rx + 60, ey - 72, 26);
     ctx.strokeStyle = ink;
     ctx.lineWidth = 17;
     ctx.beginPath();
-    ctx.moveTo(S * 0.39, my - 6);
-    ctx.quadraticCurveTo(S * 0.51, my + 26, S * 0.63, my - 12);
+    ctx.moveTo(S * 0.41, my - 4);
+    ctx.quadraticCurveTo(S * 0.50, my + 20, S * 0.59, my - 6);
     ctx.stroke();
   }
 
@@ -1011,10 +1188,10 @@ export function createCharacter(opts = {}) {
     height = 1.25,
     shirtHex = '#565E6C',
     pantsHex = '#324B74',
-    hairHex = '#2A1D1B',
+    hairHex = '#191820',
     skinHex = '#FFFFFF',
     shoeHex = '#2D3440',
-    hairStyle = 'hero_signature',
+    hairStyle = 'hero_long_wavy',
     expression = 'confident',
     hasHoodie = true,
     hasFullBeard = false,
@@ -1030,9 +1207,7 @@ export function createCharacter(opts = {}) {
   const s = height / 1.25;
   const outlineT = 0.0078;
 
-  // Calibrated 0.08 emissive on white heads: preserves crisp cel cheek shadow while blooming lit faces softly
-  const isLightSkin = skinHex.toUpperCase() === '#FFFFFF';
-  const skinMat = makeToonMat(skinHex, isLightSkin ? { emissiveHex: '#FFFDF8', emissiveIntensity: 0.08 } : {});
+  const skinMat = makeToonMat(skinHex);
   const shirtMat = makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.84).getStyle();
   const pocketMat = makeToonMat(pocketColor);
@@ -1132,8 +1307,8 @@ export function createCharacter(opts = {}) {
   faceMesh.userData.noOutline = true;
   headPivot.add(faceMesh);
 
-  if (hairStyle === 'hero_signature') {
-    headPivot.add(buildHeroHairGroup(hairMat, outlineT, inkHex));
+  if (hairStyle === 'hero_long_wavy') {
+    headPivot.add(buildLongWavyFlowHair(hairMat, outlineT, inkHex));
   } else if (hairStyle && hairStyle !== 'none') {
     const hairGroup = buildCrowdHairGroup(hairStyle, hairMat, outlineT, inkHex);
     hairGroup.scale.set(1 + 0.025 * hairVar, 1 + 0.025 * Math.abs(hairVar), 1);
