@@ -51,11 +51,123 @@ export function makeToonMat(colorHex, opts = {}) {
   return mat;
 }
 
+let _hairGradMap = null;
+function getHairGradientMap() {
+  if (_hairGradMap) return _hairGradMap;
+  // Soft 3-band sculpted cel ramp so normalMap grooves read like real 3D clay hair
+  const data = new Uint8Array([38, 38, 138, 138, 220, 220, 255, 255]);
+  const tex = new THREE.DataTexture(data, 8, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  _hairGradMap = tex;
+  return tex;
+}
+
 /**
- * Clean solid 2-band cel hair material (comb stripe / zigzag sheen removed for smooth, natural toon hair).
+ * Procedural 3D Sculpted-Strand Hair Material:
+ * Builds a tangent-space normalMap + subtle cavity/crest albedo from smooth layered flowing wave ridges
+ * (zero straight painted stripe lines, zero zigzag cowlick band).
  */
 export function makeHairToonMat(colorHex = '#181620') {
-  return makeToonMat(colorHex, { keySuffix: 'hair_solid' });
+  const key = `hair_sculpt_v1_${colorHex}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const W = 256;
+  const H = 256;
+  const heights = new Float32Array(W * H);
+
+  for (let y = 0; y < H; y++) {
+    const v = y / H; // 0 = crown/root -> 1 = nape/tips
+    const fadeEnds = Math.sin(Math.min(1, v * 1.0) * Math.PI);
+    for (let x = 0; x < W; x++) {
+      const u = x / W;
+      const a = u * Math.PI * 2;
+      // Soft S-wave lateral flow along strand length
+      const warp = Math.sin(v * Math.PI * 2.0 + 0.4) * 0.45 + Math.sin(v * Math.PI * 4.0) * 0.14;
+      // Primary rounded sculpted clumps + secondary finer ridges (matches clay hair reference)
+      const w1 = Math.sin(a * 6.0 + warp * 2.4) * 0.56;
+      const w2 = Math.sin(a * 12.0 - warp * 1.8 + 0.7) * 0.28;
+      const w3 = Math.sin(a * 24.0 + warp * 0.9) * 0.16;
+      // Rounded crest profile (less sharp than pure triangle, fuller than thin line)
+      const raw = 0.5 + 0.5 * (w1 + w2 + w3);
+      heights[y * W + x] = (raw ** 0.78) * (0.45 + 0.55 * fadeEnds);
+    }
+  }
+
+  // Pack tangent-space normalMap
+  const nCanvas = document.createElement('canvas');
+  nCanvas.width = W;
+  nCanvas.height = H;
+  const nCtx = nCanvas.getContext('2d');
+  const nImg = nCtx.createImageData(W, H);
+  const strength = 3.2;
+
+  for (let y = 0; y < H; y++) {
+    const yU = Math.max(0, y - 1);
+    const yD = Math.min(H - 1, y + 1);
+    for (let x = 0; x < W; x++) {
+      const xL = (x - 1 + W) % W;
+      const xR = (x + 1) % W;
+      const dx = (heights[y * W + xR] - heights[y * W + xL]) * strength;
+      const dy = (heights[yD * W + x] - heights[yU * W + x]) * strength;
+      const nx = -dx;
+      const ny = -dy;
+      const nz = 1.0;
+      const len = Math.hypot(nx, ny, nz) || 1.0;
+      const i = (y * W + x) * 4;
+      nImg.data[i] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
+      nImg.data[i + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
+      nImg.data[i + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
+      nImg.data[i + 3] = 255;
+    }
+  }
+  nCtx.putImageData(nImg, 0, 0);
+  const normalTex = new THREE.CanvasTexture(nCanvas);
+  normalTex.wrapS = THREE.RepeatWrapping;
+  normalTex.wrapT = THREE.ClampToEdgeWrapping;
+  normalTex.anisotropy = 4;
+
+  // Soft cavity-shaded albedo (gentle AO in valleys, subtle lift on rounded crests)
+  const base = new THREE.Color(colorHex);
+  const cCanvas = document.createElement('canvas');
+  cCanvas.width = W;
+  cCanvas.height = H;
+  const cCtx = cCanvas.getContext('2d');
+  const cImg = cCtx.createImageData(W, H);
+  const br = base.r * 255;
+  const bg = base.g * 255;
+  const bb = base.b * 255;
+
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const h = heights[y * W + x];
+      const shade = 0.78 + h * 0.40; // soft sculpted valley AO -> lit crest
+      const i = (y * W + x) * 4;
+      cImg.data[i] = Math.min(255, Math.round(br * shade + h * 14));
+      cImg.data[i + 1] = Math.min(255, Math.round(bg * shade + h * 13));
+      cImg.data[i + 2] = Math.min(255, Math.round(bb * shade + h * 16));
+      cImg.data[i + 3] = 255;
+    }
+  }
+  cCtx.putImageData(cImg, 0, 0);
+  const colorTex = new THREE.CanvasTexture(cCanvas);
+  colorTex.colorSpace = THREE.SRGBColorSpace;
+  colorTex.wrapS = THREE.RepeatWrapping;
+  colorTex.wrapT = THREE.ClampToEdgeWrapping;
+  colorTex.anisotropy = 4;
+
+  const mat = new THREE.MeshToonMaterial({
+    color: new THREE.Color('#FFFFFF'),
+    map: colorTex,
+    normalMap: normalTex,
+    normalScale: new THREE.Vector2(1.15, 1.15),
+    gradientMap: getHairGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
 }
 
 /**

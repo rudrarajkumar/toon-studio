@@ -584,26 +584,27 @@ function buildFittedScalpGeom(phiFn, thickness = 0.016, segs = 32, rings = 8) {
 }
 
 /**
- * Sleek, Clean Single-Shell Slick-Back Hair + Two Thin Delicate Side Tendrils:
- * - ZERO chunky back hair bundles/lobes and ZERO top crown bump ridges!
- * - Single watertight smooth scalp-to-nape shell sweeping smoothly down to mid-neck with a closed bottom rim
- * - Two slender, delicate wavy tendrils falling beside each temple (nearly half prior thickness)
+ * Sculpted 3D Clay-Style Hair (swept-back waves + soft curved curtain ribbon bangs):
+ * - Single watertight high-res shell (56x18) with REAL 3D vertex-displaced wave ridges flowing front-to-back
+ * - Zero straight vertical line tendrils, zero protruding bump horns, zero chunky back lobes
  */
 function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
 
-  const sleekGeom = cachedGeom('hero_sleek_shell_v2', () => {
-    const segs = 40;
-    const rings = 12;
+  const sculptedGeom = cachedGeom('hero_sculpted_flow_v3', () => {
+    const segs = 56;
+    const rings = 18;
     const positions = [];
+    const uvs = [];
     const indices = [];
+
     const phiFn = (th) => {
       const front = Math.max(0, Math.cos(th));
       const back = Math.max(0, -Math.cos(th));
-      return THREE.MathUtils.degToRad(90 - 40 * (front ** 1.35) + 40 * (back ** 1.15));
+      const partNotch = Math.exp(-((th / 0.28) ** 2)) * 8;
+      return THREE.MathUtils.degToRad(92 - 38 * (front ** 1.3) - partNotch + 38 * (back ** 1.15));
     };
 
-    // Outer smooth continuous shell (r = 0..rings)
     for (let r = 0; r <= rings; r++) {
       const frac = r / rings;
       for (let s = 0; s <= segs; s++) {
@@ -612,27 +613,32 @@ function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
         const frontW = Math.max(0, Math.cos(th));
         const phi = phiFn(th) * frac;
 
-        // Smooth thickness profile: sleek crown (0.017), gentle nape drape flare at rear bottom, flush hairline in front
-        const frontTaper = (r === rings) ? (1.0 - 0.65 * frontW) : 1.0;
-        const drapeFlare = backW * (frac ** 2.4) * 0.010;
-        const extra = 0.017 * frontTaper + drapeFlare;
+        // Real 3D sculpted strand ridges sweeping organically from hairline to nape
+        const ridgePrimary = Math.sin(th * 9.0 + frac * 1.45) * 0.0052;
+        const ridgeFine = Math.sin(th * 18.0 - frac * 1.10) * 0.0020;
+        const ridgeFade = Math.sin(Math.min(1, frac * 1.05) * Math.PI);
+        const ridgeDisp = (ridgePrimary + ridgeFine) * ridgeFade * (0.55 + 0.45 * backW);
 
-        const p = headPoint(th, phi, extra);
-        // Subtle downward mid-neck drape at back center so silhouette looks sleek instead of tucked under skull
-        p.y -= backW * (frac ** 2.5) * 0.024;
+        const frontTaper = (r === rings) ? (1.0 - 0.55 * frontW) : 1.0;
+        const volumeLift = 0.020 * frontTaper + backW * (frac ** 2.2) * 0.012 + ridgeDisp;
+
+        const p = headPoint(th, phi, volumeLift);
+        p.y -= backW * (frac ** 2.4) * 0.024;
         positions.push(p.x, p.y, p.z);
+        uvs.push((s / segs) * 2.5, frac);
       }
     }
 
-    // Watertight inner return ring closing the bottom hair rim cleanly onto the skull
+    // Watertight inner tuck closing the bottom rim flush against the skull
     for (let s = 0; s <= segs; s++) {
       const th = (s / segs) * Math.PI * 2;
       const phi = phiFn(th) * 0.99;
       const p = headPoint(th, phi, 0.0);
       positions.push(p.x, p.y, p.z);
+      uvs.push((s / segs) * 2.5, 1.0);
     }
 
-    const totalRingRows = rings + 1; // outer 0..rings + inner tuck at rings+1
+    const totalRingRows = rings + 1;
     for (let r = 0; r < totalRingRows; r++) {
       for (let s = 0; s < segs; s++) {
         const a = r * (segs + 1) + s;
@@ -645,42 +651,30 @@ function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
 
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(indices);
     g.computeVertexNormals();
     return g;
   });
-  group.add(makeOutlinedPart('hero_sleek_shell_v2', sleekGeom, hairMat, outlineT * 0.72, true, inkHex));
+  group.add(makeOutlinedPart('hero_sculpted_flow_v3', sculptedGeom, hairMat, outlineT * 0.72, true, inkHex));
 
-  // TWO thinner, delicate wavy tendrils falling down each side of the forehead/temples
-  const makeSideTendrils = (sign) => {
-    const innerKey = `hero_thin_tendril_in_${sign > 0 ? 'r' : 'l'}`;
-    const innerG = cachedGeom(innerKey, () => {
-      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 38), THREE.MathUtils.degToRad(52), 0.008);
-      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 42), THREE.MathUtils.degToRad(72), 0.012);
-      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 39), THREE.MathUtils.degToRad(94), 0.014);
-      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 43), THREE.MathUtils.degToRad(114), 0.016);
+  // Soft curved S-wave curtain ribbon bangs framing temples (replaces straight vertical lines)
+  const buildCurvedCurtainBang = (sign) => {
+    const key = `hero_curtain_bang_v3_${sign > 0 ? 'r' : 'l'}`;
+    const g = cachedGeom(key, () => {
+      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 6),  THREE.MathUtils.degToRad(36), 0.022);
+      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 26), THREE.MathUtils.degToRad(48), 0.032);
+      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 48), THREE.MathUtils.degToRad(66), 0.030);
+      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 64), THREE.MathUtils.degToRad(86), 0.026);
       return buildWavyLockGeom(
         [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
-        0.0105, 0.0038, 14, 8,
+        0.040, 0.015, 16, 10,
       );
     });
-    group.add(makeOutlinedPart(innerKey, innerG, hairMat, outlineT * 0.36, true, inkHex));
-
-    const outerKey = `hero_thin_tendril_out_${sign > 0 ? 'r' : 'l'}`;
-    const outerG = cachedGeom(outerKey, () => {
-      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 49), THREE.MathUtils.degToRad(56), 0.008);
-      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 53), THREE.MathUtils.degToRad(76), 0.012);
-      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 50), THREE.MathUtils.degToRad(96), 0.014);
-      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 54), THREE.MathUtils.degToRad(109), 0.015);
-      return buildWavyLockGeom(
-        [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
-        0.0085, 0.0032, 12, 8,
-      );
-    });
-    group.add(makeOutlinedPart(outerKey, outerG, hairMat, outlineT * 0.32, true, inkHex));
+    return makeOutlinedPart(key, g, hairMat, outlineT * 0.56, true, inkHex);
   };
-  makeSideTendrils(-1);
-  makeSideTendrils(1);
+  group.add(buildCurvedCurtainBang(-1));
+  group.add(buildCurvedCurtainBang(1));
 
   return group;
 }
