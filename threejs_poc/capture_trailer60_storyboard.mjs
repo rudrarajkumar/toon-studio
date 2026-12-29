@@ -11,10 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { STORYBOARD_FRAMES, FPS } from './trailer60_timeline.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__dirname);
-const REPO_ROOT = path.resolve(__dirname);
-
 function parseArgs(argv) {
   const args = {
     assetsDir: '/tmp/kenney_assets',
