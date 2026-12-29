@@ -1040,7 +1040,7 @@ def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
     remote_root = "/tmp/toon_studio_gpu"
     remote_tar = "/tmp/threejs_poc_bundle.tar.gz"
     remote_assets_dir = "/tmp/kenney_assets"
-    remote_urls_json = "/tmp/kenney_asset_urls.json"
+    remote_urls_json = f"{remote_root}/kenney_asset_urls.json"
     remote_out = "/tmp/threejs_gpu_out"
     local_out = Path(args.out_dir)
     local_out.mkdir(parents=True, exist_ok=True)
@@ -1048,7 +1048,7 @@ def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
     ssh_key_env = os.environ.get("POWERPOD_SSH_KEY", "").strip()
     temp_key_path: Path | None = None
     local_tar_path: Path | None = None
-    local_urls_path: Path | None = None
+    local_urls_dir: Path | None = None
     try:
         if ssh_key_env:
             fd, tmp_name = tempfile.mkstemp(prefix="powerpod_id_", dir="/tmp")
@@ -1076,11 +1076,35 @@ def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
             "-o", "BatchMode=yes",
             "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "ConnectTimeout=10",
+            "-o", "ServerAliveInterval=15",
+            "-o", "ServerAliveCountMax=4",
+            "-o", "ConnectTimeout=20",
         ]
         if proxy_jump:
             ssh_opts.extend(["-J", proxy_jump])
         target = f"{user}@{host}"
+
+        def _run_with_retry(cmd: list[str], label: str, check: bool = True) -> subprocess.CompletedProcess:
+            backoffs = (5, 10)
+            last_res: subprocess.CompletedProcess | None = None
+            for attempt in range(1, 4):
+                _ensure_key_perms()
+                res = subprocess.run(cmd, check=False)
+                last_res = res
+                if res.returncode == 0:
+                    return res
+                if res.returncode != 255 or attempt == 3:
+                    break
+                delay = backoffs[attempt - 1]
+                print(
+                    f"{label} hit rc=255 (attempt {attempt}/3); retrying in {delay}s...",
+                    flush=True,
+                )
+                time.sleep(delay)
+            assert last_res is not None
+            if check and last_res.returncode != 0:
+                raise subprocess.CalledProcessError(last_res.returncode, cmd)
+            return last_res
 
         # SSH readiness loop (identical to run-remote)
         ssh_ready = False
@@ -1124,47 +1148,44 @@ def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
         if not ssh_ready:
             sys.exit("ERROR: SSH did not become ready after 12 attempts (120s).")
 
-        # Pack threejs_poc + kei_logo.png (no node_modules)
+        # Resolve signed assets-v1 URLs BEFORE tarring so everything travels in ONE scp upload
+        asset_entries = resolve_assets_v1_urls("shot_01_skyline,shot_05_alley_jump")
+
         fd_tar, tar_name = tempfile.mkstemp(prefix="threejs_poc_", suffix=".tar.gz", dir="/tmp")
         os.close(fd_tar)
         local_tar_path = Path(tar_name)
+        tar_cmd = [
+            "tar",
+            "--exclude=node_modules",
+            "--exclude=*.pyc",
+            "-czf",
+            str(local_tar_path),
+            "-C",
+            str(repo_root),
+            "threejs_poc",
+        ]
         tar_items = ["threejs_poc"]
         if local_logo.is_file():
-            tar_items.append(str(local_logo.relative_to(repo_root)))
-        print(f"Packing {tar_items} -> {local_tar_path}")
-        subprocess.run(
-            [
-                "tar",
-                "--exclude=node_modules",
-                "--exclude=*.pyc",
-                "-czf",
-                str(local_tar_path),
-                "-C",
-                str(repo_root),
-                *tar_items,
-            ],
-            check=True,
-        )
-
-        print(f"Uploading {local_tar_path.name} -> {remote_tar}")
-        _ensure_key_perms()
-        subprocess.run(
-            ["scp", "-P", str(port), *ssh_opts, str(local_tar_path), f"{target}:{remote_tar}"],
-            check=True,
-        )
-
-        asset_entries = resolve_assets_v1_urls("shot_01_skyline,shot_05_alley_jump")
+            logo_rel = str(local_logo.relative_to(repo_root))
+            tar_cmd.append(logo_rel)
+            tar_items.append(logo_rel)
         if asset_entries:
-            fd_u, u_name = tempfile.mkstemp(prefix="kenney_urls_", suffix=".json", dir="/tmp")
-            os.close(fd_u)
-            local_urls_path = Path(u_name)
-            local_urls_path.write_text(json.dumps(asset_entries), encoding="utf-8")
-            print(f"Uploading signed URL manifest ({len(asset_entries)} assets) -> {remote_urls_json}")
-            _ensure_key_perms()
-            subprocess.run(
-                ["scp", "-P", str(port), *ssh_opts, str(local_urls_path), f"{target}:{remote_urls_json}"],
-                check=True,
+            local_urls_dir = Path(tempfile.mkdtemp(prefix="kenney_urls_dir_", dir="/tmp"))
+            (local_urls_dir / "kenney_asset_urls.json").write_text(
+                json.dumps(asset_entries), encoding="utf-8"
             )
+            tar_cmd.extend(["-C", str(local_urls_dir), "kenney_asset_urls.json"])
+            tar_items.append(f"kenney_asset_urls.json ({len(asset_entries)} assets)")
+
+        print(f"Packing {tar_items} -> {local_tar_path}")
+        subprocess.run(tar_cmd, check=True)
+
+        print(f"Uploading single bundle {local_tar_path.name} -> {remote_tar}")
+        _run_with_retry(
+            ["scp", "-P", str(port), *ssh_opts, str(local_tar_path), f"{target}:{remote_tar}"],
+            "SCP upload",
+            check=True,
+        )
 
         extract_block = ""
         if asset_entries:
@@ -1226,9 +1247,9 @@ def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
 
         # Always attempt to download diagnostics/metrics/renders even on non-zero exit
         print(f"Downloading {remote_out}/ -> {local_out}/")
-        _ensure_key_perms()
-        scp_res = subprocess.run(
+        scp_res = _run_with_retry(
             ["scp", "-r", "-P", str(port), *ssh_opts, f"{target}:{remote_out}/.", str(local_out)],
+            "SCP download",
             check=False,
         )
         if scp_res.returncode != 0:
@@ -1242,8 +1263,12 @@ def cmd_run_threejs_gpu(args: argparse.Namespace) -> None:
             temp_key_path.unlink(missing_ok=True)
         if local_tar_path is not None and local_tar_path.exists():
             local_tar_path.unlink(missing_ok=True)
-        if local_urls_path is not None and local_urls_path.exists():
-            local_urls_path.unlink(missing_ok=True)
+        if local_urls_dir is not None and local_urls_dir.exists():
+            (local_urls_dir / "kenney_asset_urls.json").unlink(missing_ok=True)
+            try:
+                local_urls_dir.rmdir()
+            except OSError:
+                pass
 
 
 def cleanup_ephemeral_ssh_key(api_key: str, ssh_key_id: str) -> None:
