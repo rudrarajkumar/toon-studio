@@ -207,7 +207,7 @@ export function createTrailer60Driver({ skylineSceneObj, alleySceneObj, renderVi
 
     dynBadge.sprite.visible = true;
     dynBadge.update(state.badge.text, state.badge.color, state.badge.scale);
-    dynBadge.sprite.position.set(xOff + hx, hy + 2.18 + state.hero.pose.bobY, zOff + hz);
+    dynBadge.sprite.position.set(xOff + hx, hy + 1.96 + state.hero.pose.bobY, zOff + hz);
   }
 
   function renderFrame(frameRaw, targetCtx = null) {
@@ -229,27 +229,36 @@ export function createTrailer60Driver({ skylineSceneObj, alleySceneObj, renderVi
       const originZ = -0.65;
       placeHero('room', originX, originZ, state);
       setCam(
-        [originX + state.camPos[0] * 0.65, state.camPos[1], originZ + state.camPos[2] * 0.68],
-        [originX + state.camLook[0], state.camLook[1], originZ + state.camLook[2]],
+        [originX + state.camPos[0] * 0.65, state.camPos[1] - 0.14, originZ + state.camPos[2] * 0.72],
+        [originX + state.camLook[0], state.camLook[1] - 0.12, originZ + state.camLook[2]],
         Math.max(40, state.fov + 8),
         state.camRoll
       );
       setRoomSun();
-    } else if (state.scene === 'brick_wall' || state.scene === 'brick_wall_closeup') {
+    } else if (state.scene === 'brick_wall_closeup') {
       placeHero('front', sx, 0, state);
       setCam(
-        [sx + state.camPos[0], state.camPos[1], state.camPos[2]],
-        [sx + state.camLook[0], state.camLook[1], state.camLook[2]],
-        state.fov,
+        [sx + state.camPos[0], state.camPos[1] - 0.24, state.camPos[2] + 0.85],
+        [sx + state.camLook[0], state.camLook[1] - 0.22, state.camLook[2]],
+        Math.max(36, state.fov + 6),
+        state.camRoll
+      );
+      setStageSun(sx, 0);
+    } else if (state.scene === 'brick_wall') {
+      placeHero('front', sx, 0, state);
+      setCam(
+        [sx + state.camPos[0], state.camPos[1] - 0.18, state.camPos[2] + 0.90],
+        [sx + state.camLook[0], state.camLook[1] - 0.18, state.camLook[2]],
+        Math.max(40, state.fov + 4),
         state.camRoll
       );
       setStageSun(sx, 0);
     } else if (state.scene === 'rooftop_sunset') {
       placeHero('joy', jx, 0, state);
       setCam(
-        [jx + state.camPos[0], state.camPos[1], state.camPos[2]],
-        [jx + state.camLook[0], state.camLook[1], state.camLook[2]],
-        state.fov,
+        [jx + state.camPos[0], state.camPos[1] - 0.22, state.camPos[2] + 0.95],
+        [jx + state.camLook[0], state.camLook[1] - 0.22, state.camLook[2]],
+        Math.max(38, state.fov + 6),
         state.camRoll
       );
       setJoySun();
@@ -267,7 +276,13 @@ export function createTrailer60Driver({ skylineSceneObj, alleySceneObj, renderVi
         crowdFaces[i].update(state.crowd.face.preset, state.crowd.face.overrides);
       }
 
-      setCam(state.camPos, state.camLook, state.fov, state.camRoll);
+      const yOff = state.scene === 'alley_back' ? -0.14 : -0.18;
+      setCam(
+        [state.camPos[0], state.camPos[1] + yOff, state.camPos[2] + (state.scene === 'alley_back' ? 0.25 : 0.0)],
+        [state.camLook[0], state.camLook[1] + yOff, state.camLook[2]],
+        state.fov,
+        state.camRoll
+      );
       setAlleySun(0, state.scene === 'alley_crowd_closeup' ? -6 : -4, state.scene === 'alley_back' ? cam : null);
     }
 
