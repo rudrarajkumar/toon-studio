@@ -52,87 +52,10 @@ export function makeToonMat(colorHex, opts = {}) {
 }
 
 /**
- * Stylized combed hair-strand cel material (works across Hero AND every crowd hair color).
- * Renders crisp directional strand grooves + soft sheen ribbon along UV.y (crown -> tips).
+ * Clean solid 2-band cel hair material (comb stripe / zigzag sheen removed for smooth, natural toon hair).
  */
 export function makeHairToonMat(colorHex = '#181620') {
-  const key = `hair_strand_v1_${colorHex}`;
-  if (_matCache.has(key)) return _matCache.get(key);
-
-  const W = 256;
-  const H = 256;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const ctx = c.getContext('2d');
-
-  const base = new THREE.Color(colorHex);
-  const hsl = { h: 0, s: 0, l: 0 };
-  base.getHSL(hsl);
-
-  // Base fill
-  ctx.fillStyle = colorHex;
-  ctx.fillRect(0, 0, W, H);
-
-  // Subtle vertical root-to-tip tonal depth
-  const depthGrad = ctx.createLinearGradient(0, 0, 0, H);
-  depthGrad.addColorStop(0.0, 'rgba(0, 0, 0, 0.14)');
-  depthGrad.addColorStop(0.35, 'rgba(255, 255, 255, 0.05)');
-  depthGrad.addColorStop(1.0, 'rgba(0, 0, 0, 0.18)');
-  ctx.fillStyle = depthGrad;
-  ctx.fillRect(0, 0, W, H);
-
-  // Deterministic combed hair-strand lines running top-to-bottom (tileable across X)
-  let seed = 1337;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const hiAlpha = hsl.l < 0.18 ? 0.17 : 0.14;
-  const loAlpha = hsl.l < 0.18 ? 0.22 : 0.20;
-
-  for (let i = 0; i < 64; i++) {
-    const x = (i / 64) * W;
-    const w = 1.6 + rand() * 3.0;
-    const isLight = i % 3 === 0;
-    ctx.strokeStyle = isLight ? `rgba(255, 250, 242, ${hiAlpha})` : `rgba(8, 6, 14, ${loAlpha})`;
-    ctx.lineWidth = w;
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    const sway = (rand() - 0.5) * 6.0;
-    ctx.bezierCurveTo(x + sway, H * 0.33, x - sway, H * 0.66, x, H);
-    ctx.stroke();
-  }
-
-  // Soft stylized anime/toon crown sheen band around v = 0.34
-  const sheenY = H * 0.34;
-  ctx.fillStyle = `rgba(255, 248, 236, ${hsl.l < 0.18 ? 0.15 : 0.13})`;
-  ctx.beginPath();
-  ctx.moveTo(0, sheenY);
-  for (let x = 0; x <= W; x += 16) {
-    const zig = (x / 16) % 2 === 0 ? -7 : 5;
-    ctx.lineTo(x, sheenY + zig);
-  }
-  for (let x = W; x >= 0; x -= 16) {
-    const zig = (x / 16) % 2 === 0 ? 18 : 26;
-    ctx.lineTo(x, sheenY + zig);
-  }
-  ctx.closePath();
-  ctx.fill();
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.anisotropy = 4;
-
-  const mat = new THREE.MeshToonMaterial({
-    color: new THREE.Color('#FFFFFF'),
-    map: tex,
-    gradientMap: getToonGradientMap(),
-  });
-  _matCache.set(key, mat);
-  return mat;
+  return makeToonMat(colorHex, { keySuffix: 'hair_solid' });
 }
 
 /**
@@ -162,7 +85,6 @@ export function makeWoodFloorMat(repeatX = 3, repeatY = 3) {
     ctx.fillRect(0, y + 2, splitX - 2, pH - 4);
     ctx.fillStyle = shades[(r + 2) % shades.length];
     ctx.fillRect(splitX + 2, y + 2, W - splitX - 2, pH - 4);
-    // Subtle wood grain lines
     ctx.strokeStyle = 'rgba(72, 42, 20, 0.14)';
     ctx.lineWidth = 2;
     for (let g = 1; g <= 3; g++) {
@@ -212,6 +134,67 @@ export function makePlasterWallMat(baseHex = '#E6D4BC') {
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
+
+  const mat = new THREE.MeshToonMaterial({
+    map: tex,
+    gradientMap: getToonGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Cozy woven cream/terracotta geometric area rug texture for interior rooms.
+ */
+export function makeRugMat() {
+  const key = 'woven_rug_v1';
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const W = 512;
+  const H = 384;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const ctx = c.getContext('2d');
+
+  // Warm woven cream base
+  ctx.fillStyle = '#E8D8C3';
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle horizontal weave lines
+  ctx.strokeStyle = 'rgba(130, 96, 68, 0.14)';
+  ctx.lineWidth = 2;
+  for (let y = 6; y < H; y += 8) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(W, y);
+    ctx.stroke();
+  }
+
+  // Outer terracotta border & inner muted teal accent stripe
+  ctx.strokeStyle = '#B86A4B';
+  ctx.lineWidth = 24;
+  ctx.strokeRect(20, 20, W - 40, H - 40);
+  ctx.strokeStyle = '#5B8082';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(46, 46, W - 92, H - 92);
+
+  // Center woven diamond motifs
+  ctx.strokeStyle = '#B86A4B';
+  ctx.lineWidth = 5;
+  for (const cx of [W * 0.28, W * 0.5, W * 0.72]) {
+    ctx.beginPath();
+    ctx.moveTo(cx, H * 0.34);
+    ctx.lineTo(cx + 42, H * 0.5);
+    ctx.lineTo(cx, H * 0.66);
+    ctx.lineTo(cx - 42, H * 0.5);
+    ctx.closePath();
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
 
   const mat = new THREE.MeshToonMaterial({
     map: tex,
@@ -643,7 +626,7 @@ export function createSunLensFlareRig(sunDirectionVec3, intensityScale = 1.0) {
   const _camForward = new THREE.Vector3();
   const _worldPos = new THREE.Vector3();
 
-  function update(camera, visible = true) {
+  function update(camera, visible = true, overrideScale = 1.0) {
     if (!visible) {
       group.visible = false;
       return;
@@ -673,7 +656,7 @@ export function createSunLensFlareRig(sunDirectionVec3, intensityScale = 1.0) {
       sprite.position.copy(_worldPos);
       const sc = halfH * 2.0 * spec.size;
       sprite.scale.set(sc, sc, 1);
-      sprite.material.opacity = spec.opacity * Math.min(1.0, edgeFade * 1.15);
+      sprite.material.opacity = spec.opacity * overrideScale * Math.min(1.0, edgeFade * 1.15);
     }
   }
 
@@ -875,8 +858,11 @@ export function makeBrickMat(
   return mat;
 }
 
+/**
+ * Darker translucent asphalt puddle that blends naturally into the street instead of looking pasted-on.
+ */
 export function makePuddleMat() {
-  const key = 'puddle_water';
+  const key = 'puddle_water_v2';
   if (_matCache.has(key)) return _matCache.get(key);
 
   const canvas = document.createElement('canvas');
@@ -884,9 +870,9 @@ export function makePuddleMat() {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, '#E8CEAA');
-  grad.addColorStop(0.55, '#96B8D6');
-  grad.addColorStop(1.0, '#5E7492');
+  grad.addColorStop(0.0, '#A88E72');
+  grad.addColorStop(0.42, '#5E6B80');
+  grad.addColorStop(1.0, '#3C4658');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
 
@@ -896,7 +882,7 @@ export function makePuddleMat() {
   const mat = new THREE.MeshBasicMaterial({
     map: tex,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.48,
     depthWrite: false,
   });
   _matCache.set(key, mat);

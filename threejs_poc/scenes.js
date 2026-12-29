@@ -18,6 +18,7 @@ import {
   makePuddleMat,
   makeRealisticSkyDome,
   makeRecessedWindowMat,
+  makeRugMat,
   makeSidewalkTileMat,
   makeToonMat,
   makeWoodFloorMat,
@@ -48,10 +49,6 @@ function makeBox(w, h, d, mat, pos, castShadow = true, receiveShadow = true) {
   return mesh;
 }
 
-/**
- * Normalize a loaded GLB/GLTF to exact real-life metric dimensions (1 unit = 1 meter).
- * Supports scaling by targetHeight OR targetLength (max horizontal span, ideal for vehicles/rugs).
- */
 async function loadNormalizedGlb(loader, url, target = 1.0, mode = 'height') {
   try {
     const gltf = await loader.loadAsync(url);
@@ -99,7 +96,6 @@ function findFurnitureUrl(furnitureList, keywords, exclude = []) {
     base: decodeURIComponent(u.split('/').pop() || '').toLowerCase().replace(/\.(glb|gltf)$/, ''),
     full: u.toLowerCase(),
   }));
-  // Prefer KayKit slightly for cozy stylized rooms, then Kenney
   const ordered = [
     ...lowered.filter((x) => x.full.includes('kaykit')),
     ...lowered.filter((x) => !x.full.includes('kaykit')),
@@ -112,17 +108,60 @@ function findFurnitureUrl(furnitureList, keywords, exclude = []) {
   return null;
 }
 
+function makeWallPosterTexture() {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 320;
+  const ctx = c.getContext('2d');
+  // Warm golden minimalist sunset art print
+  const g = ctx.createLinearGradient(0, 0, 0, 320);
+  g.addColorStop(0.0, '#F5B57A');
+  g.addColorStop(0.55, '#F9DC9E');
+  g.addColorStop(1.0, '#D98E62');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 320);
+  ctx.fillStyle = '#FFF6D8';
+  ctx.beginPath();
+  ctx.arc(128, 136, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#8F5B48';
+  ctx.beginPath();
+  ctx.moveTo(0, 232);
+  ctx.quadraticCurveTo(86, 178, 168, 224);
+  ctx.quadraticCurveTo(220, 198, 256, 214);
+  ctx.lineTo(256, 320);
+  ctx.lineTo(0, 320);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#5E3D34';
+  ctx.beginPath();
+  ctx.moveTo(0, 268);
+  ctx.quadraticCurveTo(100, 236, 256, 262);
+  ctx.lineTo(256, 320);
+  ctx.lineTo(0, 320);
+  ctx.closePath();
+  ctx.fill();
+  // Crisp cream inner mat border
+  ctx.strokeStyle = '#F4ECDF';
+  ctx.lineWidth = 18;
+  ctx.strokeRect(9, 9, 238, 302);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 let _treePuffGeomCache = null;
 let _treePuffOutCache = null;
 
 /**
- * Real-life mature urban boulevard tree (~7.5 m tall, realistic next to 1.74 m humans & 13–19 m buildings).
+ * Mature urban boulevard tree (~7.5 m tall) with slimmer horizontal canopy (canopyXZScale = 0.78)
+ * so storefront awnings, vertical signs, and the red overpass bridge remain clear.
  */
-function makeLushTree(x, z, trunkMat, leafMat, scale = 1.0) {
+function makeLushTree(x, z, trunkMat, leafMat, scale = 1.0, canopyXZScale = 0.78) {
   const g = new THREE.Group();
-  const trunkGeom = new THREE.CylinderGeometry(0.21, 0.28, 3.8, 12);
+  const trunkGeom = new THREE.CylinderGeometry(0.20, 0.27, 3.85, 12);
   const trunk = new THREE.Mesh(trunkGeom, trunkMat);
-  trunk.position.set(0, 1.9, 0);
+  trunk.position.set(0, 1.925, 0);
   trunk.castShadow = true;
   trunk.receiveShadow = true;
   const trunkOut = new THREE.Mesh(makeOutlineGeometry(trunkGeom, 0.036), getOutlineMaterial(INK_HEX));
@@ -140,15 +179,15 @@ function makeLushTree(x, z, trunkMat, leafMat, scale = 1.0) {
 
   const puffs = [
     [0.0, 5.55, 0.0, 2.25],
-    [1.12, 4.95, -0.60, 1.62],
-    [-1.10, 5.02, 0.52, 1.66],
-    [0.32, 4.78, 0.98, 1.48],
-    [-0.45, 5.10, -0.94, 1.56],
+    [1.06, 4.95, -0.56, 1.56],
+    [-1.04, 5.02, 0.48, 1.60],
+    [0.30, 4.78, 0.90, 1.44],
+    [-0.42, 5.10, -0.88, 1.50],
   ];
   for (const [ox, oy, oz, rad] of puffs) {
     const lf = new THREE.Mesh(_treePuffGeomCache, leafMat);
-    lf.position.set(ox, oy, oz);
-    lf.scale.set(rad * 1.08, rad * 0.84, rad * 1.08);
+    lf.position.set(ox * canopyXZScale, oy, oz * canopyXZScale);
+    lf.scale.set(rad * 1.04 * canopyXZScale, rad * 0.86, rad * 1.04 * canopyXZScale);
     lf.castShadow = true;
     lf.receiveShadow = true;
     const out = new THREE.Mesh(_treePuffOutCache, outlineMat);
@@ -158,7 +197,7 @@ function makeLushTree(x, z, trunkMat, leafMat, scale = 1.0) {
     lf.add(out);
     g.add(lf);
   }
-  const shadow = createContactShadowMesh(4.6, 4.6, 0.28);
+  const shadow = createContactShadowMesh(3.8, 3.8, 0.28);
   shadow.position.set(0, 0.04, 0);
   g.add(shadow);
   g.position.set(x, 0, z);
@@ -187,17 +226,17 @@ function makeSignTexture(text, bgHex = '#F59E0B') {
 }
 
 /**
- * SHOT 01: True Real-Life Scale Golden-Hour Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2).
+ * SHOT 01: Real-Scale Golden-Hour Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2).
  */
 export async function buildSkylineScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#F0D4B4', 76, 255);
+  scene.fog = new THREE.Fog('#F0D4B4', 78, 255);
   const skySunDir = new THREE.Vector3(0.32, 0.24, -0.92).normalize();
   const skyDome = makeRealisticSkyDome({ sunDir: [0.32, 0.24, -0.92], cloudCoverage: 0.48, timeOffset: 10.0 });
   scene.add(skyDome);
 
-  const hemi = new THREE.HemisphereLight('#FFF4E4', '#C8AE98', 0.66);
+  const hemi = new THREE.HemisphereLight('#FFF5E6', '#D8C2AE', 0.76);
   scene.add(hemi);
 
   const sun = new THREE.DirectionalLight('#FFE4BE', 1.65);
@@ -354,16 +393,17 @@ export async function buildSkylineScene() {
     }
   }
 
+  // Start trees back at tz = -36 with 0.78x slimmer canopy so foreground awnings, 900 sign & bridge stay clear
   let idx = 0;
-  for (let tz = -24; tz >= -170; tz -= 15) {
-    if (Math.abs(tz - brZ) < 5) { idx++; continue; }
-    scene.add(makeLushTree(-7.6, tz, trunkMat, idx % 3 === 1 ? leafPink : leafGreen, 0.94 + (idx % 3) * 0.06));
-    scene.add(makeLushTree(7.6, tz, trunkMat, idx % 3 === 2 ? leafPink : leafGreen, 0.92 + ((idx + 1) % 3) * 0.06));
+  for (let tz = -36; tz >= -170; tz -= 16) {
+    if (Math.abs(tz - brZ) < 6) { idx++; continue; }
+    scene.add(makeLushTree(-7.8, tz, trunkMat, idx % 3 === 1 ? leafPink : leafGreen, 0.94 + (idx % 3) * 0.05, 0.78));
+    scene.add(makeLushTree(7.8, tz, trunkMat, idx % 3 === 2 ? leafPink : leafGreen, 0.92 + ((idx + 1) % 3) * 0.05, 0.78));
     if (idx % 2 === 0) {
       for (const [sx, x] of [[-1, -6.75], [1, 6.75]]) {
-        scene.add(makeBox(0.14, 6.8, 0.14, poleMat, [x, 3.4, tz - 7.5]));
-        scene.add(makeBox(1.35, 0.12, 0.12, poleMat, [x - sx * 0.67, 6.65, tz - 7.5]));
-        const bulb = makeBox(0.45, 0.16, 0.28, lampGlow, [x - sx * 1.25, 6.52, tz - 7.5], false, false);
+        scene.add(makeBox(0.14, 6.8, 0.14, poleMat, [x, 3.4, tz - 8.0]));
+        scene.add(makeBox(1.35, 0.12, 0.12, poleMat, [x - sx * 0.67, 6.65, tz - 8.0]));
+        const bulb = makeBox(0.45, 0.16, 0.28, lampGlow, [x - sx * 1.25, 6.52, tz - 8.0], false, false);
         bulb.userData.noOutline = true;
         scene.add(bulb);
       }
@@ -471,7 +511,7 @@ export async function buildSkylineScene() {
     scene.add(shaft);
   }
 
-  const skyFlare = createSunLensFlareRig(skySunDir, 0.88);
+  const skyFlare = createSunLensFlareRig(skySunDir, 0.85);
   scene.add(skyFlare.group);
 
   const camHero = new THREE.PerspectiveCamera(46, 16 / 9, 0.5, 900);
@@ -497,7 +537,7 @@ export async function buildSkylineScene() {
 }
 
 /**
- * SHOT 05 + SHOT 07 (Furnished Real-Life Room w/ Kenney + KayKit Furniture) + SHOT 08 (Hero 'joy' + Lens Flare).
+ * SHOT 05 + SHOT 07 (Furnished Real-Life Room w/ Bounce Fill + Woven Rug + Poster) + SHOT 08 (Hero 'joy' + Lens Flare).
  */
 export async function buildAlleyScene() {
   const t0 = performance.now();
@@ -505,11 +545,12 @@ export async function buildAlleyScene() {
   const outdoorFog = new THREE.Fog('#F0D4B4', 60, 195);
   scene.fog = outdoorFog;
 
-  const outdoorSunDir = new THREE.Vector3(0.22, 0.20, -0.95).normalize();
-  const skyDome = makeRealisticSkyDome({ sunDir: [0.22, 0.20, -0.95], cloudCoverage: 0.48, timeOffset: 24.0 });
+  // Higher sun pitch (0.31) clears crowd badges cleanly in alley gap while framing upper-right in Panel 8
+  const outdoorSunDir = new THREE.Vector3(0.26, 0.31, -0.915).normalize();
+  const skyDome = makeRealisticSkyDome({ sunDir: [0.26, 0.31, -0.915], cloudCoverage: 0.48, timeOffset: 24.0 });
   scene.add(skyDome);
 
-  const hemi = new THREE.HemisphereLight('#FFF5E6', '#C8AE98', 0.66);
+  const hemi = new THREE.HemisphereLight('#FFF5E6', '#D8C2AE', 0.78);
   scene.add(hemi);
 
   const sun = new THREE.DirectionalLight('#FFE4BE', 1.65);
@@ -524,6 +565,13 @@ export async function buildAlleyScene() {
   sun.shadow.bias = -0.0004;
   scene.add(sun);
   scene.add(sun.target);
+
+  // Room-only shadowless warm sunlit bounce light (toggled strictly inside setRoomSun)
+  const rx = -48.0;
+  const roomBounce = new THREE.PointLight('#FFD89B', 0.0, 7.5, 2.0);
+  roomBounce.position.set(rx + 0.15, 1.45, -0.75);
+  roomBounce.castShadow = false;
+  scene.add(roomBounce);
 
   const applyShadowBounds = (l, r, t, b, near, far) => {
     sun.shadow.camera.left = l;
@@ -540,30 +588,32 @@ export async function buildAlleyScene() {
 
   const setAlleySun = (focusX, focusZ, camForFlare = null) => {
     scene.fog = outdoorFog;
-    hemi.intensity = 0.66;
+    hemi.intensity = 0.78;
     hemi.color.set('#FFF5E6');
-    hemi.groundColor.set('#C8AE98');
+    hemi.groundColor.set('#D8C2AE');
     sun.intensity = 1.65;
     sun.color.set('#FFE4BE');
+    roomBounce.intensity = 0.0;
     sun.position.set(focusX - 5.2, 24.0, focusZ + 12.0);
     sun.target.position.set(focusX, 0, focusZ);
     sun.target.updateMatrixWorld();
     applyShadowBounds(-22, 22, 24, -20, 2, 90);
-    outdoorFlare.update(camForFlare || camAlley, Boolean(camForFlare));
+    outdoorFlare.update(camForFlare || camAlley, Boolean(camForFlare), 0.42);
   };
 
   const setStageSun = (focusX, focusZ) => {
     scene.fog = outdoorFog;
-    hemi.intensity = 0.66;
+    hemi.intensity = 0.78;
     hemi.color.set('#FFF5E6');
-    hemi.groundColor.set('#C8AE98');
+    hemi.groundColor.set('#D8C2AE');
     sun.intensity = 1.65;
     sun.color.set('#FFE4BE');
+    roomBounce.intensity = 0.0;
     sun.position.set(focusX - 11.5, 7.2, focusZ + 10.5);
     sun.target.position.set(focusX, 1.0, focusZ);
     sun.target.updateMatrixWorld();
     applyShadowBounds(-8, 8, 8, -8, 1, 45);
-    outdoorFlare.update(camFace, false);
+    outdoorFlare.update(camFace, false, 1.0);
   };
 
   const rightBrick = makeBrickMat('#E2BC96', '#D4AA82', '#AE8A6E', 6.0, 6.5);
@@ -590,19 +640,20 @@ export async function buildAlleyScene() {
   scene.add(makeBox(0.55, 0.14, 18.0, curbMat, [2.325, 0.05, -2.5], false, true));
   scene.add(makeBox(36, 0.14, 1.4, curbMat, [0, 0.05, -12.0], false, true));
 
+  // Subtler, natural rainwater puddle blended into asphalt
   const puddleShape = new THREE.Shape();
   for (let i = 0; i <= 32; i++) {
     const th = (i / 32) * Math.PI * 2;
     const mod = 1.0 + 0.22 * Math.cos(2 * th - 0.5) + 0.14 * Math.sin(3 * th + 0.4);
-    const px = 0.54 * mod * Math.cos(th);
-    const py = 1.45 * mod * Math.sin(th);
+    const px = 0.46 * mod * Math.cos(th);
+    const py = 1.25 * mod * Math.sin(th);
     if (i === 0) puddleShape.moveTo(px, py);
     else puddleShape.lineTo(px, py);
   }
   const puddle = new THREE.Mesh(new THREE.ShapeGeometry(puddleShape), makePuddleMat());
   puddle.rotation.x = -Math.PI * 0.5;
   puddle.rotation.z = THREE.MathUtils.degToRad(8);
-  puddle.position.set(-0.85, 0.012, -2.65);
+  puddle.position.set(-0.92, 0.010, -2.85);
   puddle.userData.noOutline = true;
   scene.add(puddle);
 
@@ -641,7 +692,7 @@ export async function buildAlleyScene() {
   scene.add(alleyLamp);
   scene.add(makeBox(0.22, 0.08, 0.12, ironMat, [-2.52, 2.76, -2.15], false, false));
 
-  for (const [ax, ay, az, op] of [[1.3, 9.8, -5.0, 0.14], [1.1, 10.2, -9.0, 0.12]]) {
+  for (const [ax, ay, az, op] of [[1.3, 9.8, -5.0, 0.13], [1.1, 10.2, -9.0, 0.11]]) {
     const sh = createVolumetricSunShaft({ length: 13.5, radiusTop: 0.85, radiusBot: 2.6, colorHex: '#FFD58A', opacity: op });
     sh.position.set(ax, ay, az);
     sh.rotation.z = -0.34;
@@ -786,7 +837,7 @@ export async function buildAlleyScene() {
   scene.add(hero.root);
 
   const heroBadge = createLevelBadge('900', 0.42);
-  heroBadge.position.set(0.55, 2.18, -1.35);
+  heroBadge.position.set(0.55, 2.20, -1.35);
   scene.add(heroBadge);
 
   const rng = mulberry32(505);
@@ -873,12 +924,13 @@ export async function buildAlleyScene() {
   heroFront.setLegPose('r', { swingX: 0.18, swingZ: -0.05, bend: 0.26 });
   scene.add(heroFront.root);
 
+  // =========================================================================
   // PANEL 7 STAGE (X = -48): REAL-LIFE FURNISHED 4.4 m x 4.2 m x 2.85 m ROOM
-  const rx = -48.0;
-  const roomWallMat = makePlasterWallMat('#E6D3BA');
+  // =========================================================================
+  const roomWallMat = makePlasterWallMat('#EADAC4');
   const roomFloorMat = makeWoodFloorMat(3, 3);
   const roomTrimMat = makeToonMat('#5E4432');
-  const roomCeilMat = makePlasterWallMat('#D6C6B0');
+  const roomCeilMat = makePlasterWallMat('#DBCCB6');
   const curtainMat = makeToonMat('#B8845E');
 
   scene.add(makeBox(4.6, 0.20, 4.4, roomFloorMat, [rx, -0.10, 0.0], false, true));
@@ -909,10 +961,18 @@ export async function buildAlleyScene() {
   extGlow.userData.noOutline = true;
   scene.add(extGlow);
 
-  scene.add(makeBox(0.68, 0.84, 0.04, roomTrimMat, [rx - 0.12, 1.78, -1.98], true, true));
-  scene.add(makeBox(0.56, 0.72, 0.05, makeToonMat('#C48A62'), [rx - 0.12, 1.78, -1.975], false, true));
+  // Patterned woven rug (replaces plain brown GLB rug mat)
+  const rug = makeBox(2.25, 0.018, 1.55, makeRugMat(), [rx + 0.04, 0.009, -0.45], false, true);
+  rug.userData.noOutline = true;
+  scene.add(rug);
 
-  const roomRayDir = new THREE.Vector3(2.25, -0.40, -2.10).normalize();
+  // Framed minimalist golden sunset poster shifted RIGHT clear of Hero's head
+  const posterMat = new THREE.MeshToonMaterial({ map: makeWallPosterTexture() });
+  scene.add(makeBox(0.68, 0.84, 0.04, roomTrimMat, [rx + 0.82, 1.88, -1.98], true, true));
+  scene.add(makeBox(0.58, 0.74, 0.05, posterMat, [rx + 0.82, 1.88, -1.972], false, true));
+
+  // Ray calibrated so ALL 4 window panes land unbroken across the sunlit back wall!
+  const roomRayDir = new THREE.Vector3(1.95, -0.46, -2.10).normalize();
   const paneRight = new THREE.Vector3(0, 0, 1);
   const paneUp = new THREE.Vector3(0, 1, 0);
 
@@ -943,7 +1003,7 @@ export async function buildAlleyScene() {
     }
     const obj = await loadNormalizedGlb(loader, url, target, mode);
     if (!obj) return null;
-    convertGlbToToon(obj, '#FFF6E8', 0.08);
+    convertGlbToToon(obj, '#FFF8EE', 0.12);
     obj.position.set(pos[0], pos[1], pos[2]);
     obj.rotation.y = rotY;
     scene.add(obj);
@@ -953,18 +1013,17 @@ export async function buildAlleyScene() {
   };
 
   await Promise.all([
-    placeFurniture('rug', ['rug_rectangle', 'rug_oval', 'rug'], 2.15, 'length', [rx + 0.08, 0.005, -0.25], 0),
-    placeFurniture('bookshelf', ['bookcase', 'bookshelf', 'shelf'], 1.85, 'height', [rx + 1.46, 0, -1.78], 0, ['small', 'wall']),
+    placeFurniture('bookshelf', ['bookcase', 'bookshelf', 'shelf'], 1.85, 'height', [rx + 1.56, 0, -1.78], -0.22, ['small', 'wall']),
     placeFurniture('desk', ['desk', 'table_medium', 'table'], 0.76, 'height', [rx - 1.32, 0, -1.68], 0, ['coffee', 'side', 'end', 'lamp', 'round']),
     placeFurniture('chair', ['chair_desk', 'chair_c', 'chair_b', 'chair_a', 'chair'], 0.86, 'height', [rx - 1.32, 0, -1.08], Math.PI, ['arm', 'stool']),
-    placeFurniture('nightstand', ['cabinet_small', 'nightstand', 'sidetable', 'table_side', 'endtable'], 0.56, 'height', [rx + 0.72, 0, -1.76], 0),
-    placeFurniture('lamp', ['lamp_table', 'lamp_desk', 'lamp'], 0.44, 'height', [rx + 0.72, 0.56, -1.76], 0, ['floor', 'standing', 'roundfloor']),
-    placeFurniture('armchair', ['armchair', 'loungechair', 'chair_a', 'couch_small', 'sofa'], 0.84, 'height', [rx + 1.42, 0, -0.35], -Math.PI * 0.5),
+    placeFurniture('nightstand', ['cabinet_small', 'nightstand', 'sidetable', 'table_side', 'endtable'], 0.56, 'height', [rx + 0.84, 0, -1.76], 0),
+    placeFurniture('lamp', ['lamp_table', 'lamp_desk', 'lamp'], 0.44, 'height', [rx + 0.84, 0.56, -1.76], 0, ['floor', 'standing', 'roundfloor']),
+    placeFurniture('armchair', ['armchair', 'loungechair', 'chair_a', 'couch_small', 'sofa'], 0.84, 'height', [rx + 1.52, 0, -0.62], -Math.PI * 0.5),
     placeFurniture('plant', ['pottedplant', 'plant_a', 'plant_b', 'plant'], 0.96, 'height', [rx - 1.66, 0, 1.08], 0.4, ['small']),
   ]);
 
   const heroRoom = createCharacter({ ...heroOpts, expression: 'confident' });
-  heroRoom.root.position.set(rx - 0.05, 0, -1.15);
+  heroRoom.root.position.set(rx - 0.36, 0, -1.05);
   heroRoom.root.rotation.y = THREE.MathUtils.degToRad(-24);
   heroRoom.pivots.head.rotation.y = THREE.MathUtils.degToRad(16);
   heroRoom.setArmPose('l', { swingX: -0.18, swingZ: 0.22, bend: 0.62, bendOut: 0.25 });
@@ -975,23 +1034,26 @@ export async function buildAlleyScene() {
 
   const setRoomSun = () => {
     scene.fog = null;
-    hemi.intensity = 0.34;
-    hemi.color.set('#FFF0DC');
-    hemi.groundColor.set('#9E846A');
+    hemi.intensity = 0.48;
+    hemi.color.set('#FFF2DE');
+    hemi.groundColor.set('#AD9278');
     sun.intensity = 2.45;
     sun.color.set('#FFD080');
+    roomBounce.intensity = 2.6;
     sun.position.set(
       wx - roomRayDir.x * 12.0,
       1.55 - roomRayDir.y * 12.0,
       0.10 - roomRayDir.z * 12.0,
     );
-    sun.target.position.set(rx + 0.05, 1.15, -2.00);
+    sun.target.position.set(rx - 0.25, 1.09, -2.00);
     sun.target.updateMatrixWorld();
-    applyShadowBounds(-4.2, 4.2, 4.2, -4.2, 2, 26);
-    outdoorFlare.update(camRoom, false);
+    applyShadowBounds(-4.5, 4.5, 4.5, -4.5, 2, 28);
+    outdoorFlare.update(camRoom, false, 1.0);
   };
 
+  // =========================================================================
   // PANEL 8 STAGE (X = +96): HERO EYEBROW-LESS 'JOY' + SUN RAYS + LENS FLARE
+  // =========================================================================
   const jx = 96.0;
   scene.add(makeBox(10, 0.24, 10, makeToonMat('#C8C0B4'), [jx, -0.12, 0], false, true));
   scene.add(makeBox(10, 1.05, 0.34, makeBrickMat('#DFBC96', '#D0AA82', '#AC896E', 5.0, 1.2), [jx, 0.525, -2.1], true, true));
@@ -1020,16 +1082,17 @@ export async function buildAlleyScene() {
 
   const setJoySun = () => {
     scene.fog = outdoorFog;
-    hemi.intensity = 0.66;
+    hemi.intensity = 0.82;
     hemi.color.set('#FFF5E6');
-    hemi.groundColor.set('#C8AE98');
+    hemi.groundColor.set('#DEC8B4');
     sun.intensity = 1.65;
     sun.color.set('#FFE4BE');
+    roomBounce.intensity = 0.0;
     sun.position.set(jx + 6.5, 7.2, -10.5);
     sun.target.position.set(jx - 0.38, 1.25, 0);
     sun.target.updateMatrixWorld();
     applyShadowBounds(-8, 8, 8, -8, 1, 45);
-    outdoorFlare.update(camJoy, true);
+    outdoorFlare.update(camJoy, true, 0.72);
   };
 
   const camAlley = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 450);
@@ -1048,13 +1111,14 @@ export async function buildAlleyScene() {
   camCrowd.position.set(0.12, 1.54, -2.55);
   camCrowd.lookAt(0.10, 1.38, -7.2);
 
-  const camRoom = new THREE.PerspectiveCamera(52, 16 / 9, 0.1, 100);
-  camRoom.position.set(rx + 1.55, 1.48, 1.98);
-  camRoom.lookAt(rx - 0.45, 1.22, -1.05);
+  // Pulled slightly back/left & wider FOV (55) so sofa, bookshelf, desk, rug, Hero & 2x2 window frame cleanly
+  const camRoom = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 100);
+  camRoom.position.set(rx + 1.05, 1.54, 2.38);
+  camRoom.lookAt(rx - 0.15, 1.24, -1.15);
 
-  const camJoy = new THREE.PerspectiveCamera(34, 16 / 9, 0.1, 450);
-  camJoy.position.set(jx + 0.14, 1.44, 2.55);
-  camJoy.lookAt(jx - 0.14, 1.48, 0.0);
+  const camJoy = new THREE.PerspectiveCamera(38, 16 / 9, 0.1, 450);
+  camJoy.position.set(jx + 0.14, 1.44, 2.75);
+  camJoy.lookAt(jx - 0.18, 1.56, 0.0);
 
   const seekToFrame = (f) => {
     const t = f / 24.0;

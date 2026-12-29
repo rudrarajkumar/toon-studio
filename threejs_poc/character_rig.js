@@ -40,6 +40,17 @@ const TORSO_PROFILE = [
 const _geomCache = new Map();
 const _outlineCache = new Map();
 const _faceMatCache = new Map();
+let _glassesMat = null;
+
+function getGlassesMaterial() {
+  if (!_glassesMat) {
+    _glassesMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(INK_HEX),
+      side: THREE.FrontSide,
+    });
+  }
+  return _glassesMat;
+}
 
 function cachedGeom(key, builder) {
   if (_geomCache.has(key)) return _geomCache.get(key);
@@ -461,7 +472,7 @@ function buildBezierLockGeom(rootArr, tipArr, bendArr, baseR, segs = 10, rings =
         .addScaledVector(side, r * 1.15 * Math.cos(ang))
         .addScaledVector(binorm, r * 0.82 * Math.sin(ang));
       positions.push(v.x, v.y, v.z);
-      uvs.push((i / segs) * 1.5, t);
+      uvs.push(i / segs, t);
     }
   }
   for (let k = 0; k < rings - 1; k++) {
@@ -482,13 +493,13 @@ function buildBezierLockGeom(rootArr, tipArr, bendArr, baseR, segs = 10, rings =
 }
 
 /**
- * Watertight S-Wave Sculpted Hair Lock with full directional UVs + outward CCW winding + rounded poles.
+ * Watertight tapered S-Wave strand (used for Hero's thin temple tendrils).
+ * Outward CCW winding verified for right-handed Frenet frames (B x T = +N).
  */
-function buildWavyLockGeom(controlPts, baseR, tipR = 0.008, tubularSegs = 14, radialSegs = 8) {
+function buildWavyLockGeom(controlPts, baseR, tipR = 0.0035, tubularSegs = 14, radialSegs = 8) {
   const curve = new THREE.CatmullRomCurve3(controlPts.map((p) => new THREE.Vector3(...p)));
   const frames = curve.computeFrenetFrames(tubularSegs, false);
   const positions = [];
-  const uvs = [];
   const indices = [];
   const ringVerts = radialSegs + 1;
 
@@ -497,17 +508,15 @@ function buildWavyLockGeom(controlPts, baseR, tipR = 0.008, tubularSegs = 14, ra
     const pos = curve.getPointAt(t);
     const N = frames.normals[k];
     const B = frames.binormals[k];
-    const r = baseR * (1 - t * 0.72) + tipR * (t * 0.72);
-    const swell = 1.0 + 0.10 * Math.sin(t * Math.PI);
+    const r = baseR * (1 - t * 0.78) + tipR * (t * 0.78);
     for (let i = 0; i <= radialSegs; i++) {
       const ang = (i / radialSegs) * Math.PI * 2;
       const ca = Math.cos(ang);
       const sa = Math.sin(ang);
       const v = pos.clone()
-        .addScaledVector(N, r * swell * 1.12 * ca)
-        .addScaledVector(B, r * swell * 0.80 * sa);
+        .addScaledVector(N, r * 1.08 * ca)
+        .addScaledVector(B, r * 0.84 * sa);
       positions.push(v.x, v.y, v.z);
-      uvs.push((i / radialSegs) * 1.5, t);
     }
   }
 
@@ -521,14 +530,12 @@ function buildWavyLockGeom(controlPts, baseR, tipR = 0.008, tubularSegs = 14, ra
     }
   }
 
-  const startPos = curve.getPointAt(0).clone().addScaledVector(frames.tangents[0], -baseR * 0.55);
-  const endPos = curve.getPointAt(1).clone().addScaledVector(frames.tangents[tubularSegs], tipR * 0.85);
+  const startPos = curve.getPointAt(0).clone().addScaledVector(frames.tangents[0], -baseR * 0.5);
+  const endPos = curve.getPointAt(1).clone().addScaledVector(frames.tangents[tubularSegs], tipR * 0.8);
   const startPoleIdx = positions.length / 3;
   positions.push(startPos.x, startPos.y, startPos.z);
-  uvs.push(0.5, 0.0);
   const endPoleIdx = positions.length / 3;
   positions.push(endPos.x, endPos.y, endPos.z);
-  uvs.push(0.5, 1.0);
   const lastRingBase = tubularSegs * ringVerts;
 
   for (let i = 0; i < radialSegs; i++) {
@@ -538,7 +545,6 @@ function buildWavyLockGeom(controlPts, baseR, tipR = 0.008, tubularSegs = 14, ra
 
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(indices);
   g.computeVertexNormals();
   return g;
@@ -557,7 +563,7 @@ function buildFittedScalpGeom(phiFn, thickness = 0.016, segs = 32, rings = 8) {
       const phi = phiFn(th) * frac;
       const p = headPoint(th, phi, rimT);
       positions.push(p.x, p.y, p.z);
-      uvs.push((s / segs) * 4.0, frac);
+      uvs.push(s / segs, frac);
     }
   }
   for (let r = 0; r < rings; r++) {
@@ -578,80 +584,103 @@ function buildFittedScalpGeom(phiFn, thickness = 0.016, segs = 32, rings = 8) {
 }
 
 /**
- * Exact Red T-Shirt Kid Hair (1000326683.mp4 frames 00:00–00:14):
- * - Medium-length dark hair slicked cleanly back over an open forehead down to ear/upper-nape length
- * - Two distinct slender wavy/curly bundles falling down on EACH side of the forehead/temples (4 tendrils total)
- * - Short tousled medium-length flicks at the back/nape (neither too long nor too short; clears collar cleanly)
+ * Sleek, Clean Single-Shell Slick-Back Hair + Two Thin Delicate Side Tendrils:
+ * - ZERO chunky back hair bundles/lobes and ZERO top crown bump ridges!
+ * - Single watertight smooth scalp-to-nape shell sweeping smoothly down to mid-neck with a closed bottom rim
+ * - Two slender, delicate wavy tendrils falling beside each temple (nearly half prior thickness)
  */
 function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
 
-  // Sleek combed-back medium scalp: open forehead (phi=46 deg in front), wraps temples (96 deg) & mid-nape (126 deg)
-  const scalpGeom = cachedGeom('hero_slick_tendril_scalp_v1', () =>
-    buildFittedScalpGeom((th) => {
+  const sleekGeom = cachedGeom('hero_sleek_shell_v2', () => {
+    const segs = 40;
+    const rings = 12;
+    const positions = [];
+    const indices = [];
+    const phiFn = (th) => {
       const front = Math.max(0, Math.cos(th));
       const back = Math.max(0, -Math.cos(th));
-      const templeDip = Math.exp(-(((Math.abs(th) - 1.15) / 0.45) ** 2)) * 8;
-      return THREE.MathUtils.degToRad(90 - 44 * (front ** 1.35) + 36 * (back ** 1.1) + templeDip);
-    }, 0.020)
-  );
-  group.add(makeOutlinedPart('hero_slick_tendril_scalp_v1', scalpGeom, hairMat, outlineT * 0.78, true, inkHex));
+      return THREE.MathUtils.degToRad(90 - 40 * (front ** 1.35) + 40 * (back ** 1.15));
+    };
 
-  // Subtle combed-back crown volume sweep ridges (matches visible slicked-back hair flow in 00:06–00:07)
-  const sweepSpecs = [
-    ['hero_slick_ridge_l', [[-0.06, HEAD_YC + 0.175, 0.105], [-0.08, HEAD_YC + 0.214, -0.015], [-0.07, HEAD_YC + 0.165, -0.155]], 0.026, 0.022],
-    ['hero_slick_ridge_r', [[0.06, HEAD_YC + 0.175, 0.105], [0.08, HEAD_YC + 0.214, -0.015], [0.07, HEAD_YC + 0.165, -0.155]], 0.026, 0.022],
-  ];
-  for (const [key, pts, r0, r1] of sweepSpecs) {
-    const g = cachedGeom(key, () => buildWavyLockGeom(pts, r0, r1, 10, 8));
-    group.add(makeOutlinedPart(key, g, hairMat, outlineT * 0.55, false, inkHex));
-  }
+    // Outer smooth continuous shell (r = 0..rings)
+    for (let r = 0; r <= rings; r++) {
+      const frac = r / rings;
+      for (let s = 0; s <= segs; s++) {
+        const th = (s / segs) * Math.PI * 2;
+        const backW = Math.max(0, -Math.cos(th));
+        const frontW = Math.max(0, Math.cos(th));
+        const phi = phiFn(th) * frac;
 
-  // TWO curly/wavy bundles falling down on EACH side of the forehead/temples (clears brows & eyes completely!)
+        // Smooth thickness profile: sleek crown (0.017), gentle nape drape flare at rear bottom, flush hairline in front
+        const frontTaper = (r === rings) ? (1.0 - 0.65 * frontW) : 1.0;
+        const drapeFlare = backW * (frac ** 2.4) * 0.010;
+        const extra = 0.017 * frontTaper + drapeFlare;
+
+        const p = headPoint(th, phi, extra);
+        // Subtle downward mid-neck drape at back center so silhouette looks sleek instead of tucked under skull
+        p.y -= backW * (frac ** 2.5) * 0.024;
+        positions.push(p.x, p.y, p.z);
+      }
+    }
+
+    // Watertight inner return ring closing the bottom hair rim cleanly onto the skull
+    for (let s = 0; s <= segs; s++) {
+      const th = (s / segs) * Math.PI * 2;
+      const phi = phiFn(th) * 0.99;
+      const p = headPoint(th, phi, 0.0);
+      positions.push(p.x, p.y, p.z);
+    }
+
+    const totalRingRows = rings + 1; // outer 0..rings + inner tuck at rings+1
+    for (let r = 0; r < totalRingRows; r++) {
+      for (let s = 0; s < segs; s++) {
+        const a = r * (segs + 1) + s;
+        const b = a + 1;
+        const c = a + (segs + 1);
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setIndex(indices);
+    g.computeVertexNormals();
+    return g;
+  });
+  group.add(makeOutlinedPart('hero_sleek_shell_v2', sleekGeom, hairMat, outlineT * 0.72, true, inkHex));
+
+  // TWO thinner, delicate wavy tendrils falling down each side of the forehead/temples
   const makeSideTendrils = (sign) => {
-    // Inner curly bundle: longer S-wave strand falling from outer forehead past outer eye/cheek down to jaw
-    const innerKey = `hero_tendril_in_${sign > 0 ? 'r' : 'l'}`;
+    const innerKey = `hero_thin_tendril_in_${sign > 0 ? 'r' : 'l'}`;
     const innerG = cachedGeom(innerKey, () => {
-      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 34), THREE.MathUtils.degToRad(48), 0.016);
-      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 44), THREE.MathUtils.degToRad(72), 0.024);
-      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 38), THREE.MathUtils.degToRad(98), 0.026);
-      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 46), THREE.MathUtils.degToRad(122), 0.028);
+      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 38), THREE.MathUtils.degToRad(52), 0.008);
+      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 42), THREE.MathUtils.degToRad(72), 0.012);
+      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 39), THREE.MathUtils.degToRad(94), 0.014);
+      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 43), THREE.MathUtils.degToRad(114), 0.016);
       return buildWavyLockGeom(
         [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
-        0.019, 0.007, 14, 8,
+        0.0105, 0.0038, 14, 8,
       );
     });
-    group.add(makeOutlinedPart(innerKey, innerG, hairMat, outlineT * 0.56, true, inkHex));
+    group.add(makeOutlinedPart(innerKey, innerG, hairMat, outlineT * 0.36, true, inkHex));
 
-    // Outer companion curly bundle right beside it along the temple
-    const outerKey = `hero_tendril_out_${sign > 0 ? 'r' : 'l'}`;
+    const outerKey = `hero_thin_tendril_out_${sign > 0 ? 'r' : 'l'}`;
     const outerG = cachedGeom(outerKey, () => {
-      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 49), THREE.MathUtils.degToRad(54), 0.017);
-      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 58), THREE.MathUtils.degToRad(78), 0.025);
-      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 53), THREE.MathUtils.degToRad(100), 0.026);
-      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 60), THREE.MathUtils.degToRad(116), 0.028);
+      const p0 = headPoint(THREE.MathUtils.degToRad(sign * 49), THREE.MathUtils.degToRad(56), 0.008);
+      const p1 = headPoint(THREE.MathUtils.degToRad(sign * 53), THREE.MathUtils.degToRad(76), 0.012);
+      const p2 = headPoint(THREE.MathUtils.degToRad(sign * 50), THREE.MathUtils.degToRad(96), 0.014);
+      const p3 = headPoint(THREE.MathUtils.degToRad(sign * 54), THREE.MathUtils.degToRad(109), 0.015);
       return buildWavyLockGeom(
         [[p0.x, p0.y, p0.z], [p1.x, p1.y, p1.z], [p2.x, p2.y, p2.z], [p3.x, p3.y, p3.z]],
-        0.017, 0.007, 12, 8,
+        0.0085, 0.0032, 12, 8,
       );
     });
-    group.add(makeOutlinedPart(outerKey, outerG, hairMat, outlineT * 0.54, true, inkHex));
+    group.add(makeOutlinedPart(outerKey, outerG, hairMat, outlineT * 0.32, true, inkHex));
   };
   makeSideTendrils(-1);
   makeSideTendrils(1);
-
-  // Medium-length tousled nape/back flicks (stops cleanly at mid-neck above hoodie collar, matching 00:00–00:01)
-  const napeLocks = [
-    ['hero_nape_l2', [[-0.175, HEAD_YC + 0.020, -0.095], [-0.205, HEAD_YC - 0.075, -0.115], [-0.228, HEAD_YC - 0.145, -0.125]], 0.036, 0.013],
-    ['hero_nape_l1', [[-0.105, HEAD_YC + 0.015, -0.165], [-0.118, HEAD_YC - 0.085, -0.188], [-0.132, HEAD_YC - 0.155, -0.202]], 0.042, 0.016],
-    ['hero_nape_c',  [[0.000,  HEAD_YC + 0.015, -0.192], [0.005,  HEAD_YC - 0.085, -0.208], [0.012,  HEAD_YC - 0.158, -0.220]], 0.046, 0.018],
-    ['hero_nape_r1', [[0.105,  HEAD_YC + 0.015, -0.165], [0.118,  HEAD_YC - 0.085, -0.188], [0.132,  HEAD_YC - 0.155, -0.202]], 0.042, 0.016],
-    ['hero_nape_r2', [[0.175,  HEAD_YC + 0.020, -0.095], [0.205,  HEAD_YC - 0.075, -0.115], [0.228,  HEAD_YC - 0.145, -0.125]], 0.036, 0.013],
-  ];
-  for (const [key, pts, r0, r1] of napeLocks) {
-    const g = cachedGeom(key, () => buildWavyLockGeom(pts, r0, r1, 10, 8));
-    group.add(makeOutlinedPart(key, g, hairMat, outlineT * 0.68, true, inkHex));
-  }
 
   return group;
 }
@@ -659,11 +688,10 @@ function buildSlickBackTendrilHair(hairMat, outlineT, inkHex = INK_HEX) {
 function buildFullBeardGroup(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
 
-  const beardGeom = cachedGeom('luckbloxx_full_beard_v3', () => {
+  const beardGeom = cachedGeom('luckbloxx_full_beard_v4', () => {
     const nu = 28;
     const nv = 10;
     const positions = [];
-    const uvs = [];
     const indices = [];
     for (let iv = 0; iv <= nv; iv++) {
       const v = iv / nv;
@@ -672,7 +700,7 @@ function buildFullBeardGroup(hairMat, outlineT, inkHex = INK_HEX) {
         const theta = (u - 0.5) * Math.PI * 1.44;
         const absTh = Math.abs(theta);
         const frontMask = Math.exp(-((absTh / 0.84) ** 2.6));
-        const phiTop = THREE.MathUtils.degToRad(84 + 54 * frontMask);
+        const phiTop = THREE.MathUtils.degToRad(84 + 58 * frontMask); // 142 deg lower margin clears sad_bearded mouth cleanly
         const phiBot = THREE.MathUtils.degToRad(166);
         const phi = phiTop + (phiBot - phiTop) * v;
         const topTaper = iv === 0 ? 0.0 : Math.min(1.0, v * 3.0);
@@ -680,7 +708,6 @@ function buildFullBeardGroup(hairMat, outlineT, inkHex = INK_HEX) {
         const thick = (0.017 + 0.006 * Math.sin(v * Math.PI)) * topTaper * sideTaper;
         const p = headPoint(theta, phi, thick);
         positions.push(p.x, p.y, p.z);
-        uvs.push(u * 3.0, v);
       }
     }
     for (let iv = 0; iv < nv; iv++) {
@@ -694,24 +721,23 @@ function buildFullBeardGroup(hairMat, outlineT, inkHex = INK_HEX) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     g.setIndex(indices);
     g.computeVertexNormals();
     return g;
   });
-  group.add(makeOutlinedPart('luckbloxx_full_beard_v3', beardGeom, hairMat, outlineT * 0.70, true, inkHex));
+  group.add(makeOutlinedPart('luckbloxx_full_beard_v4', beardGeom, hairMat, outlineT * 0.70, true, inkHex));
 
-  const stacheG = cachedGeom('luckbloxx_stache_v2', () => {
+  const stacheG = cachedGeom('luckbloxx_stache_v3', () => {
     const pts = [
-      headPoint(THREE.MathUtils.degToRad(-24), THREE.MathUtils.degToRad(113), 0.010),
-      headPoint(THREE.MathUtils.degToRad(-12), THREE.MathUtils.degToRad(116.5), 0.012),
-      headPoint(THREE.MathUtils.degToRad(0), THREE.MathUtils.degToRad(115.5), 0.013),
-      headPoint(THREE.MathUtils.degToRad(12), THREE.MathUtils.degToRad(116.5), 0.012),
-      headPoint(THREE.MathUtils.degToRad(24), THREE.MathUtils.degToRad(113), 0.010),
+      headPoint(THREE.MathUtils.degToRad(-23), THREE.MathUtils.degToRad(113), 0.010),
+      headPoint(THREE.MathUtils.degToRad(-11), THREE.MathUtils.degToRad(116), 0.011),
+      headPoint(THREE.MathUtils.degToRad(0), THREE.MathUtils.degToRad(115), 0.012),
+      headPoint(THREE.MathUtils.degToRad(11), THREE.MathUtils.degToRad(116), 0.011),
+      headPoint(THREE.MathUtils.degToRad(23), THREE.MathUtils.degToRad(113), 0.010),
     ];
-    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.0145, 8, false);
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.0115, 8, false);
   });
-  group.add(makeOutlinedPart('luckbloxx_stache_v2', stacheG, hairMat, outlineT * 0.42, false, inkHex));
+  group.add(makeOutlinedPart('luckbloxx_stache_v3', stacheG, hairMat, outlineT * 0.38, false, inkHex));
 
   return group;
 }
@@ -941,7 +967,7 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT, inkHex = INK_HEX) 
 }
 
 function getFaceMaterial(state) {
-  const key = `unified_face_v9_${state}`;
+  const key = `unified_face_v10_${state}`;
   if (_faceMatCache.has(key)) return _faceMatCache.get(key);
 
   const S = 512;
@@ -1078,16 +1104,16 @@ function getFaceMaterial(state) {
     ctx.ellipse(S * 0.50, my + 2, 26, 34, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (state === 'sad' || state === 'sad_bearded') {
-    const mY = state === 'sad_bearded' ? S * 0.88 : my;
+    const mY = state === 'sad_bearded' ? S * 0.90 : my;
     drawPurpleBlueEye(lx, ey, ERX, ERY + 2, false);
     drawPurpleBlueEye(rx, ey, ERX, ERY + 2, false);
     drawBoldArchBrow(lx - 58, ey - 94, lx - 2, ey - 114, lx + 52, ey - 122, 24);
     drawBoldArchBrow(rx - 52, ey - 122, rx + 2, ey - 114, rx + 58, ey - 94, 24);
     ctx.strokeStyle = ink;
-    ctx.lineWidth = 15;
+    ctx.lineWidth = state === 'sad_bearded' ? 17 : 15;
     ctx.beginPath();
-    ctx.moveTo(S * 0.41, mY + 10);
-    ctx.quadraticCurveTo(S * 0.50, mY - 12, S * 0.59, mY + 10);
+    ctx.moveTo(S * 0.40, mY + 10);
+    ctx.quadraticCurveTo(S * 0.50, mY - 14, S * 0.60, mY + 10);
     ctx.stroke();
   } else if (state === 'happy') {
     drawPeachBlush(0.46);
@@ -1177,7 +1203,7 @@ function getFaceMaterial(state) {
 
 function buildGlassesGroup(square = false) {
   const g = new THREE.Group();
-  const mat = getOutlineMaterial(INK_HEX);
+  const mat = getGlassesMaterial(); // FrontSide material (fixes inside-out BackSide rims!)
   const gz = HEAD_RZ + 0.010;
   const gy = HEAD_YC - 0.022;
   const rimG = cachedGeom(square ? 'glass_rim_sq_v2' : 'glass_rim_rd_v2', () =>
@@ -1202,11 +1228,11 @@ function buildGlassesGroup(square = false) {
 
 export function createCharacter(opts = {}) {
   const {
-    height = 1.74, // Real-life adult/teen human scale (meters)
+    height = 1.74,
     shirtHex = '#565E6C',
     pantsHex = '#324B74',
     hairHex = '#181620',
-    skinHex = '#FFF6EE', // Lighter bright fair skin for Hero & entire crowd
+    skinHex = '#FFF6EE',
     shoeHex = '#2D3440',
     hairStyle = 'hero_slick_tendrils',
     expression = 'confident',
@@ -1224,13 +1250,12 @@ export function createCharacter(opts = {}) {
   const s = height / 1.25;
   const outlineT = 0.0078;
 
-  // Bright warm-fair skin with subtle 0.10 shadow lift so backlit faces stay fair (never murky grey or washed out)
-  const skinMat = makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.10 });
+  // Bright warm-fair skin with gentle 0.12 shadow lift so backlit faces stay fair without washing out brows
+  const skinMat = makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.12 });
   const shirtMat = makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.84).getStyle();
   const pocketMat = makeToonMat(pocketColor);
   const pantsMat = makeToonMat(pantsHex);
-  // Textured combed hair-strand material across Hero AND every crowd character
   const hairMat = makeHairToonMat(hairHex);
   const shoeMat = makeToonMat(shoeHex);
   const soleMat = makeToonMat('#F8FAFC');
@@ -1434,7 +1459,7 @@ export function createCharacter(opts = {}) {
   let levelBadge = null;
   if (levelText) {
     levelBadge = createLevelBadge(levelText, 0.28);
-    levelBadge.position.set(0, 0.54, 0);
+    levelBadge.position.set(0, 0.66, 0); // clears tall spiky hair cleanly
     headPivot.add(levelBadge);
   }
 
