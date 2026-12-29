@@ -1,6 +1,8 @@
-"""Render engine detection, toon color lock, and preset configuration."""
+"""Render engine detection, toon color lock, Freestyle ink, and preset configuration."""
 
 from __future__ import annotations
+
+import math
 
 import bpy
 import gpu
@@ -39,6 +41,53 @@ def select_eevee_engine(scene: bpy.types.Scene) -> str:
     return scene.render.engine
 
 
+def enable_freestyle_ink(
+    scene: bpy.types.Scene,
+    thickness: float = 1.6,
+    crease_angle_deg: float = 130.0,
+) -> None:
+    """Enable clean solid dark-ink Freestyle line art (no node-based textures)."""
+    scene.render.use_freestyle = True
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = float(thickness)
+
+    view_layer = bpy.context.view_layer
+    view_layer.use_freestyle = True
+    fs = view_layer.freestyle_settings
+    if hasattr(fs, "crease_angle"):
+        fs.crease_angle = math.radians(float(crease_angle_deg))
+
+    lineset = fs.linesets.get("ToonInkLineset")
+    if lineset is None:
+        if len(fs.linesets) > 0:
+            lineset = fs.linesets[0]
+            lineset.name = "ToonInkLineset"
+        else:
+            lineset = fs.linesets.new("ToonInkLineset")
+
+    lineset.select_silhouette = True
+    lineset.select_border = True
+    lineset.select_crease = True
+    lineset.select_contour = True
+    lineset.select_external_contour = True
+    lineset.select_edge_mark = False
+    lineset.select_material_boundary = False
+
+    if lineset.linestyle is None:
+        linestyle = bpy.data.linestyles.new("ToonInkStyle")
+        lineset.linestyle = linestyle
+    else:
+        linestyle = lineset.linestyle
+
+    linestyle.color = (0.04, 0.04, 0.06)
+    linestyle.alpha = 1.0
+    linestyle.thickness = float(thickness)
+    if hasattr(linestyle, "use_chaining"):
+        linestyle.use_chaining = True
+    if hasattr(linestyle, "chaining"):
+        linestyle.chaining = "PLAIN"
+
+
 def apply_render_preset(
     scene: bpy.types.Scene,
     mode: str = "contact_sheet",
@@ -57,10 +106,12 @@ def apply_render_preset(
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
 
+    # Blender 5.2 LTS motion blur lives on scene.render (guard legacy eevee attr)
     scene.render.use_motion_blur = True
     scene.render.motion_blur_shutter = float(shutter)
-
     if hasattr(scene, "eevee"):
+        if hasattr(scene.eevee, "use_motion_blur"):
+            scene.eevee.use_motion_blur = True
         if hasattr(scene.eevee, "use_raytracing"):
             scene.eevee.use_raytracing = False
 

@@ -61,6 +61,11 @@ def parse_args() -> argparse.Namespace:
         help="Path to spec.json",
     )
     parser.add_argument(
+        "--assets-dir",
+        default="",
+        help="Optional directory of extracted assets-v1 3D packs",
+    )
+    parser.add_argument(
         "--full-hd",
         action="store_true",
         help="Render 'final' mode at 1920x1080 instead of 1280x720",
@@ -104,6 +109,15 @@ def main() -> None:
         if missing:
             print(f"[RUNNER] Warning: unknown shot id(s) ignored: {missing}")
 
+    assets_dir = args.assets_dir.strip()
+    if assets_dir:
+        try:
+            from trailer30.core.asset_loader import discover_assets
+
+            discover_assets(assets_dir, manifest_out=out_dir / "asset_manifest.json")
+        except Exception as exc:
+            print(f"[RUNNER] Warning: asset discovery failed ({exc}); continuing.")
+
     renderer = detect_gpu_renderer()
     per_shot_seconds: dict[str, float] = {}
     skipped_shots: list[str] = []
@@ -130,12 +144,15 @@ def main() -> None:
         )
         engine_used = preset_info["engine"]
 
+        shot_cfg = dict(shot_spec)
+        shot_cfg["assets_dir"] = assets_dir
+
         build_fn = getattr(mod, "build_shot", None) or getattr(mod, "build_scene", None)
         if not callable(build_fn):
             raise RuntimeError(
                 f"Shot module trailer30.shots.{shot_id} is missing callable build_shot(scene, shot_cfg)"
             )
-        build_fn(scene, shot_spec)
+        build_fn(scene, shot_cfg)
 
         shot_out = out_dir / shot_id
         shot_out.mkdir(parents=True, exist_ok=True)

@@ -523,6 +523,96 @@ def cmd_wait(args: argparse.Namespace) -> None:
     sys.exit(f"ERROR: Timed out after {max_wait_minutes} minutes waiting for instance {inst_id}.")
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def resolve_assets_v1_urls(shots: str) -> list[dict[str, str]]:
+    """Resolve short-lived signed download URLs for assets-v1 on the runner.
+
+    SECURITY: Never returns or forwards GITHUB_TOKEN; only returns signed URLs.
+    """
+    selected = {s.strip() for s in shots.split(",") if s.strip()}
+    is_all = not selected or "all" in selected
+
+    wanted: set[str] = set()
+    if is_all or selected.intersection({"shot_01_skyline", "shot_05_alley_jump", "shot_06_stampede"}):
+        wanted.update({
+            "downtown_city_megakit.zip",
+            "city_pack_3.zip",
+            "kenney_city_commercial.zip",
+            "kenney_city_roads.zip",
+            "kenney_city_industrial.zip",
+            "kenney_car_kit.zip",
+        })
+    if is_all or "shot_02_window_crowd" in selected:
+        wanted.add("kenney_city_suburban.zip")
+    if is_all or "shot_03_stadium" in selected:
+        wanted.update({"cartoon_boxing_ring.zip", "boxing_glove.glb"})
+
+    if not wanted:
+        return []
+
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": USER_AGENT,
+    }
+    if gh_token:
+        headers["Authorization"] = f"Bearer {gh_token}"
+
+    release_url = "https://api.github.com/repos/rudrarajkumar/toon-studio/releases/tags/assets-v1"
+    req = urllib.request.Request(release_url, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            release = json.loads(resp.read().decode("utf-8"))
+    except Exception as exc:
+        print(f"WARNING: Could not fetch assets-v1 release metadata ({exc}); proceeding without assets.")
+        return []
+
+    assets = release.get("assets", []) if isinstance(release, dict) else []
+    no_redir = urllib.request.build_opener(_NoRedirectHandler())
+    resolved: list[dict[str, str]] = []
+
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        name = str(asset.get("name") or "").strip()
+        if name not in wanted:
+            continue
+        asset_id = asset.get("id")
+        fallback_url = str(asset.get("browser_download_url") or "").strip()
+        signed_url = ""
+
+        if asset_id is not None and gh_token:
+            asset_api = f"https://api.github.com/repos/rudrarajkumar/toon-studio/releases/assets/{asset_id}"
+            a_req = urllib.request.Request(
+                asset_api,
+                headers={
+                    "Accept": "application/octet-stream",
+                    "Authorization": f"Bearer {gh_token}",
+                    "User-Agent": USER_AGENT,
+                },
+            )
+            try:
+                with no_redir.open(a_req, timeout=20) as resp:
+                    if resp.geturl() and resp.geturl() != asset_api:
+                        signed_url = resp.geturl()
+            except urllib.error.HTTPError as exc:
+                if exc.code in (301, 302, 303, 307, 308):
+                    signed_url = str(exc.headers.get("Location") or "").strip()
+            except Exception as exc:
+                print(f"WARNING: Failed to resolve signed URL for {name} ({exc})")
+
+        final_url = signed_url or fallback_url
+        if final_url:
+            resolved.append({"name": name, "url": final_url})
+            print(f"Resolved assets-v1 download URL for {name} (signed={'yes' if signed_url else 'fallback'})")
+
+    return resolved
+
+
 def cmd_run_remote(args: argparse.Namespace) -> None:
     ssh_info_path = Path(args.ssh_info or SSH_INFO_FILE)
     if not ssh_info_path.is_file():
@@ -667,11 +757,72 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             check=True,
         )
 
+        # Resolve short-lived signed assets-v1 URLs on the runner (never sends GITHUB_TOKEN)
+        asset_entries = resolve_assets_v1_urls(shots)
+        remote_assets_dir = "/tmp/trailer30_assets"
+        remote_urls_json = "/tmp/trailer30_asset_urls.json"
+        local_urls_path: Path | None = None
+        if asset_entries:
+            fd_u, u_name = tempfile.mkstemp(prefix="trailer30_urls_", suffix=".json", dir="/tmp")
+            os.close(fd_u)
+            local_urls_path = Path(u_name)
+            local_urls_path.write_text(json.dumps(asset_entries), encoding="utf-8")
+            print(f"Uploading signed URL manifest ({len(asset_entries)} assets) -> {remote_urls_json}")
+            _ensure_key_perms()
+            subprocess.run(
+                ["scp", "-P", str(port), *ssh_opts, str(local_urls_path), f"{target}:{remote_urls_json}"],
+                check=True,
+            )
+
+        extract_block = ""
+        assets_arg = ""
+        if asset_entries:
+            assets_arg = f"--assets-dir {shlex.quote(remote_assets_dir)}"
+            extract_py = "\n".join([
+                "import json, pathlib, subprocess, zipfile",
+                f"out = pathlib.Path({remote_assets_dir!r})",
+                "out.mkdir(parents=True, exist_ok=True)",
+                "allowed = {'.glb', '.gltf', '.bin', '.fbx', '.png', '.jpg', '.jpeg'}",
+                f"urls_path = pathlib.Path({remote_urls_json!r})",
+                "items = json.loads(urls_path.read_text(encoding='utf-8'))",
+                "for it in items:",
+                "    name = it['name']",
+                "    url = it['url']",
+                "    dst = out / name",
+                "    print('[ASSET DL]', name, flush=True)",
+                "    subprocess.run(['curl', '-fsSL', '-L', '-o', str(dst), url], check=True)",
+                "    if name.lower().endswith('.zip'):",
+                "        sub = out / pathlib.Path(name).stem",
+                "        sub.mkdir(parents=True, exist_ok=True)",
+                "        with zipfile.ZipFile(dst) as zf:",
+                "            names = zf.namelist()",
+                "            has_gltf = ('downtown_city_megakit' in name.lower()) and any('/gltf/' in n.lower() for n in names)",
+                "            kept = 0",
+                "            for n in names:",
+                "                nl = n.lower()",
+                "                if nl.endswith('/'):",
+                "                    continue",
+                "                if pathlib.Path(n).suffix.lower() not in allowed:",
+                "                    continue",
+                "                if has_gltf and any(skip in nl for skip in ('/obj/', '/unity/', '/blend/', '/unreal/')):",
+                "                    continue",
+                "                zf.extract(n, sub)",
+                "                kept += 1",
+                "        print(f'[ASSET EXTRACT] {name}: {kept} file(s)', flush=True)",
+                "        dst.unlink(missing_ok=True)",
+                "urls_path.unlink(missing_ok=True)",
+            ])
+            extract_block = (
+                f"rm -rf {shlex.quote(remote_assets_dir)}; "
+                f"python3 -c {shlex.quote(extract_py)}; "
+            )
+
         remote_cmd = (
             "set -e; "
             f"rm -rf {shlex.quote(remote_dir)} {shlex.quote(remote_out)}; "
             f"mkdir -p {shlex.quote(remote_out)}; "
             f"tar -xzf {shlex.quote(remote_tar)} -C /tmp; "
+            f"{extract_block}"
             'BLENDER_BIN="$(command -v blender || find /opt /usr -maxdepth 3 -name blender -type f 2>/dev/null | head -n1)"; '
             'if [ -z "$BLENDER_BIN" ]; then echo "ERROR: blender binary not found" >&2; exit 1; fi; '
             'echo "Using blender binary: $BLENDER_BIN"; '
@@ -680,7 +831,7 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             'echo "NVIDIA device detected: __GLX_VENDOR_LIBRARY_NAME=nvidia"; '
             'fi; '
             f'"$BLENDER_BIN" --background --python {shlex.quote(remote_dir + "/render_runner.py")} -- '
-            f'--mode {shlex.quote(render_mode)} --shots {shlex.quote(shots)} --out {shlex.quote(remote_out)}'
+            f'--mode {shlex.quote(render_mode)} --shots {shlex.quote(shots)} {assets_arg} --out {shlex.quote(remote_out)}'
         )
         print(f"Running headless Blender trailer30 (mode={render_mode}, shots={shots})...")
         _ensure_key_perms()
@@ -712,6 +863,8 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             temp_key_path.unlink(missing_ok=True)
         if local_tar_path is not None and local_tar_path.exists():
             local_tar_path.unlink(missing_ok=True)
+        if local_urls_path is not None and local_urls_path.exists():
+            local_urls_path.unlink(missing_ok=True)
 
 
 def cleanup_ephemeral_ssh_key(api_key: str, ssh_key_id: str) -> None:

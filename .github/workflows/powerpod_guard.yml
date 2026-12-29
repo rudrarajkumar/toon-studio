@@ -109,6 +109,7 @@ jobs:
       - name: Run trailer30 Blender render over SSH
         if: inputs.mode == 'rent_and_destroy'
         env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
