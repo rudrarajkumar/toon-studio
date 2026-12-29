@@ -99,27 +99,33 @@ function getWhiteSkinGradientMap() {
  * Counters warm post-grade without triggering bloom (threshold 1.04).
  */
 export function makeWhiteSkinMat() {
-  const key = 'white_skin_toi_v2';
-  if (_matCache.has(key)) return _matCache.get(key);
-
   const mat = new THREE.MeshToonMaterial({
     color: new THREE.Color('#FFFFFF'),
-    gradientMap: getWhiteSkinGradientMap(),
   });
-  mat.customProgramCacheKey = () => 'toi_pure_white_skin_v2';
+
   mat.onBeforeCompile = (shader) => {
+    const marker = '#include <opaque_fragment>';
+    if (!shader.fragmentShader.includes(marker)) {
+      throw new Error('makeWhiteSkinMat: missing #include <opaque_fragment>');
+    }
     shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <opaque_fragment>',
-      `#include <opaque_fragment>
-      float toiLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
-      float toiLit = smoothstep(0.18, 0.28, toiLum);
-      vec3 toiShadowCol = vec3(0.76, 0.81, 0.96);
-      // Compensates warmGradePass uWarmTint (1.045, 0.995, 0.915) -> neutral ~247-248 sRGB; lum=0.935 < bloom threshold 1.04
-      vec3 toiLitCol = vec3(0.89, 0.94, 1.02);
-      gl_FragColor.rgb = mix(toiShadowCol, toiLitCol, toiLit);`,
+      marker,
+      `${marker}
+      vec3 skinKeyDir = normalize(vec3(-0.24, 0.82, 0.42));
+      #if NUM_DIR_LIGHTS > 0
+        vec3 sunV = normalize(directionalLights[0].direction);
+        skinKeyDir = normalize(vec3(clamp(sunV.x, -0.55, 0.55) * 0.55, 0.82, 0.42));
+      #endif
+      float skinNdotL = dot(normalize(normal), skinKeyDir);
+      float skinLit = smoothstep(-0.02, 0.02, skinNdotL);
+      vec3 skinShadowCol = vec3(0.48, 0.52, 0.68);
+      vec3 skinLitCol = vec3(0.95, 1.00, 1.12);
+      gl_FragColor.rgb = mix(skinShadowCol, skinLitCol, skinLit);
+      `
     );
   };
-  _matCache.set(key, mat);
+
+  mat.customProgramCacheKey = () => 'toi_pure_white_skin_v3';
   return mat;
 }
 
