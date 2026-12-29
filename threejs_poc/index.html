@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Toon Studio — Three.js Look-Dev & GPU MP4 Exporter</title>
+  <title>Toon Studio — Three.js Pass C + Screen-Space Normal/Depth Ink</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101420; }
     canvas { display: block; width: 1280px; height: 720px; }
@@ -43,17 +43,61 @@
     const webglVendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
     const webglRenderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 
+    // Screen-space Normal + Depth outline pass (crisp Blender-like corner/silhouette ink, zero wireframe noise)
+    const normalRT = new THREE.WebGLRenderTarget(W, H, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+    });
+    const normalMat = new THREE.MeshNormalMaterial();
+    const outlineScene = new THREE.Scene();
+    const outlineCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+    const outlineUniforms = {
+      tNormal: { value: normalRT.texture },
+      uTexel: { value: new THREE.Vector2(1 / W, 1 / H) },
+      uInkColor: { value: new THREE.Color('#181A24') },
+      uStrength: { value: 0.58 },
+    };
+    const outlineQuad = new THREE.Mesh(
+      new THREE.PlaneGeometry(2, 2),
+      new THREE.ShaderMaterial({
+        uniforms: outlineUniforms,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        vertexShader: `
+          varying vec2 vUv;
+          void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
+        `,
+        fragmentShader: `
+          uniform sampler2D tNormal;
+          uniform vec2 uTexel;
+          uniform vec3 uInkColor;
+          uniform float uStrength;
+          varying vec2 vUv;
+          void main() {
+            vec3 nC = texture2D(tNormal, vUv).xyz * 2.0 - 1.0;
+            vec3 nL = texture2D(tNormal, vUv + vec2(-uTexel.x, 0.0)).xyz * 2.0 - 1.0;
+            vec3 nR = texture2D(tNormal, vUv + vec2( uTexel.x, 0.0)).xyz * 2.0 - 1.0;
+            vec3 nU = texture2D(tNormal, vUv + vec2(0.0,  uTexel.y)).xyz * 2.0 - 1.0;
+            vec3 nD = texture2D(tNormal, vUv + vec2(0.0, -uTexel.y)).xyz * 2.0 - 1.0;
+            float edge = length(nC - nL) + length(nC - nR) + length(nC - nU) + length(nC - nD);
+            float ink = smoothstep(0.52, 1.18, edge) * uStrength;
+            gl_FragColor = vec4(uInkColor, ink);
+          }
+        `,
+      }),
+    );
+    outlineScene.add(outlineQuad);
+
     const scenes = {};
     const viewRegistry = new Map();
+    const readPixelsBuf = new Uint8Array(W * H * 4);
+    let readCanvas = null;
+    let readCtx = null;
 
     function getGpuInfo() {
-      return {
-        webglVendor,
-        webglRenderer,
-        threeRevision: THREE.REVISION,
-        width: W,
-        height: H,
-      };
+      return { webglVendor, webglRenderer, threeRevision: THREE.REVISION, width: W, height: H };
     }
 
     async function initAll() {
@@ -75,43 +119,85 @@
       };
     }
 
+    function renderViewWithInk(scene, camera) {
+      // 1. Main cel-shaded pass
+      renderer.setRenderTarget(null);
+      renderer.autoClear = true;
+      renderer.render(scene, camera);
+
+      // 2. Normal edge-detection pass (skips sprites/noOutline meshes)
+      const hidden = [];
+      scene.traverse((obj) => {
+        if (obj.isSprite || obj.userData?.noOutline) {
+          if (obj.visible) { obj.visible = false; hidden.push(obj); }
+        }
+      });
+      const prevOverride = scene.overrideMaterial;
+      scene.overrideMaterial = normalMat;
+      renderer.setRenderTarget(normalRT);
+      renderer.clear();
+      renderer.render(scene, camera);
+      scene.overrideMaterial = prevOverride;
+      for (const obj of hidden) obj.visible = true;
+
+      // 3. Composite thin screen-space ink overlay
+      renderer.setRenderTarget(null);
+      renderer.autoClear = false;
+      renderer.render(outlineScene, outlineCam);
+      renderer.autoClear = true;
+    }
+
     function renderView(viewId, frame = 0) {
       const entry = viewRegistry.get(viewId);
       if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
       entry.sceneObj.seekToFrame(frame);
       if (entry.beforeRender) entry.beforeRender();
-      renderer.render(entry.sceneObj.scene, entry.camera);
+      renderViewWithInk(entry.sceneObj.scene, entry.camera);
     }
 
-    function captureViewPngBase64(viewId, frame = 0) {
+    async function captureViewPngBase64(viewId, frame = 0) {
       const t0 = performance.now();
       renderView(viewId, frame);
-      const renderMs = performance.now() - t0;
-      const dataUrl = renderer.domElement.toDataURL('image/png');
+      gl.finish();
+      await new Promise((r) => requestAnimationFrame(r));
+
+      // Vulkan-safe readPixels capture (avoids blank canvas.toDataURL under --disable-vulkan-surface)
+      gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, readPixelsBuf);
+      if (!readCanvas) {
+        readCanvas = document.createElement('canvas');
+        readCanvas.width = W;
+        readCanvas.height = H;
+        readCtx = readCanvas.getContext('2d');
+      }
+      const imgData = readCtx.createImageData(W, H);
+      const dst = imgData.data;
+      const rowStride = W * 4;
+      for (let y = 0; y < H; y++) {
+        const srcOff = (H - 1 - y) * rowStride;
+        dst.set(readPixelsBuf.subarray(srcOff, srcOff + rowStride), y * rowStride);
+      }
+      readCtx.putImageData(imgData, 0, 0);
+      const dataUrl = readCanvas.toDataURL('image/png');
       const totalMs = performance.now() - t0;
       return {
         base64: dataUrl.slice('data:image/png;base64,'.length),
-        renderMs,
+        renderMs: totalMs,
         totalMs,
       };
     }
 
-    /**
-     * Zero-copy raw RGBA frame streamer: renders deterministic frame -> gl.readPixels -> binary POST to /frame -> FFmpeg stdin.
-     */
     async function exportRawFrames(viewId = 'shot_05_alley_hero', frameCount = 120) {
       const entry = viewRegistry.get(viewId);
       if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
 
       const rgbaBuf = new Uint8Array(W * H * 4);
-
-      // Warmup 2 frames so shaders & shadow maps compile before timing starts
-      for (let w = 0; w < 2; w++) {
+      for (let w = 0; w < 3; w++) {
         entry.sceneObj.seekToFrame(0);
         if (entry.beforeRender) entry.beforeRender();
-        renderer.render(entry.sceneObj.scene, entry.camera);
+        renderViewWithInk(entry.sceneObj.scene, entry.camera);
         gl.finish();
       }
+      await new Promise((r) => requestAnimationFrame(r));
 
       let renderReadMs = 0;
       let postPipeMs = 0;
@@ -121,7 +207,7 @@
         const t0 = performance.now();
         entry.sceneObj.seekToFrame(f);
         if (entry.beforeRender) entry.beforeRender();
-        renderer.render(entry.sceneObj.scene, entry.camera);
+        renderViewWithInk(entry.sceneObj.scene, entry.camera);
         gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, rgbaBuf);
         const t1 = performance.now();
         renderReadMs += (t1 - t0);
@@ -131,15 +217,12 @@
           headers: { 'Content-Type': 'application/octet-stream' },
           body: rgbaBuf,
         });
-        if (!resp.ok) {
-          throw new Error(`POST /frame failed at frame ${f}: HTTP ${resp.status}`);
-        }
+        if (!resp.ok) throw new Error(`POST /frame failed at frame ${f}: HTTP ${resp.status}`);
         postPipeMs += (performance.now() - t1);
       }
 
       const totalLoopMs = performance.now() - tLoop0;
       entry.sceneObj.seekToFrame(0);
-
       const msPerFrame = totalLoopMs / Math.max(1, frameCount);
       return {
         frameCount,
@@ -149,47 +232,6 @@
         pipeMsPerFrame: Number((postPipeMs / Math.max(1, frameCount)).toFixed(2)),
         fps: Number((1000 / Math.max(0.01, msPerFrame)).toFixed(2)),
         projected1MinSec: Number(((msPerFrame * 1440) / 1000).toFixed(2)),
-      };
-    }
-
-    function benchmarkAnimation(viewId = 'shot_05_alley_hero', frameCount = 120) {
-      const entry = viewRegistry.get(viewId);
-      if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
-      if (entry.beforeRender) entry.beforeRender();
-
-      entry.sceneObj.seekToFrame(0);
-      renderer.render(entry.sceneObj.scene, entry.camera);
-      gl.finish();
-
-      const tDraw0 = performance.now();
-      for (let f = 0; f < frameCount; f++) {
-        entry.sceneObj.seekToFrame(f);
-        renderer.render(entry.sceneObj.scene, entry.camera);
-      }
-      gl.finish();
-      const pureDrawTotalMs = performance.now() - tDraw0;
-
-      const exportFrames = Math.min(30, frameCount);
-      const tExp0 = performance.now();
-      let lastBytes = 0;
-      for (let f = 0; f < exportFrames; f++) {
-        entry.sceneObj.seekToFrame(f);
-        renderer.render(entry.sceneObj.scene, entry.camera);
-        const url = renderer.domElement.toDataURL('image/jpeg', 0.92);
-        lastBytes = url.length;
-      }
-      const exportBurstTotalMs = performance.now() - tExp0;
-      entry.sceneObj.seekToFrame(0);
-
-      return {
-        frameCount,
-        pureDrawTotalMs: Number(pureDrawTotalMs.toFixed(2)),
-        pureDrawMsPerFrame: Number((pureDrawTotalMs / frameCount).toFixed(2)),
-        exportSampleFrames: exportFrames,
-        exportMsPerFrame: Number((exportBurstTotalMs / exportFrames).toFixed(2)),
-        projected1MinPureSec: Number(((pureDrawTotalMs / frameCount) * 1440 / 1000).toFixed(2)),
-        projected1MinExportSec: Number(((exportBurstTotalMs / exportFrames) * 1440 / 1000).toFixed(2)),
-        sampleJpegDataUrlChars: lastBytes,
       };
     }
 
@@ -248,14 +290,8 @@
       renderView,
       captureViewPngBase64,
       exportRawFrames,
-      benchmarkAnimation,
       stitchContactSheet,
     };
-
-    const params = new URLSearchParams(window.location.search);
-    if (params.has('view')) {
-      initAll().then(() => renderView(params.get('view') || 'shot_05_hero_face', 0));
-    }
   </script>
 </body>
 </html>

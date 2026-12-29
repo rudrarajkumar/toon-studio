@@ -21,13 +21,12 @@ export const CROWD_HAIR_STYLES = [
   'top_bun',
 ];
 
-// Clean rounded "In Your Shoes" head proportions (balanced cute marshmallow sphere, never tall potato)
+// Clean rounded marshmallow head proportions matching reference video
 const HEAD_RX = 0.214;
 const HEAD_RY = 0.200;
 const HEAD_RZ = 0.204;
 const HEAD_YC = 0.202;
 
-// Sculpted A-line hoodie profile (y, rx, rz) at height scale = 1.0
 const TORSO_PROFILE = [
   [0.000, 0.142, 0.090],
   [0.036, 0.156, 0.098],
@@ -85,9 +84,6 @@ function headPoint(theta, phi, extra = 0) {
   );
 }
 
-/**
- * Create a cel-shaded mesh with a crisp non-shadow-casting charcoal (#15151C) outline child.
- */
 function makeOutlinedPart(geomKey, geom, mat, outlineThickness = 0.0078, castShadow = true) {
   const mesh = new THREE.Mesh(geom, mat);
   mesh.castShadow = castShadow;
@@ -185,11 +181,11 @@ function buildTorsoGeom() {
 }
 
 function buildCurvedFacePatchGeom() {
-  const nx = 12;
-  const ny = 12;
-  const maxTheta = THREE.MathUtils.degToRad(44);
-  const minPhi = THREE.MathUtils.degToRad(50);
-  const maxPhi = THREE.MathUtils.degToRad(130);
+  const nx = 14;
+  const ny = 14;
+  const maxTheta = THREE.MathUtils.degToRad(48);
+  const minPhi = THREE.MathUtils.degToRad(46);
+  const maxPhi = THREE.MathUtils.degToRad(132);
   const positions = [];
   const uvs = [];
   const indices = [];
@@ -289,7 +285,7 @@ function buildBezierLockGeom(rootArr, tipArr, bendArr, baseR, segs = 10, rings =
     side.normalize();
     const binorm = new THREE.Vector3().crossVectors(side, tan).normalize();
 
-    const r = baseR * Math.max(0.05, (1 - t) ** 0.72) * (k === 0 ? 0.92 : 1.0);
+    const r = baseR * Math.max(0.04, (1 - t) ** 0.72) * (k === 0 ? 0.92 : 1.0);
     for (let i = 0; i <= segs; i++) {
       const ang = (i / segs) * Math.PI * 2;
       const v = pos.clone()
@@ -345,15 +341,14 @@ function buildFittedScalpGeom(phiFn, thickness = 0.015, segs = 28, rings = 7) {
 }
 
 /**
- * Exact "In Your Shoes" Hero hair (00:08, 00:20, 00:23, 00:28):
- * - Pure white skull on back & sides
- * - Sharp black widow's-peak V hairline on upper forehead
- * - 3 bold sculpted cartoon spikes rising cleanly and sweeping slightly up-and-back
+ * Crisp graphic 3-spike crown fan rising from a sharp triangular widow's peak
+ * (matches reference video head-on & top-down, keeping back & sides 100% pure white).
  */
 function buildHeroHairGroup(hairMat, outlineT) {
   const group = new THREE.Group();
 
-  const vCapGeom = cachedGeom('hero_vcap_v2', () => {
+  // Sharp triangular widow's-peak forehead patch
+  const vCapGeom = cachedGeom('hero_vcap_v3', () => {
     const nu = 10;
     const nv = 10;
     const thick = 0.015;
@@ -361,15 +356,15 @@ function buildHeroHairGroup(hairMat, outlineT) {
     const indices = [];
     for (let iv = 0; iv <= nv; iv++) {
       const v = iv / nv;
-      const phiZ = THREE.MathUtils.degToRad(52 - 68 * v); // +52° forehead V-point -> -16° behind top crown
-      const halfX = THREE.MathUtils.degToRad(3.5 + 30 * (Math.sin(v * Math.PI) ** 0.68));
+      const phiZ = THREE.MathUtils.degToRad(50 - 62 * v);
+      const halfX = THREE.MathUtils.degToRad(2.5 + 29 * (Math.sin(v * Math.PI) ** 0.72));
       for (let iu = 0; iu <= nu; iu++) {
         const u = (iu / nu) * 2 - 1;
         const angX = u * halfX;
         const sx = Math.sin(angX);
         const sz = Math.cos(angX) * Math.sin(phiZ);
         const sy = Math.cos(angX) * Math.cos(phiZ);
-        const boost = 0.013 * (1 - u * u) * Math.sin(v * Math.PI);
+        const boost = 0.012 * (1 - u * u) * Math.sin(v * Math.PI);
         const edge = (iu === 0 || iu === nu || iv === 0 || iv === nv) ? 0.35 : 1.0;
         const t = (thick + boost) * edge;
         positions.push(
@@ -394,21 +389,22 @@ function buildHeroHairGroup(hairMat, outlineT) {
     g.computeVertexNormals();
     return g;
   });
-  group.add(makeOutlinedPart('hero_vcap_v2', vCapGeom, hairMat, outlineT * 0.80));
+  group.add(makeOutlinedPart('hero_vcap_v3', vCapGeom, hairMat, outlineT * 0.78));
 
+  // 3 crisp graphic fan spikes (taller center-right peak, bold left peak, sleek right side peak)
   const topY = HEAD_YC + HEAD_RY;
-  const spike1 = cachedGeom('hero_spike_main_v2', () =>
-    buildBezierLockGeom([-0.006, topY - 0.012, 0.048], [0.068, topY + 0.086, 0.014], [0.008, 0.032, 0.022], 0.048)
+  const spikeCenter = cachedGeom('hero_fan_center_v3', () =>
+    buildBezierLockGeom([0.004, topY - 0.012, 0.044], [0.036, topY + 0.098, 0.012], [0.006, 0.022, 0.012], 0.046, 8, 6)
   );
-  const spike2 = cachedGeom('hero_spike_left_v2', () =>
-    buildBezierLockGeom([-0.048, topY - 0.018, 0.026], [-0.042, topY + 0.066, -0.006], [-0.022, 0.024, 0.012], 0.040)
+  const spikeLeft = cachedGeom('hero_fan_left_v3', () =>
+    buildBezierLockGeom([-0.044, topY - 0.018, 0.028], [-0.078, topY + 0.072, 0.002], [-0.016, 0.016, 0.008], 0.039, 8, 6)
   );
-  const spike3 = cachedGeom('hero_spike_right_v2', () =>
-    buildBezierLockGeom([0.042, topY - 0.018, 0.004], [0.104, topY + 0.052, -0.036], [0.022, 0.018, -0.004], 0.036)
+  const spikeRight = cachedGeom('hero_fan_right_v3', () =>
+    buildBezierLockGeom([0.048, topY - 0.018, 0.016], [0.106, topY + 0.062, -0.014], [0.018, 0.014, 0.004], 0.037, 8, 6)
   );
-  group.add(makeOutlinedPart('hero_spike_main_v2', spike1, hairMat, outlineT * 0.82));
-  group.add(makeOutlinedPart('hero_spike_left_v2', spike2, hairMat, outlineT * 0.78));
-  group.add(makeOutlinedPart('hero_spike_right_v2', spike3, hairMat, outlineT * 0.78));
+  group.add(makeOutlinedPart('hero_fan_center_v3', spikeCenter, hairMat, outlineT * 0.80));
+  group.add(makeOutlinedPart('hero_fan_left_v3', spikeLeft, hairMat, outlineT * 0.76));
+  group.add(makeOutlinedPart('hero_fan_right_v3', spikeRight, hairMat, outlineT * 0.76));
 
   return group;
 }
@@ -489,10 +485,6 @@ function buildCrowdHairGroup(style, hairMat, outlineT) {
   return group;
 }
 
-/**
- * Stylized 4-finger cartoon hand matching video_1.mp4 (00:08, 00:16, 00:20, 00:21):
- * Rounded palm + inward-angled thumb + 4 neat stubby fingers (strictly positive scaling for clean outlines).
- */
 function buildCartoonHandGroup(sx, skinMat, outlineT) {
   const g = new THREE.Group();
   const palmG = cachedGeom('hand_palm', () => {
@@ -507,7 +499,6 @@ function buildCartoonHandGroup(sx, skinMat, outlineT) {
   palm.position.set(0, -0.012, 0);
   g.add(palm);
 
-  // 4 fanned stubby fingers extending downward from palm
   const fingerSpecs = [
     [-0.022, -0.044, 0.002, 0.90, -0.14],
     [-0.007, -0.048, 0.005, 1.04, -0.04],
@@ -523,7 +514,6 @@ function buildCartoonHandGroup(sx, skinMat, outlineT) {
     g.add(f);
   }
 
-  // Inward-pointing thumb (toward torso / slightly forward)
   const thumb = makeOutlinedPart('hand_thumb', thumbG, skinMat, outlineT * 0.45);
   thumb.position.set(-0.032 * sx, -0.018, 0.015);
   thumb.rotation.z = -0.78 * sx;
@@ -533,14 +523,9 @@ function buildCartoonHandGroup(sx, skinMat, outlineT) {
   return g;
 }
 
-/**
- * Rounded cartoon sneaker matching video_1.mp4 (00:25, 00:28, 00:30, 00:31):
- * Pill-shaped thick white rubber sole, rounded upper + dome toe box, white rubber toe cap, and 3 crisp laces.
- */
 function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT) {
   const g = new THREE.Group();
 
-  // Thick pill-shaped white sole (zero sharp brick corners)
   const soleG = cachedGeom('sneaker_sole', () => {
     const s = new THREE.Shape();
     const hw = 0.048;
@@ -562,7 +547,6 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT) {
   sole.position.set(0, -0.242, 0.032);
   g.add(sole);
 
-  // Rounded heel & midfoot upper
   const upperG = cachedGeom('sneaker_upper', () => {
     const u = new THREE.SphereGeometry(0.050, 14, 10);
     u.scale(0.92, 0.68, 1.48);
@@ -572,7 +556,6 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT) {
   upper.position.set(0, -0.222, 0.020);
   g.add(upper);
 
-  // Rounded white sneaker toe cap (classic Converse/Vans cartoon sneaker front)
   const toeG = cachedGeom('sneaker_toe', () => {
     const t = new THREE.SphereGeometry(0.044, 14, 10);
     t.scale(0.98, 0.62, 1.05);
@@ -582,7 +565,6 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT) {
   toe.position.set(0, -0.228, 0.082);
   g.add(toe);
 
-  // 3 crisp white horizontal sneaker laces across the vamp
   const laceG = cachedGeom('sneaker_lace', () => new THREE.CapsuleGeometry(0.0045, 0.042, 4, 6));
   for (let i = 0; i < 3; i++) {
     const lace = new THREE.Mesh(laceG, soleMat);
@@ -596,9 +578,11 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT) {
 }
 
 /**
- * Exact "In Your Shoes" 2D comic face expressions (00:06, 00:08, 00:16, 00:20, 00:21, 00:23, 00:28, 00:31):
- * Bold matte-black oval eyes, tapered expressive brows cleanly above eyes, asymmetric confident smirk,
- * wide open smiling D-mouths with maroon interior + pink tongue + white teeth.
+ * Reference-matched 2D comic faces ("À ta place" / "In Your Shoes"):
+ * - 2x larger glossy black oval eyes with crisp upper-left white specular catchlights
+ * - Thick tapered ink-brush eyebrows (filled tapered strokes, thicker at inner corner)
+ * - Small tucked cute smile & bold rounded open D-mouths (maroon interior + coral tongue + white teeth)
+ * - Expression-driven soft peach cheek blush ovals (#F6A598) on warm/expressive states (happy, cheer, awkward)
  */
 function getFaceMaterial(state) {
   if (_faceMatCache.has(state)) return _faceMatCache.get(state);
@@ -610,136 +594,163 @@ function getFaceMaterial(state) {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, S, S);
 
-  const ink = '#15151C';
-  const lx = S * 0.34;
-  const rx = S * 0.66;
-  const ey = S * 0.49;
-  const my = S * 0.70;
+  const ink = '#14141B';
+  const lx = S * 0.32;
+  const rx = S * 0.68;
+  const ey = S * 0.52;
+  const my = S * 0.71;
 
   ctx.strokeStyle = ink;
   ctx.fillStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const drawOvalEye = (cx, cy, erx, ery) => {
+  const drawGlossyEye = (cx, cy, erx = 38, ery = 50) => {
+    ctx.fillStyle = ink;
     ctx.beginPath();
     ctx.ellipse(cx, cy, erx, ery, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Crisp upper-left white specular catchlight dot
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(cx - erx * 0.28, cy - ery * 0.28, erx * 0.26, ery * 0.22, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  // Filled tapered ink-brush eyebrow (thicker at inner end, tapers cleanly to outer tip)
+  const drawBrushBrow = (xInner, yInner, xOuter, yOuter, archLift = -14, innerThick = 11.5, outerThick = 4.5) => {
+    const mx = (xInner + xOuter) * 0.5;
+    const myB = (yInner + yOuter) * 0.5 + archLift;
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.moveTo(xInner, yInner - innerThick);
+    ctx.quadraticCurveTo(mx, myB - (innerThick + outerThick) * 0.5, xOuter, yOuter - outerThick);
+    ctx.quadraticCurveTo(xOuter + (xOuter > xInner ? 5 : -5), yOuter, xOuter, yOuter + outerThick);
+    ctx.quadraticCurveTo(mx, myB + (innerThick + outerThick) * 0.45, xInner, yInner + innerThick);
+    ctx.quadraticCurveTo(xInner + (xInner > xOuter ? 7 : -7), yInner, xInner, yInner - innerThick);
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  // Expression-driven soft peach cheek blush ovals (#F6A598)
+  const drawPeachBlush = (alpha = 0.52) => {
+    ctx.fillStyle = `rgba(246, 165, 152, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(lx - 42, ey + 64, 34, 18, -0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(rx + 42, ey + 64, 34, 18, 0.08, 0, Math.PI * 2);
     ctx.fill();
   };
 
   if (state === 'neutral') {
-    drawOvalEye(lx, ey, 26, 36);
-    drawOvalEye(rx, ey, 26, 36);
+    drawGlossyEye(lx, ey, 36, 48);
+    drawGlossyEye(rx, ey, 36, 48);
+    drawBrushBrow(lx + 34, ey - 76, lx - 40, ey - 72, -12, 10.5, 4.5);
+    drawBrushBrow(rx - 34, ey - 76, rx + 40, ey - 72, -12, 10.5, 4.5);
     ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(lx - 26, ey - 58); ctx.quadraticCurveTo(lx, ey - 68, lx + 24, ey - 58); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 24, ey - 58); ctx.quadraticCurveTo(rx, ey - 68, rx + 26, ey - 58); ctx.stroke();
-    ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(S * 0.42, my); ctx.quadraticCurveTo(S * 0.50, my + 16, S * 0.58, my); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.44, my - 4);
+    ctx.quadraticCurveTo(S * 0.50, my + 14, S * 0.56, my - 4);
+    ctx.stroke();
   } else if (state === 'confident') {
-    // Exact video_1.mp4 00:20 / 00:23 Hero face: bold matte-black vertical oval eyes, slightly angled confident brows, crisp comic smirk
-    drawOvalEye(lx, ey, 27, 38);
-    drawOvalEye(rx, ey, 27, 38);
-    ctx.lineWidth = 11;
-    ctx.beginPath(); ctx.moveTo(lx - 30, ey - 60); ctx.quadraticCurveTo(lx + 2, ey - 70, lx + 26, ey - 54); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 26, ey - 54); ctx.quadraticCurveTo(rx - 2, ey - 70, rx + 30, ey - 60); ctx.stroke();
-    // Asymmetric friendly confident comic smile sweeping up on the right
+    // Large glossy black eyes with catchlights, bold tapered confident brows, small tucked smirk
+    drawGlossyEye(lx, ey, 38, 50);
+    drawGlossyEye(rx, ey, 38, 50);
+    drawBrushBrow(lx + 36, ey - 70, lx - 42, ey - 84, -12, 11.5, 4.5);
+    drawBrushBrow(rx - 36, ey - 70, rx + 42, ey - 84, -12, 11.5, 4.5);
     ctx.lineWidth = 10.5;
     ctx.beginPath();
-    ctx.moveTo(S * 0.39, my - 4);
-    ctx.quadraticCurveTo(S * 0.51, my + 24, S * 0.63, my - 12);
+    ctx.moveTo(S * 0.42, my - 6);
+    ctx.quadraticCurveTo(S * 0.51, my + 20, S * 0.60, my - 14);
     ctx.stroke();
   } else if (state === 'happy') {
-    // Exact video_1.mp4 00:16 joyful upward curved eyes + warm open smile
-    ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.arc(lx, ey + 14, 30, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ey + 14, 30, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-    ctx.lineWidth = 9.5;
-    ctx.beginPath(); ctx.arc(lx, ey - 48, 24, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ey - 48, 24, Math.PI * 1.2, Math.PI * 1.8); ctx.stroke();
-    ctx.lineWidth = 11;
-    ctx.beginPath(); ctx.moveTo(S * 0.37, my - 8); ctx.quadraticCurveTo(S * 0.50, my + 30, S * 0.63, my - 8); ctx.stroke();
+    drawPeachBlush(0.55);
+    ctx.lineWidth = 14;
+    ctx.beginPath(); ctx.arc(lx, ey + 14, 34, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, ey + 14, 34, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
+    drawBrushBrow(lx + 32, ey - 66, lx - 38, ey - 62, -14, 10.0, 4.0);
+    drawBrushBrow(rx - 32, ey - 66, rx + 38, ey - 62, -14, 10.0, 4.0);
+    ctx.lineWidth = 11.5;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.40, my - 10);
+    ctx.quadraticCurveTo(S * 0.50, my + 26, S * 0.60, my - 10);
+    ctx.stroke();
   } else if (state === 'cheer') {
-    // Exact video_1.mp4 00:08 / 00:28 cheering crowd face: joyful curved eyes + wide D-shaped mouth (maroon interior, pink tongue, crisp white top teeth)
-    ctx.lineWidth = 12;
-    ctx.beginPath(); ctx.arc(lx, ey + 10, 29, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ey + 10, 29, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-    ctx.lineWidth = 9.5;
-    ctx.beginPath(); ctx.moveTo(lx - 26, ey - 54); ctx.lineTo(lx + 22, ey - 66); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 22, ey - 66); ctx.lineTo(rx + 26, ey - 54); ctx.stroke();
+    drawPeachBlush(0.50);
+    ctx.lineWidth = 14;
+    ctx.beginPath(); ctx.arc(lx, ey + 10, 33, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
+    ctx.beginPath(); ctx.arc(rx, ey + 10, 33, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
+    drawBrushBrow(lx + 32, ey - 72, lx - 38, ey - 60, -10, 10.5, 4.0);
+    drawBrushBrow(rx - 32, ey - 72, rx + 38, ey - 60, -10, 10.5, 4.0);
 
-    // Clipped D-shaped open comic mouth
+    // Bold rounded open D-mouth with maroon interior, coral tongue & white upper teeth
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(S * 0.33, my - 22);
-    ctx.quadraticCurveTo(S * 0.50, my - 14, S * 0.67, my - 22);
-    ctx.bezierCurveTo(S * 0.68, my + 56, S * 0.32, my + 56, S * 0.33, my - 22);
+    ctx.moveTo(S * 0.34, my - 22);
+    ctx.quadraticCurveTo(S * 0.50, my - 14, S * 0.66, my - 22);
+    ctx.bezierCurveTo(S * 0.67, my + 56, S * 0.33, my + 56, S * 0.34, my - 22);
     ctx.closePath();
-    ctx.fillStyle = '#6E1824';
+    ctx.fillStyle = '#5E1420';
     ctx.fill();
     ctx.clip();
-    // White upper teeth bar
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(S * 0.30, my - 26, S * 0.40, 20);
-    // Bright pink tongue at bottom
-    ctx.fillStyle = '#EC6878';
+    ctx.fillStyle = '#F06E7E';
     ctx.beginPath(); ctx.ellipse(S * 0.50, my + 34, 52, 26, 0, 0, Math.PI * 2); ctx.fill();
     ctx.restore();
-    // Clean charcoal mouth outline
     ctx.lineWidth = 9.5;
     ctx.beginPath();
-    ctx.moveTo(S * 0.33, my - 22);
-    ctx.quadraticCurveTo(S * 0.50, my - 14, S * 0.67, my - 22);
-    ctx.bezierCurveTo(S * 0.68, my + 56, S * 0.32, my + 56, S * 0.33, my - 22);
+    ctx.moveTo(S * 0.34, my - 22);
+    ctx.quadraticCurveTo(S * 0.50, my - 14, S * 0.66, my - 22);
+    ctx.bezierCurveTo(S * 0.67, my + 56, S * 0.33, my + 56, S * 0.34, my - 22);
     ctx.closePath();
     ctx.stroke();
   } else if (state === 'shock') {
-    // Exact video_1.mp4 00:31 amazed/shocked crowd face: large ringed white eyes + small pupils + open O mouth
     for (const cx of [lx, rx]) {
       ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.ellipse(cx, ey, 38, 44, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.lineWidth = 9;
-      ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.beginPath(); ctx.ellipse(cx, ey, 14, 18, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    ctx.lineWidth = 9.5;
-    ctx.beginPath(); ctx.arc(lx, ey - 58, 26, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ey - 58, 26, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
-    ctx.fillStyle = '#6E1824';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 8, 32, 40, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 9;
-    ctx.stroke();
-  } else if (state === 'panic') {
-    // Exact video_1.mp4 00:20 wide-eyed panic with tiny pinprick pupils + worried angled brows
-    for (const cx of [lx, rx]) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.ellipse(cx, ey, 42, 48, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx, ey, 44, 52, 0, 0, Math.PI * 2); ctx.fill();
       ctx.lineWidth = 9.5;
       ctx.stroke();
       ctx.fillStyle = ink;
-      ctx.beginPath(); ctx.ellipse(cx, ey, 11, 13, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(cx, ey, 16, 20, 0, 0, Math.PI * 2); ctx.fill();
     }
-    ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(lx - 32, ey - 60); ctx.lineTo(lx + 24, ey - 76); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 24, ey - 76); ctx.lineTo(rx + 32, ey - 60); ctx.stroke();
-    ctx.fillStyle = '#6E1824';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 12, 46, 42, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#EC6878';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 28, 32, 20, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 9;
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 12, 46, 42, 0, 0, Math.PI * 2); ctx.stroke();
-  } else { // awkward (00:21 half-lidded eyes + wavy mouth + sweatdrop)
-    drawOvalEye(lx, ey + 6, 24, 30);
-    drawOvalEye(rx, ey + 6, 24, 30);
+    drawBrushBrow(lx + 34, ey - 84, lx - 40, ey - 74, -14, 10.5, 4.5);
+    drawBrushBrow(rx - 34, ey - 84, rx + 40, ey - 74, -14, 10.5, 4.5);
+    ctx.fillStyle = '#5E1420';
+    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 10, 34, 42, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 9.5;
+    ctx.stroke();
+  } else if (state === 'panic') {
+    for (const cx of [lx, rx]) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.ellipse(cx, ey, 46, 54, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.fillStyle = ink;
+      ctx.beginPath(); ctx.ellipse(cx, ey, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    drawBrushBrow(lx + 34, ey - 88, lx - 42, ey - 68, -8, 11.0, 4.5);
+    drawBrushBrow(rx - 34, ey - 88, rx + 42, ey - 68, -8, 11.0, 4.5);
+    ctx.fillStyle = '#5E1420';
+    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 12, 48, 44, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#F06E7E';
+    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 28, 34, 22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 9.5;
+    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 12, 48, 44, 0, 0, Math.PI * 2); ctx.stroke();
+  } else { // awkward
+    drawPeachBlush(0.45);
+    drawGlossyEye(lx, ey + 6, 34, 42);
+    drawGlossyEye(rx, ey + 6, 34, 42);
     ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(lx - 34, ey - 32, 68, 24);
-    ctx.fillRect(rx - 34, ey - 32, 68, 24);
-    ctx.lineWidth = 10;
-    ctx.beginPath(); ctx.moveTo(lx - 32, ey - 8); ctx.lineTo(lx + 32, ey - 8); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 32, ey - 8); ctx.lineTo(rx + 32, ey - 8); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(S * 0.40, my); ctx.quadraticCurveTo(S * 0.50, my - 10, S * 0.60, my + 6); ctx.stroke();
+    ctx.fillRect(lx - 42, ey - 42, 84, 30);
+    ctx.fillRect(rx - 42, ey - 42, 84, 30);
+    ctx.lineWidth = 11;
+    ctx.beginPath(); ctx.moveTo(lx - 38, ey - 12); ctx.lineTo(lx + 38, ey - 12); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(rx - 38, ey - 12); ctx.lineTo(rx + 38, ey - 12); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(S * 0.41, my); ctx.quadraticCurveTo(S * 0.50, my - 10, S * 0.59, my + 6); ctx.stroke();
     ctx.fillStyle = '#58C4FF';
-    ctx.beginPath(); ctx.ellipse(S * 0.84, S * 0.30, 11, 20, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(S * 0.85, S * 0.28, 12, 22, 0, 0, Math.PI * 2); ctx.fill();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -762,13 +773,13 @@ function buildGlassesGroup(square = false) {
   const g = new THREE.Group();
   const mat = getOutlineMaterial(INK_HEX);
   const gz = HEAD_RZ + 0.010;
-  const gy = HEAD_YC + 0.004;
+  const gy = HEAD_YC + 0.002;
   const rimG = cachedGeom(square ? 'glass_rim_sq' : 'glass_rim_rd', () =>
-    new THREE.TorusGeometry(square ? 0.054 : 0.048, 0.0062, 8, square ? 4 : 20)
+    new THREE.TorusGeometry(square ? 0.056 : 0.050, 0.0062, 8, square ? 4 : 20)
   );
   for (const sx of [-1, 1]) {
     const rim = new THREE.Mesh(rimG, mat);
-    rim.position.set(sx * 0.068, gy, gz);
+    rim.position.set(sx * 0.070, gy, gz);
     if (square) rim.rotation.z = Math.PI * 0.25;
     rim.castShadow = false;
     g.add(rim);
@@ -781,10 +792,6 @@ function buildGlassesGroup(square = false) {
   return g;
 }
 
-/**
- * Create a slender stylized "In Your Shoes" character rig with video-matched eyes/brows/mouth,
- * 4-finger cartoon hands, rounded laced sneakers, charcoal ink outlines & dark charcoal hoodie.
- */
 export function createCharacter(opts = {}) {
   const {
     height = 1.25,
@@ -872,7 +879,6 @@ export function createCharacter(opts = {}) {
     }
   }
 
-  // Heart-area left-chest front logo (smaller) + large centered back logo
   if (logoMat) {
     const frontLogoGeom = cachedGeom('char_front_logo_heart', () =>
       buildCurvedHoodieLogoGeom(0.074, 0.064, 0.258, false, 0.0048)
@@ -899,7 +905,7 @@ export function createCharacter(opts = {}) {
   const headMesh = makeOutlinedPart('char_head_v2', headGeom, skinMat, outlineT);
   headPivot.add(headMesh);
 
-  const faceGeom = cachedGeom('char_face_patch_v2', buildCurvedFacePatchGeom);
+  const faceGeom = cachedGeom('char_face_patch_v3', buildCurvedFacePatchGeom);
   const faceMesh = new THREE.Mesh(faceGeom, getFaceMaterial(expression));
   faceMesh.castShadow = false;
   faceMesh.receiveShadow = false;
@@ -927,7 +933,6 @@ export function createCharacter(opts = {}) {
     }
   }
 
-  // Slender capsule arms + sculpted 4-finger cartoon hands
   const pivots = { root, hip, head: headPivot };
   const upArmG = cachedGeom('char_up_arm', () => new THREE.CapsuleGeometry(0.038, 0.125, 6, 14));
   const loArmG = cachedGeom('char_lo_arm', () => new THREE.CapsuleGeometry(0.033, 0.116, 6, 14));
@@ -964,7 +969,6 @@ export function createCharacter(opts = {}) {
     pivots[`elbow_${side}`] = el;
   }
 
-  // Slender capsule jeans legs + rounded laced cartoon sneakers
   const upLegG = cachedGeom('char_up_leg', () => new THREE.CapsuleGeometry(0.044, 0.185, 6, 14));
   const loLegG = cachedGeom('char_lo_leg', () => new THREE.CapsuleGeometry(0.039, 0.172, 6, 14));
 

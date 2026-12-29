@@ -3,12 +3,11 @@ import * as THREE from 'three';
 const _matCache = new Map();
 let _toonGradientMap = null;
 let _outlineMat = null;
-let _creaseLineMat = null;
+let _contactShadowMat = null;
 let _logoMatPromise = null;
 
-// Video-matched crisp charcoal-black character ink & thin architectural crease ink
+// Crisp charcoal-black character ink matching reference video
 export const INK_HEX = '#15151C';
-export const CREASE_HEX = '#1E222E';
 
 /**
  * 8-byte aligned 2-band crisp cel gradientMap (RedFormat, NearestFilter).
@@ -37,84 +36,59 @@ export function getOutlineMaterial(colorHex = INK_HEX) {
   return mat;
 }
 
-export function getCreaseLineMaterial(colorHex = CREASE_HEX, opacity = 0.72) {
-  if (colorHex === CREASE_HEX && opacity === 0.72 && _creaseLineMat) return _creaseLineMat;
-  const mat = new THREE.LineBasicMaterial({
-    color: new THREE.Color(colorHex),
-    transparent: opacity < 1.0,
-    opacity,
-  });
-  if (colorHex === CREASE_HEX && opacity === 0.72) _creaseLineMat = mat;
-  return mat;
-}
-
-/**
- * Attach clean, thin comic angle crease lines to any architectural/prop mesh (zero wireframe triangles on curves).
- */
-export function addCreaseLines(mesh, thresholdAngle = 24, colorHex = CREASE_HEX, opacity = 0.72) {
-  if (!mesh || !mesh.geometry) return null;
-  const edges = new THREE.EdgesGeometry(mesh.geometry, thresholdAngle);
-  const lines = new THREE.LineSegments(edges, getCreaseLineMaterial(colorHex, opacity));
-  lines.castShadow = false;
-  lines.receiveShadow = false;
-  lines.userData.isEdgeLine = true;
-  mesh.add(lines);
-  return lines;
-}
-
 /**
  * Crisp 2-band cel-shaded MeshToonMaterial (cached by key).
- * Set pushBack=true on architecture so EdgesGeometry crease lines never Z-fight.
  */
 export function makeToonMat(colorHex, opts = {}) {
-  const {
-    side = THREE.FrontSide,
-    pushBack = false,
-    keySuffix = '',
-  } = opts;
-  const key = `toon_${colorHex}_${side}_${pushBack}_${keySuffix}`;
+  const { side = THREE.FrontSide, keySuffix = '' } = opts;
+  const key = `toon_${colorHex}_${side}_${keySuffix}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const mat = new THREE.MeshToonMaterial({
     color: new THREE.Color(colorHex),
     gradientMap: getToonGradientMap(),
     side,
-    polygonOffset: pushBack,
-    polygonOffsetFactor: pushBack ? 1 : 0,
-    polygonOffsetUnits: pushBack ? 1 : 0,
   });
   _matCache.set(key, mat);
   return mat;
 }
 
 /**
- * Smooth vertical sky-gradient architectural glass with subtle diagonal sheen (zero candy-cane stripes).
+ * Cartoon skyscraper curtain-wall glass: pale sky-blue/periwinkle gradient crossed by
+ * 3 crisp diagonal white cel-reflection slashes of varying thickness (matches reference video).
  */
-export function makeGlassMat(topHex = '#CFEAFF', midHex = '#6CB1EC', botHex = '#376CA8') {
-  const key = `glass_${topHex}_${midHex}_${botHex}`;
+export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#5B98D8') {
+  const key = `glass_v3_${topHex}_${midHex}_${botHex}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
+  const W = 256;
+  const H = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 256;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d');
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
   grad.addColorStop(0.0, topHex);
-  grad.addColorStop(0.45, midHex);
+  grad.addColorStop(0.50, midHex);
   grad.addColorStop(1.0, botHex);
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 64, 256);
+  ctx.fillRect(0, 0, W, H);
 
-  ctx.save();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-  ctx.beginPath();
-  ctx.moveTo(0, 28);
-  ctx.lineTo(64, 0);
-  ctx.lineTo(64, 72);
-  ctx.lineTo(0, 104);
-  ctx.closePath();
-  ctx.fill();
-  ctx.restore();
+  // 3 crisp diagonal cel-reflection slashes of varying thickness
+  const drawSlash = (yStart, thickness, alpha) => {
+    ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.moveTo(0, yStart);
+    ctx.lineTo(W, yStart - W * 0.55);
+    ctx.lineTo(W, yStart - W * 0.55 + thickness);
+    ctx.lineTo(0, yStart + thickness);
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawSlash(135, 34, 0.44);
+  drawSlash(182, 12, 0.34);
+  drawSlash(365, 24, 0.30);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -124,9 +98,114 @@ export function makeGlassMat(topHex = '#CFEAFF', midHex = '#6CB1EC', botHex = '#
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradientMap(),
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Recessed apartment / alley window glass: warm pastel interior backdrop behind glass,
+ * thin crisp white 2x2 pane muntins, and a semi-transparent diagonal white cel reflection streak.
+ */
+export function makeRecessedWindowMat(warmLit = false) {
+  const key = `recessed_win_${warmLit ? 'warm' : 'day'}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+
+  // Interior room depth gradient behind glass
+  const grad = ctx.createLinearGradient(0, 0, 0, S);
+  if (warmLit) {
+    grad.addColorStop(0.0, '#FFF1B8');
+    grad.addColorStop(0.65, '#F8D47C');
+    grad.addColorStop(1.0, '#D9A754');
+  } else {
+    grad.addColorStop(0.0, '#78B6E8');
+    grad.addColorStop(0.55, '#9BD0F5');
+    grad.addColorStop(1.0, '#5B8DC4');
+  }
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, S, S);
+
+  // Subtle upper interior recess shadow
+  ctx.fillStyle = 'rgba(28, 38, 62, 0.22)';
+  ctx.fillRect(0, 0, S, 24);
+  ctx.fillRect(0, 0, 14, S);
+
+  // Semi-transparent diagonal white reflection streaks
+  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.42)';
+  ctx.beginPath();
+  ctx.moveTo(0, 118);
+  ctx.lineTo(138, 0);
+  ctx.lineTo(182, 0);
+  ctx.lineTo(0, 156);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.30)';
+  ctx.beginPath();
+  ctx.moveTo(0, 176);
+  ctx.lineTo(205, 0);
+  ctx.lineTo(222, 0);
+  ctx.lineTo(0, 192);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp white 2x2 pane muntin dividers
+  ctx.fillStyle = '#F8F5EE';
+  ctx.fillRect(S * 0.5 - 5, 0, 10, S);
+  ctx.fillRect(0, S * 0.5 - 5, S, 10);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+
+  const mat = new THREE.MeshToonMaterial({
+    map: tex,
+    gradientMap: getToonGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Warm tan/beige tiled sidewalk with subtle paving lines (matches reference avenue).
+ */
+export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
+  const key = `sidewalk_tile_${repeatX}_${repeatY}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#EFE5D4';
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = '#C9BCA6';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, S - 4, S - 4);
+  ctx.beginPath();
+  ctx.moveTo(0, S * 0.5);
+  ctx.lineTo(S, S * 0.5);
+  ctx.moveTo(S * 0.5, 0);
+  ctx.lineTo(S * 0.5, S);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+
+  const mat = new THREE.MeshToonMaterial({
+    map: tex,
+    gradientMap: getToonGradientMap(),
   });
   _matCache.set(key, mat);
   return mat;
@@ -180,9 +259,6 @@ export function makeBrickMat(
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradientMap(),
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
   });
   _matCache.set(key, mat);
   return mat;
@@ -217,6 +293,41 @@ export function makePuddleMat() {
   });
   _matCache.set(key, mat);
   return mat;
+}
+
+/**
+ * Soft dark ground contact shadow plane (grounds vehicles & buildings on the street).
+ */
+export function createContactShadowMesh(width, depth, opacity = 0.36) {
+  if (!_contactShadowMat) {
+    const S = 128;
+    const c = document.createElement('canvas');
+    c.width = S;
+    c.height = S;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(S * 0.5, S * 0.5, S * 0.14, S * 0.5, S * 0.5, S * 0.5);
+    g.addColorStop(0.0, 'rgba(18, 22, 42, 0.85)');
+    g.addColorStop(0.65, 'rgba(18, 22, 42, 0.48)');
+    g.addColorStop(1.0, 'rgba(18, 22, 42, 0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, S, S);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    _contactShadowMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      transparent: true,
+      opacity: 1.0,
+      depthWrite: false,
+    });
+  }
+  const mat = opacity === 0.36 ? _contactShadowMat : _contactShadowMat.clone();
+  mat.opacity = opacity;
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, depth), mat);
+  mesh.rotation.x = -Math.PI * 0.5;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.userData.noOutline = true;
+  return mesh;
 }
 
 /**
@@ -315,33 +426,30 @@ export function makeOutlineGeometry(srcGeom, thickness = 0.0082) {
 }
 
 /**
- * Convert an imported Kenney GLB object hierarchy to crisp cel-shading + thin clean angle crease lines.
+ * Convert an imported Kenney GLB object hierarchy to crisp cel-shading.
+ * Preserves extracted Kenney Textures/colormap.png details (windshields, headlights, windows)
+ * and relies on the screen-space Normal+Depth outline pass instead of noisy EdgesGeometry wireframes.
  */
-export function convertGlbToToon(root, tintHex = '#FFFFFF', withEdges = true) {
+export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.45) {
   const tint = new THREE.Color(tintHex);
   const gradMap = getToonGradientMap();
 
-  const meshes = [];
   root.traverse((node) => {
-    if (node.isMesh && !node.userData.isEdgeLine && node.material) {
-      meshes.push(node);
-    }
-  });
-
-  for (const node of meshes) {
+    if (!node.isMesh || !node.material) return;
     node.castShadow = true;
     node.receiveShadow = true;
 
     const convertSingle = (oldMat) => {
-      const baseColor = oldMat.color ? oldMat.color.clone() : new THREE.Color(0xdce2ea);
-      const finalColor = baseColor.clone().multiply(tint).lerp(tint, 0.34);
+      const hasMap = Boolean(oldMat.map);
+      const baseColor = oldMat.color ? oldMat.color.clone() : new THREE.Color(0xffffff);
+      // Keep textured Kenney car/building details crisp while gently tinting untextured surfaces
+      const finalColor = hasMap
+        ? new THREE.Color(0xffffff).lerp(tint, tintStrength)
+        : baseColor.clone().multiply(tint).lerp(tint, 0.35);
       const toon = new THREE.MeshToonMaterial({
         color: finalColor,
         map: oldMat.map || null,
         gradientMap: gradMap,
-        polygonOffset: true,
-        polygonOffsetFactor: 1,
-        polygonOffsetUnits: 1,
       });
       if (toon.map) toon.map.colorSpace = THREE.SRGBColorSpace;
       return toon;
@@ -352,11 +460,7 @@ export function convertGlbToToon(root, tintHex = '#FFFFFF', withEdges = true) {
     } else {
       node.material = convertSingle(node.material);
     }
-
-    if (withEdges) {
-      addCreaseLines(node, 26, CREASE_HEX, 0.62);
-    }
-  }
+  });
 }
 
 /**
