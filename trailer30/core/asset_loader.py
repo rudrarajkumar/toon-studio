@@ -1,4 +1,4 @@
-"""Asset pack discovery and normalized Blender importer for assets-v1 packs."""
+"""Clean GLB-only asset discovery and normalized Blender importer (no broken FBX files, suburban split cleanly)."""
 
 from __future__ import annotations
 
@@ -10,37 +10,44 @@ from mathutils import Vector
 
 from .toon_materials import convert_imported_materials_to_toon
 
-MODEL_EXTENSIONS = {".glb", ".gltf", ".fbx"}
+MODEL_EXTENSIONS = {".glb", ".gltf"}
 
 
 def _classify_model(path: Path) -> list[str]:
-    text = f"{path.parent.name} {path.stem}".lower().replace("-", "_").replace(" ", "_")
+    stem = path.stem.lower().replace("-", "_").replace(" ", "_")
+    full_lower = str(path).lower().replace("-", "_").replace(" ", "_")
     cats: list[str] = []
 
-    if any(k in text for k in ("ring", "boxing", "glove", "arena", "wrestling")):
+    if any(k in stem for k in ("debris", "cone", "box", "bollard", "nut", "bolt", "plate")):
+        return cats
+
+    if any(k in full_lower for k in ("ring", "boxing", "arena")):
         cats.append("ring")
-    if any(k in text for k in ("car", "taxi", "truck", "van", "bus", "sedan", "suv", "hatch", "police", "ambulance", "vehicle")):
+    if any(k in stem for k in ("sedan", "taxi", "hatchback", "suv", "van", "truck", "police", "ambulance", "delivery", "garbage", "fire", "race", "tractor")):
         cats.append("cars")
-    if any(k in text for k in ("road", "street", "sidewalk", "crosswalk", "intersection", "bridge", "tile_road", "highway")):
+    if any(k in stem for k in ("road", "street", "sidewalk", "crosswalk", "intersection", "bridge", "tile_road")):
         cats.append("roads")
-    if any(k in text for k in ("tree", "bush", "hedge", "park", "plant", "foliage", "pine", "oak", "grass")):
+    if any(k in stem for k in ("tree", "bush", "hedge", "plant", "pine", "oak")):
         cats.append("trees")
-    if any(k in text for k in ("skyscraper", "tower", "office", "highrise", "tall", "building_skyscraper")):
+    if "skyscraper" in stem or "tower" in stem or "highrise" in stem:
         cats.append("skyscrapers")
-    if any(k in text for k in ("industrial", "factory", "warehouse", "container", "silo", "chimney", "pipe")):
+    elif "suburban" in full_lower and ("building" in stem or "house" in stem):
+        cats.append("suburban")
+    elif "industrial" in full_lower and "building" in stem:
         cats.append("industrial")
-    if any(k in text for k in ("apartment", "building", "house", "home", "shop", "store", "commercial", "suburban", "residential", "cafe")):
+    elif "building" in stem or "apartment" in stem:
         cats.append("apartments")
 
     return cats
 
 
 def discover_assets(assets_dir: str | Path, manifest_out: str | Path | None = None) -> dict:
-    """Recursively scan extracted assets, preferring .glb/.gltf over .fbx duplicates."""
+    """Recursively scan extracted clean .glb/.gltf models."""
     root = Path(assets_dir)
     buckets: dict[str, list[str]] = {
         "apartments": [],
         "skyscrapers": [],
+        "suburban": [],
         "roads": [],
         "cars": [],
         "industrial": [],
@@ -51,8 +58,7 @@ def discover_assets(assets_dir: str | Path, manifest_out: str | Path | None = No
     if not root.is_dir():
         return buckets
 
-    # Prefer .glb > .gltf > .fbx when same stem exists in the same folder
-    priority = {".glb": 0, ".gltf": 1, ".fbx": 2}
+    priority = {".glb": 0, ".gltf": 1}
     chosen: dict[tuple[Path, str], Path] = {}
     for p in sorted(root.rglob("*")):
         if not p.is_file():
@@ -80,7 +86,7 @@ def discover_assets(assets_dir: str | Path, manifest_out: str | Path | None = No
             "buckets": buckets,
         }
         out_path.write_text(json.dumps(summary, indent=2), encoding="utf-8")
-        print(f"[ASSETS] Wrote manifest {out_path} ({summary['counts']})")
+        print(f"[ASSETS] Wrote manifest {out_path} ({summary['counts']})", flush=True)
 
     return buckets
 
@@ -110,26 +116,18 @@ def import_model(
     convert_toon: bool = True,
     center_xy: bool = True,
 ) -> tuple[bpy.types.Object, list[bpy.types.Object], Vector] | None:
-    """Import a .glb/.gltf/.fbx model, parent under one anchor empty, normalize scale/center/ground, and cel-shade.
-
-    Non-fatal: returns None on per-file import errors after logging the failing path.
-    """
+    """Import a clean .glb/.gltf model into a VISIBLE collection, normalize scale/ground/center, and cel-shade."""
     path = Path(filepath)
     if not path.is_file():
         print(f"[ASSETS] Skip missing file: {path}")
         return None
+    if path.suffix.lower() not in MODEL_EXTENSIONS:
+        print(f"[ASSETS] Skip non-GLB file: {path}")
+        return None
 
     before = set(bpy.data.objects)
     try:
-        ext = path.suffix.lower()
-        if ext in (".glb", ".gltf"):
-            bpy.ops.import_scene.gltf(filepath=str(path))
-        elif ext == ".fbx":
-            bpy.ops.import_scene.fbx(filepath=str(path))
-        else:
-            print(f"[ASSETS] Skip unsupported format ({ext}): {path}")
-            return None
-
+        bpy.ops.import_scene.gltf(filepath=str(path))
         new_objs = [o for o in bpy.data.objects if o not in before]
         imported_meshes = [o for o in new_objs if o.type == "MESH"]
 
@@ -157,12 +155,12 @@ def import_model(
             size = maxs - mins
 
         if imported_meshes and (center_xy or normalize_ground):
-            scale_x = anchor.scale.x if abs(anchor.scale.x) > 1e-6 else 1.0
-            scale_y = anchor.scale.y if abs(anchor.scale.y) > 1e-6 else 1.0
-            scale_z = anchor.scale.z if abs(anchor.scale.z) > 1e-6 else 1.0
-            shift_x = -((mins.x + maxs.x) * 0.5) / scale_x if center_xy else 0.0
-            shift_y = -((mins.y + maxs.y) * 0.5) / scale_y if center_xy else 0.0
-            shift_z = -mins.z / scale_z if normalize_ground else 0.0
+            sx = anchor.scale.x if abs(anchor.scale.x) > 1e-6 else 1.0
+            sy = anchor.scale.y if abs(anchor.scale.y) > 1e-6 else 1.0
+            sz = anchor.scale.z if abs(anchor.scale.z) > 1e-6 else 1.0
+            shift_x = -((mins.x + maxs.x) * 0.5) / sx if center_xy else 0.0
+            shift_y = -((mins.y + maxs.y) * 0.5) / sy if center_xy else 0.0
+            shift_z = -mins.z / sz if normalize_ground else 0.0
             for child in root_children:
                 child.location.x += shift_x
                 child.location.y += shift_y
@@ -178,3 +176,25 @@ def import_model(
     except Exception as exc:
         print(f"[ASSETS] Warning: failed to import {path}: {exc}")
         return None
+
+
+def duplicate_anchor_hierarchy(
+    src_anchor: bpy.types.Object,
+    target_collection: bpy.types.Collection,
+    name_prefix: str,
+) -> bpy.types.Object:
+    """Fast instanced duplicate of an imported asset anchor (shares mesh data, zero re-import cost)."""
+    new_anchor = bpy.data.objects.new(name_prefix, None)
+    new_anchor.scale = src_anchor.scale.copy()
+    target_collection.objects.link(new_anchor)
+
+    def _clone_children(parent_src, parent_dst):
+        for ch in parent_src.children:
+            copy_obj = ch.copy()
+            target_collection.objects.link(copy_obj)
+            copy_obj.parent = parent_dst
+            copy_obj.matrix_parent_inverse = ch.matrix_parent_inverse.copy()
+            _clone_children(ch, copy_obj)
+
+    _clone_children(src_anchor, new_anchor)
+    return new_anchor

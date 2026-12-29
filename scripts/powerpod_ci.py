@@ -639,19 +639,16 @@ def resolve_assets_v1_urls(shots: str) -> list[dict[str, str]]:
     is_all = not selected or "all" in selected
 
     wanted: set[str] = set()
-    if is_all or selected.intersection({"shot_01_skyline", "shot_05_alley_jump", "shot_06_stampede"}):
+    if is_all or selected.intersection(
+        {"shot_01_skyline", "shot_02_window_crowd", "shot_05_alley_jump", "shot_06_stampede"}
+    ):
         wanted.update({
-            "downtown_city_megakit.zip",
-            "city_pack_3.zip",
             "kenney_city_commercial.zip",
-            "kenney_city_roads.zip",
+            "kenney_city_suburban.zip",
             "kenney_city_industrial.zip",
+            "kenney_city_roads.zip",
             "kenney_car_kit.zip",
         })
-    if is_all or "shot_02_window_crowd" in selected:
-        wanted.add("kenney_city_suburban.zip")
-    if is_all or "shot_03_stadium" in selected:
-        wanted.update({"cartoon_boxing_ring.zip", "boxing_glove.glb"})
 
     if not wanted:
         return []
@@ -893,7 +890,7 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
                 "import json, pathlib, subprocess, zipfile",
                 f"out = pathlib.Path({remote_assets_dir!r})",
                 "out.mkdir(parents=True, exist_ok=True)",
-                "allowed = {'.glb', '.gltf', '.bin', '.fbx', '.png', '.jpg', '.jpeg'}",
+                "allowed = {'.glb'}",
                 f"urls_path = pathlib.Path({remote_urls_json!r})",
                 "items = json.loads(urls_path.read_text(encoding='utf-8'))",
                 "for it in items:",
@@ -906,16 +903,15 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
                 "        sub = out / pathlib.Path(name).stem",
                 "        sub.mkdir(parents=True, exist_ok=True)",
                 "        with zipfile.ZipFile(dst) as zf:",
-                "            names = zf.namelist()",
-                "            has_gltf = ('downtown_city_megakit' in name.lower()) and any('/gltf/' in n.lower() for n in names)",
                 "            kept = 0",
-                "            for n in names:",
-                "                nl = n.lower()",
+                "            for n in zf.namelist():",
+                "                nl = n.lower().replace('\\\\', '/')",
                 "                if nl.endswith('/'):",
                 "                    continue",
-                "                if pathlib.Path(n).suffix.lower() not in allowed:",
-                "                    continue",
-                "                if has_gltf and any(skip in nl for skip in ('/obj/', '/unity/', '/blend/', '/unreal/', 'fbx (unity)', 'fbx (unreal', 'exports/obj')):",
+                "                ext = pathlib.Path(n).suffix.lower()",
+                "                keep_glb = ext in allowed",
+                "                keep_png = ext == '.png' and 'models/glb format/' in nl",
+                "                if not (keep_glb or keep_png):",
                 "                    continue",
                 "                zf.extract(n, sub)",
                 "                kept += 1",
