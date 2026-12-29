@@ -1,4 +1,4 @@
-"""Render engine detection, toon color lock, Freestyle ink, and preset configuration."""
+"""Render engine detection, toon color lock, Blender 5.x Compositor Normal-Kirsch ink pass, and presets."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ def detect_gpu_renderer() -> str:
     else:
         backend_kind = "OTHER"
 
-    print(f"[GPU CHECK] backend_kind={backend_kind} renderer={renderer}")
+    print(f"[GPU CHECK] backend_kind={backend_kind} renderer={renderer}", flush=True)
     return renderer
 
 
@@ -37,7 +37,7 @@ def select_eevee_engine(scene: bpy.types.Scene) -> str:
         scene.render.engine = "BLENDER_EEVEE"
     else:
         scene.render.engine = engine_enum[0]
-    print(f"[ENGINE] Selected render engine={scene.render.engine} (available={engine_enum})")
+    print(f"[ENGINE] Selected render engine={scene.render.engine} (available={engine_enum})", flush=True)
     return scene.render.engine
 
 
@@ -46,46 +46,138 @@ def enable_freestyle_ink(
     thickness: float = 1.6,
     crease_angle_deg: float = 130.0,
 ) -> None:
-    """Enable clean solid dark-ink Freestyle line art (no node-based textures)."""
+    """Legacy Freestyle helper (disabled on wide shots; kept for compatibility)."""
     scene.render.use_freestyle = True
     scene.render.line_thickness_mode = "ABSOLUTE"
     scene.render.line_thickness = float(thickness)
-
     view_layer = bpy.context.view_layer
     view_layer.use_freestyle = True
     fs = view_layer.freestyle_settings
     if hasattr(fs, "crease_angle"):
         fs.crease_angle = math.radians(float(crease_angle_deg))
 
-    lineset = fs.linesets.get("ToonInkLineset")
-    if lineset is None:
-        if len(fs.linesets) > 0:
-            lineset = fs.linesets[0]
-            lineset.name = "ToonInkLineset"
+
+def _set_filter_edge_mode(filt_node) -> bool:
+    """Set CompositorNodeFilter to Kirsch (8-dir) or Sobel across Blender 4.x and 5.x APIs."""
+    if "Type" in filt_node.inputs:
+        for label in ("Kirsch", "Sobel", "Prewitt", "KIRSCH", "SOBEL"):
+            try:
+                filt_node.inputs["Type"].default_value = label
+                return True
+            except Exception:
+                continue
+    if hasattr(filt_node, "filter_type"):
+        for ident in ("KIRSCH", "SOBEL", "PREWITT"):
+            try:
+                filt_node.filter_type = ident
+                return True
+            except Exception:
+                continue
+    return False
+
+
+def _rgba_in(mix_node, name: str):
+    for sock in mix_node.inputs:
+        if sock.type == "RGBA" and sock.name == name:
+            return sock
+    return mix_node.inputs[name]
+
+
+def _rgba_out(mix_node):
+    for sock in mix_node.outputs:
+        if sock.type == "RGBA":
+            return sock
+    return mix_node.outputs["Result"]
+
+
+def enable_compositor_ink(
+    scene: bpy.types.Scene,
+    edge_min: float = 0.42,
+    edge_max: float = 0.95,
+    ink_opacity: float = 0.56,
+) -> bool:
+    """Fast Blender 5.x Compositor Normal-Kirsch 2D comic line-art pass (remaps normals to [0,1] first)."""
+    try:
+        view_layer = bpy.context.view_layer
+        view_layer.use_pass_normal = True
+
+        scene.render.use_compositing = True
+        if hasattr(scene.render, "compositor_device"):
+            scene.render.compositor_device = "CPU"
+
+        if hasattr(scene, "compositing_node_group"):
+            tree = bpy.data.node_groups.new("ToonInkComp", "CompositorNodeTree")
+            scene.compositing_node_group = tree
+            tree.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            out = tree.nodes.new("NodeGroupOutput")
+            out_in = out.inputs.get("Image") or out.inputs[0]
         else:
-            lineset = fs.linesets.new("ToonInkLineset")
+            scene.use_nodes = True
+            tree = scene.node_tree
+            tree.nodes.clear()
+            out = tree.nodes.new("CompositorNodeComposite")
+            out_in = out.inputs.get("Image") or out.inputs[0]
 
-    lineset.select_silhouette = True
-    lineset.select_border = True
-    lineset.select_crease = True
-    lineset.select_contour = True
-    lineset.select_external_contour = True
-    lineset.select_edge_mark = False
-    lineset.select_material_boundary = False
+        nodes, links = tree.nodes, tree.links
+        out.location = (1180, 0)
 
-    if lineset.linestyle is None:
-        linestyle = bpy.data.linestyles.new("ToonInkStyle")
-        lineset.linestyle = linestyle
-    else:
-        linestyle = lineset.linestyle
+        rl = nodes.new("CompositorNodeRLayers")
+        rl.location = (-520, 0)
 
-    linestyle.color = (0.04, 0.04, 0.06)
-    linestyle.alpha = 1.0
-    linestyle.thickness = float(thickness)
-    if hasattr(linestyle, "use_chaining"):
-        linestyle.use_chaining = True
-    if hasattr(linestyle, "chaining"):
-        linestyle.chaining = "PLAIN"
+        normal_sock = rl.outputs.get("Normal")
+        image_sock = rl.outputs.get("Image")
+        if normal_sock is None or image_sock is None:
+            raise RuntimeError(f"Missing RenderLayers sockets: {[o.name for o in rl.outputs]}")
+
+        # Remap Normal from [-1, 1] into [0, 1] so negative-axis faces are never clipped before edge filtering
+        remap = nodes.new("ShaderNodeVectorMath")
+        remap.operation = "MULTIPLY_ADD"
+        remap.location = (-260, -200)
+        remap.inputs[1].default_value = (0.5, 0.5, 0.5)
+        remap.inputs[2].default_value = (0.5, 0.5, 0.5)
+        links.new(normal_sock, remap.inputs[0])
+
+        filt = nodes.new("CompositorNodeFilter")
+        filt.location = (-20, -200)
+        if not _set_filter_edge_mode(filt):
+            raise RuntimeError("Could not set Kirsch/Sobel mode on CompositorNodeFilter")
+        if "Factor" in filt.inputs:
+            filt.inputs["Factor"].default_value = 1.0
+        links.new(remap.outputs["Vector"], filt.inputs["Image"])
+
+        vlen = nodes.new("ShaderNodeVectorMath")
+        vlen.operation = "LENGTH"
+        vlen.location = (220, -200)
+        links.new(filt.outputs["Image"], vlen.inputs[0])
+
+        mr = nodes.new("ShaderNodeMapRange")
+        mr.clamp = True
+        mr.location = (460, -200)
+        mr.inputs["From Min"].default_value = float(edge_min)
+        mr.inputs["From Max"].default_value = float(edge_max)
+        mr.inputs["To Min"].default_value = 0.0
+        mr.inputs["To Max"].default_value = float(ink_opacity)
+        links.new(vlen.outputs["Value"], mr.inputs["Value"])
+
+        mix = nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.blend_type = "MIX"
+        mix.clamp_factor = True
+        mix.location = (760, 20)
+        _rgba_in(mix, "B").default_value = (0.014, 0.018, 0.028, 1.0)
+        fac_in = mix.inputs.get("Factor") or mix.inputs[0]
+        links.new(mr.outputs["Result"], fac_in)
+        links.new(image_sock, _rgba_in(mix, "A"))
+        links.new(_rgba_out(mix), out_in)
+
+        print(f"[COMP] Enabled Normal-Kirsch ink pass (min={edge_min}, max={edge_max}, opacity={ink_opacity})", flush=True)
+        return True
+    except Exception as exc:
+        print(f"[COMP] Warning: compositor ink skipped cleanly ({exc})", flush=True)
+        scene.render.use_compositing = False
+        if hasattr(scene, "compositing_node_group"):
+            scene.compositing_node_group = None
+        return False
 
 
 def apply_render_preset(
@@ -100,18 +192,18 @@ def apply_render_preset(
     scene.render.fps = int(fps)
     scene.render.resolution_percentage = 100
 
-    # Toon color & speed lock
     scene.view_settings.view_transform = "Standard"
     scene.view_settings.look = "None"
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
 
-    # Blender 5.2 LTS motion blur lives on scene.render (guard legacy eevee attr)
-    scene.render.use_motion_blur = True
+    # Keep contact_sheet stills razor sharp (no Frame-1 camera-dive smear); enable motion blur for animated renders
+    use_mb = mode != "contact_sheet"
+    scene.render.use_motion_blur = use_mb
     scene.render.motion_blur_shutter = float(shutter)
     if hasattr(scene, "eevee"):
         if hasattr(scene.eevee, "use_motion_blur"):
-            scene.eevee.use_motion_blur = True
+            scene.eevee.use_motion_blur = use_mb
         if hasattr(scene.eevee, "use_raytracing"):
             scene.eevee.use_raytracing = False
 

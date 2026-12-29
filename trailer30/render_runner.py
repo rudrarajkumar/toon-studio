@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""Modular 30-second cel-shaded trailer render runner (headless Blender CLI).
-
-Usage:
-    blender --background --python trailer30/render_runner.py -- \
-        --mode contact_sheet|draft|final \
-        --shots all|shot_01_skyline,shot_02_window_crowd \
-        --out /tmp/trailer30_out
-"""
+"""Modular 30-second cel-shaded trailer render runner with multi-angle 3x2 look-dev contact sheet support."""
 
 from __future__ import annotations
 
@@ -17,7 +10,6 @@ import sys
 import time
 from pathlib import Path
 
-# Ensure repo root (parent of trailer30/) is importable inside Blender
 TRAILER_DIR = Path(__file__).resolve().parent
 REPO_ROOT = TRAILER_DIR.parent
 if str(REPO_ROOT) not in sys.path:
@@ -39,37 +31,12 @@ def parse_args() -> argparse.Namespace:
         argv = []
 
     parser = argparse.ArgumentParser(description="trailer30 modular render runner")
-    parser.add_argument(
-        "--mode",
-        choices=("contact_sheet", "draft", "final"),
-        default="contact_sheet",
-        help="Render preset mode",
-    )
-    parser.add_argument(
-        "--shots",
-        default="all",
-        help="Comma-separated shot IDs or 'all'",
-    )
-    parser.add_argument(
-        "--out",
-        default="/tmp/trailer30_out",
-        help="Output directory for rendered frames and metrics.json",
-    )
-    parser.add_argument(
-        "--spec",
-        default=str(TRAILER_DIR / "spec.json"),
-        help="Path to spec.json",
-    )
-    parser.add_argument(
-        "--assets-dir",
-        default="",
-        help="Optional directory of extracted assets-v1 3D packs",
-    )
-    parser.add_argument(
-        "--full-hd",
-        action="store_true",
-        help="Render 'final' mode at 1920x1080 instead of 1280x720",
-    )
+    parser.add_argument("--mode", choices=("contact_sheet", "draft", "final"), default="contact_sheet")
+    parser.add_argument("--shots", default="all")
+    parser.add_argument("--out", default="/tmp/trailer30_out")
+    parser.add_argument("--spec", default=str(TRAILER_DIR / "spec.json"))
+    parser.add_argument("--assets-dir", default="")
+    parser.add_argument("--full-hd", action="store_true")
     return parser.parse_args(argv)
 
 
@@ -107,7 +74,7 @@ def main() -> None:
         selected_shots = [s for s in all_shots if s["id"] in wanted]
         missing = sorted(wanted - {s["id"] for s in selected_shots})
         if missing:
-            print(f"[RUNNER] Warning: unknown shot id(s) ignored: {missing}")
+            print(f"[RUNNER] Warning: unknown shot id(s) ignored: {missing}", flush=True)
 
     assets_dir = args.assets_dir.strip()
     if assets_dir:
@@ -116,7 +83,7 @@ def main() -> None:
 
             discover_assets(assets_dir, manifest_out=out_dir / "asset_manifest.json")
         except Exception as exc:
-            print(f"[RUNNER] Warning: asset discovery failed ({exc}); continuing.")
+            print(f"[RUNNER] Warning: asset discovery failed ({exc}); continuing.", flush=True)
 
     renderer = detect_gpu_renderer()
     per_shot_seconds: dict[str, float] = {}
@@ -130,7 +97,7 @@ def main() -> None:
         shot_id = shot_spec["id"]
         mod = _import_shot_module(shot_id)
         if mod is None:
-            print(f"[RUNNER] Skipping {shot_id} (module trailer30/shots/{shot_id}.py not built yet)")
+            print(f"[RUNNER] Skipping {shot_id} (module trailer30/shots/{shot_id}.py not built yet)", flush=True)
             skipped_shots.append(shot_id)
             continue
 
@@ -152,7 +119,7 @@ def main() -> None:
             raise RuntimeError(
                 f"Shot module trailer30.shots.{shot_id} is missing callable build_shot(scene, shot_cfg)"
             )
-        build_fn(scene, shot_cfg)
+        build_result = build_fn(scene, shot_cfg)
 
         shot_out = out_dir / shot_id
         shot_out.mkdir(parents=True, exist_ok=True)
@@ -160,11 +127,25 @@ def main() -> None:
 
         if args.mode == "contact_sheet":
             hero_frame = int(shot_spec["hero_frame"])
+            orig_cam = scene.camera
             scene.frame_set(hero_frame)
             filepath = shot_out / f"{shot_id}_hero_f{hero_frame:04d}.png"
             scene.render.filepath = str(filepath)
             bpy.ops.render.render(write_still=True)
             output_files.append(str(filepath.relative_to(out_dir)))
+
+            extra_views = build_result.get("extra_views", []) if isinstance(build_result, dict) else []
+            for view in extra_views:
+                v_cam = view.get("camera") or orig_cam
+                v_frame = int(view.get("frame", hero_frame))
+                v_suffix = str(view.get("suffix", "extra"))
+                scene.camera = v_cam
+                scene.frame_set(v_frame)
+                v_path = shot_out / f"{shot_id}_{v_suffix}_f{v_frame:04d}.png"
+                scene.render.filepath = str(v_path)
+                bpy.ops.render.render(write_still=True)
+                output_files.append(str(v_path.relative_to(out_dir)))
+            scene.camera = orig_cam
         else:
             scene.frame_start = int(shot_spec["frame_start"])
             scene.frame_end = int(shot_spec["frame_end"])
@@ -185,8 +166,9 @@ def main() -> None:
             png_paths = [out_dir / rel for rel in output_files if rel.lower().endswith(".png")][:6]
             if png_paths:
                 first_img = bpy.data.images.load(str(png_paths[0]), check_existing=False)
-                tile_w, tile_h = int(first_img.size[0]), int(first_img.size[1])
+                src_w, src_h = int(first_img.size[0]), int(first_img.size[1])
                 cols, rows = (2, 1) if len(png_paths) <= 2 else (3, 2)
+                tile_w, tile_h = (960, 540) if cols == 3 else (src_w, src_h)
                 grid_w, grid_h = tile_w * cols, tile_h * rows
                 grid_img = bpy.data.images.new(
                     name="ContactSheetGrid", width=grid_w, height=grid_h, alpha=True
@@ -220,9 +202,9 @@ def main() -> None:
                 grid_img.file_format = "PNG"
                 grid_img.save()
                 output_files.append(grid_name)
-                print(f"[RUNNER] Wrote 3x2 grid {grid_path}")
+                print(f"[RUNNER] Wrote {cols}x{rows} grid {grid_path} ({grid_w}x{grid_h}, tiles={len(loaded)})", flush=True)
         except Exception as exc:
-            print(f"[RUNNER] Warning: failed to stitch contact_sheet_grid.png ({exc}); continuing.")
+            print(f"[RUNNER] Warning: failed to stitch contact_sheet_grid.png ({exc}); continuing.", flush=True)
 
     total_seconds = round(time.perf_counter() - t_all, 4)
     metrics = {
@@ -237,7 +219,7 @@ def main() -> None:
     }
     metrics_path = out_dir / "metrics.json"
     metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
-    print(f"[METRICS] Wrote {metrics_path} (rendered={len(per_shot_seconds)}, skipped={len(skipped_shots)}, total={total_seconds:.3f}s)")
+    print(f"[METRICS] Wrote {metrics_path} (rendered={len(per_shot_seconds)}, skipped={len(skipped_shots)}, total={total_seconds:.3f}s)", flush=True)
 
 
 if __name__ == "__main__":

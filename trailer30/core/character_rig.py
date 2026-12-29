@@ -1,4 +1,4 @@
-"""Sculpted 'In Your Shoes' slender character rig with relaxed emerald-green hoodie & exact curved hoodie logo."""
+"""Sculpted slender character rig with analytical curved face decals, Bezier bmesh hair locks, Hero signature hair & 12 crowd hairstyles."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from pathlib import Path
 
 import bmesh
 import bpy
+from mathutils import Vector
 
 from .toon_materials import (
     add_outline,
@@ -18,7 +19,22 @@ from .toon_materials import (
 )
 
 EXPRESSION_STATES = ("neutral", "happy", "cheer", "awkward", "panic", "shock", "confident")
-HAIR_STYLES = ("spiky_tuft", "bowl_bob", "side_part", "curly_puffs", "twin_buns", "fringe")
+HAIR_STYLES = (
+    "hero_signature",
+    "messy_sweep",
+    "bowl_bob",
+    "side_part",
+    "curly_afro",
+    "twin_buns",
+    "high_ponytail",
+    "buzz_fade",
+    "long_wavy",
+    "pompadour",
+    "top_knot",
+    "wavy_part",
+    "fluffy_crop",
+)
+CROWD_HAIR_STYLES = HAIR_STYLES[1:]
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _DEFAULT_LOGO_CANDIDATES = (
@@ -26,7 +42,6 @@ _DEFAULT_LOGO_CANDIDATES = (
     _REPO_ROOT / "kei_logo.png",
 )
 
-# Shared analytical A-line hoodie profile (z, rx, ry) at scale=1.0
 _TORSO_PROFILE = (
     (0.000, 0.144, 0.090),
     (0.038, 0.156, 0.098),
@@ -46,7 +61,6 @@ def resolve_default_logo_path() -> Path | None:
 
 
 def _eval_torso_radii(z_norm: float) -> tuple[float, float]:
-    """Interpolate exact (rx, ry) of sculpted hoodie torso at normalized height z_norm."""
     if z_norm <= _TORSO_PROFILE[0][0]:
         return _TORSO_PROFILE[0][1], _TORSO_PROFILE[0][2]
     for i in range(len(_TORSO_PROFILE) - 1):
@@ -116,8 +130,8 @@ def _draw_aa_capsule(buf, size: int, x0: float, y0: float, x1: float, y1: float,
 
 
 def _build_expression_image(state: str, size: int = 512) -> bpy.types.Image:
-    """Clean, expressive 2D ink face decals matching 'In Your Shoes'."""
-    img_name = f"CleanFace512_{state}"
+    """Clean, expressive 2D cartoon ink faces with lively eye highlights."""
+    img_name = f"CleanFace512V2_{state}"
     existing = bpy.data.images.get(img_name)
     if existing is not None:
         return existing
@@ -127,16 +141,24 @@ def _build_expression_image(state: str, size: int = 512) -> bpy.types.Image:
 
     ink = (0.04, 0.04, 0.06, 1.0)
     white = (1.0, 1.0, 1.0, 1.0)
-    mouth_red = (0.82, 0.24, 0.28, 1.0)
+    blush = (1.0, 0.58, 0.62, 0.30)
+    mouth_red = (0.84, 0.24, 0.28, 1.0)
     sweat = (0.35, 0.78, 1.0, 0.95)
 
     lx, rx = size * 0.34, size * 0.66
-    ey = size * 0.56
-    my = size * 0.30
+    ey = size * 0.53
+    my = size * 0.28
+
+    def _expressive_eye(cx: float, cy: float, erx: float, ery: float) -> None:
+        _draw_aa_ellipse(buf, size, cx, cy, erx, ery, ink)
+        _draw_aa_ellipse(buf, size, cx - erx * 0.28, cy + ery * 0.30, erx * 0.30, ery * 0.26, white)
+
+    _draw_aa_ellipse(buf, size, size * 0.22, size * 0.41, size * 0.055, size * 0.030, blush)
+    _draw_aa_ellipse(buf, size, size * 0.78, size * 0.41, size * 0.055, size * 0.030, blush)
 
     if state == "neutral":
-        _draw_aa_ellipse(buf, size, lx, ey, size * 0.048, size * 0.066, ink)
-        _draw_aa_ellipse(buf, size, rx, ey, size * 0.048, size * 0.066, ink)
+        _expressive_eye(lx, ey, size * 0.052, size * 0.070)
+        _expressive_eye(rx, ey, size * 0.052, size * 0.070)
         _draw_aa_capsule(buf, size, lx - 24, ey + 60, lx + 22, ey + 64, 8.0, ink)
         _draw_aa_capsule(buf, size, rx - 22, ey + 64, rx + 24, ey + 60, 8.0, ink)
         _draw_aa_capsule(buf, size, size * 0.43, my, size * 0.57, my, 7.5, ink)
@@ -148,43 +170,45 @@ def _build_expression_image(state: str, size: int = 512) -> bpy.types.Image:
         _draw_aa_capsule(buf, size, size * 0.38, my + 8, size * 0.50, my - 16, 9.0, ink)
         _draw_aa_capsule(buf, size, size * 0.50, my - 16, size * 0.62, my + 8, 9.0, ink)
     elif state == "cheer":
-        _draw_aa_ellipse(buf, size, lx, ey + 6, size * 0.054, size * 0.074, ink)
-        _draw_aa_ellipse(buf, size, rx, ey + 6, size * 0.054, size * 0.074, ink)
-        _draw_aa_capsule(buf, size, lx - 26, ey + 68, lx + 24, ey + 78, 8.5, ink)
-        _draw_aa_capsule(buf, size, rx - 24, ey + 78, rx + 26, ey + 68, 8.5, ink)
+        _expressive_eye(lx, ey + 6, size * 0.056, size * 0.076)
+        _expressive_eye(rx, ey + 6, size * 0.056, size * 0.076)
+        _draw_aa_capsule(buf, size, lx - 26, ey + 66, lx + 24, ey + 76, 8.5, ink)
+        _draw_aa_capsule(buf, size, rx - 24, ey + 76, rx + 26, ey + 66, 8.5, ink)
         _draw_aa_ellipse(buf, size, size * 0.50, my - 2, size * 0.140, size * 0.105, ink)
         _draw_aa_ellipse(buf, size, size * 0.50, my - 18, size * 0.105, size * 0.064, mouth_red)
         _draw_aa_ellipse(buf, size, size * 0.50, my + 22, size * 0.105, size * 0.025, white)
     elif state == "awkward":
-        _draw_aa_ellipse(buf, size, lx, ey, size * 0.042, size * 0.054, ink)
-        _draw_aa_ellipse(buf, size, rx, ey, size * 0.042, size * 0.054, ink)
+        _expressive_eye(lx, ey, size * 0.044, size * 0.056)
+        _expressive_eye(rx, ey, size * 0.044, size * 0.056)
         _draw_aa_capsule(buf, size, lx - 24, ey + 44, lx + 24, ey + 62, 8.0, ink)
         _draw_aa_capsule(buf, size, rx - 24, ey + 62, rx + 24, ey + 44, 8.0, ink)
         _draw_aa_capsule(buf, size, size * 0.38, my, size * 0.50, my + 14, 8.0, ink)
         _draw_aa_capsule(buf, size, size * 0.50, my + 14, size * 0.62, my - 6, 8.0, ink)
         _draw_aa_ellipse(buf, size, size * 0.80, size * 0.70, 12.0, 20.0, sweat)
     elif state == "panic":
-        _draw_aa_ellipse(buf, size, lx, ey, size * 0.088, size * 0.104, white)
-        _draw_aa_ellipse(buf, size, rx, ey, size * 0.088, size * 0.104, white)
-        _draw_aa_ellipse(buf, size, lx, ey, size * 0.030, size * 0.038, ink)
-        _draw_aa_ellipse(buf, size, rx, ey, size * 0.030, size * 0.038, ink)
+        _draw_aa_ellipse(buf, size, lx, ey, size * 0.092, size * 0.108, ink)
+        _draw_aa_ellipse(buf, size, rx, ey, size * 0.092, size * 0.108, ink)
+        _draw_aa_ellipse(buf, size, lx, ey, size * 0.078, size * 0.094, white)
+        _draw_aa_ellipse(buf, size, rx, ey, size * 0.078, size * 0.094, white)
+        _draw_aa_ellipse(buf, size, lx, ey, size * 0.026, size * 0.034, ink)
+        _draw_aa_ellipse(buf, size, rx, ey, size * 0.026, size * 0.034, ink)
         _draw_aa_capsule(buf, size, lx - 28, ey + 74, lx + 26, ey + 88, 8.5, ink)
         _draw_aa_capsule(buf, size, rx - 26, ey + 88, rx + 28, ey + 74, 8.5, ink)
         _draw_aa_ellipse(buf, size, size * 0.50, my - 4, size * 0.115, size * 0.125, ink)
         _draw_aa_ellipse(buf, size, size * 0.50, my - 18, size * 0.082, size * 0.074, mouth_red)
     elif state == "shock":
-        _draw_aa_ellipse(buf, size, lx, ey, size * 0.058, size * 0.078, ink)
-        _draw_aa_ellipse(buf, size, rx, ey, size * 0.058, size * 0.078, ink)
+        _expressive_eye(lx, ey, size * 0.062, size * 0.082)
+        _expressive_eye(rx, ey, size * 0.062, size * 0.082)
         _draw_aa_capsule(buf, size, lx - 26, ey + 76, lx + 24, ey + 82, 8.0, ink)
         _draw_aa_capsule(buf, size, rx - 24, ey + 82, rx + 26, ey + 76, 8.0, ink)
         _draw_aa_ellipse(buf, size, size * 0.50, my - 4, size * 0.072, size * 0.100, ink)
     elif state == "confident":
-        _draw_aa_ellipse(buf, size, lx, ey, size * 0.048, size * 0.068, ink)
-        _draw_aa_ellipse(buf, size, rx, ey, size * 0.048, size * 0.068, ink)
-        _draw_aa_capsule(buf, size, lx - 26, ey + 66, lx + 24, ey + 48, 8.5, ink)
-        _draw_aa_capsule(buf, size, rx - 24, ey + 48, rx + 26, ey + 66, 8.5, ink)
-        _draw_aa_capsule(buf, size, size * 0.39, my + 4, size * 0.52, my - 14, 8.5, ink)
-        _draw_aa_capsule(buf, size, size * 0.52, my - 14, size * 0.65, my + 12, 8.5, ink)
+        _expressive_eye(lx, ey, size * 0.056, size * 0.074)
+        _expressive_eye(rx, ey, size * 0.056, size * 0.074)
+        _draw_aa_capsule(buf, size, lx - 28, ey + 64, lx + 26, ey + 50, 8.5, ink)
+        _draw_aa_capsule(buf, size, rx - 26, ey + 50, rx + 28, ey + 64, 8.5, ink)
+        _draw_aa_capsule(buf, size, size * 0.37, my + 8, size * 0.50, my - 15, 8.5, ink)
+        _draw_aa_capsule(buf, size, size * 0.50, my - 15, size * 0.65, my + 12, 8.5, ink)
     else:
         raise ValueError(f"Unknown expression state: {state!r}")
 
@@ -198,7 +222,7 @@ def _build_expression_image(state: str, size: int = 512) -> bpy.types.Image:
 
 
 def _make_face_material(state: str) -> bpy.types.Material:
-    mat_name = f"CleanFaceMat_{state}"
+    mat_name = f"CleanFaceMatV2_{state}"
     existing = bpy.data.materials.get(mat_name)
     if existing is not None:
         return existing
@@ -225,7 +249,8 @@ def _make_face_material(state: str) -> bpy.types.Material:
     tex.image = _build_expression_image(state)
     tex.extension = "CLIP"
 
-    links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+    fac_in = mix.inputs.get("Fac") or mix.inputs.get("Factor") or mix.inputs[0]
+    links.new(tex.outputs["Alpha"], fac_in)
     links.new(transp.outputs["BSDF"], mix.inputs[1])
     links.new(em.outputs["Emission"], mix.inputs[2])
     links.new(tex.outputs["Color"], em.inputs["Color"])
@@ -271,7 +296,6 @@ def _make_sculpted_hoodie_torso(
     coll: bpy.types.Collection,
     outline_thickness: float,
 ) -> bpy.types.Object:
-    """Build a smoothly contoured A-line hoodie torso via bmesh loft (soft hem, tapered shoulders — zero boxiness)."""
     segs = 20
     bm = bmesh.new()
     rings: list[list] = []
@@ -323,17 +347,14 @@ def _make_capsule_limb(
     outline_thickness: float = 0.0075,
     segs: int = 16,
 ) -> bpy.types.Object:
-    """Smooth hemisphere-capped tapered capsule built in bmesh (zero sharp endcap seams or black elbow/knee rings)."""
     bm = bmesh.new()
     half_cyl = max(0.005, (length - r_top - r_bot) * 0.5)
     cap_rings = 4
     ring_specs: list[tuple[float, float]] = []
 
-    # Bottom hemisphere (from -half_cyl - r_bot up to -half_cyl)
     for k in range(1, cap_rings + 1):
         phi = -math.pi * 0.5 + (math.pi * 0.5) * (k / cap_rings)
         ring_specs.append((-half_cyl + r_bot * math.sin(phi), r_bot * math.cos(phi)))
-    # Top hemisphere (from +half_cyl up to +half_cyl + r_top)
     for k in range(0, cap_rings):
         phi = (math.pi * 0.5) * (k / cap_rings)
         ring_specs.append((half_cyl + r_top * math.sin(phi), r_top * math.cos(phi)))
@@ -349,17 +370,14 @@ def _make_capsule_limb(
             ring.append(bm.verts.new((r * math.cos(ang), r * math.sin(ang), z)))
         rings.append(ring)
 
-    # Bottom pole fan
     for i in range(segs):
         ni = (i + 1) % segs
         bm.faces.new((bot_pole, rings[0][ni], rings[0][i]))
-    # Body quads
     for ri in range(len(rings) - 1):
         r0, r1 = rings[ri], rings[ri + 1]
         for i in range(segs):
             ni = (i + 1) % segs
             bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
-    # Top pole fan
     for i in range(segs):
         ni = (i + 1) % segs
         bm.faces.new((rings[-1][i], rings[-1][ni], top_pole))
@@ -380,6 +398,66 @@ def _make_capsule_limb(
     return obj
 
 
+def _make_curved_face_patch(
+    name: str,
+    s: float,
+    mat: bpy.types.Material,
+    parent: bpy.types.Object,
+    coll: bpy.types.Collection,
+) -> bpy.types.Object:
+    """Analytical curved spherical decal hugging 4.5mm outside the front head ellipsoid (zero cheek detachment at 3/4 angles)."""
+    bm = bmesh.new()
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    nx, nz = 10, 10
+    rx = 0.196 * s + 0.0045 * s
+    ry = 0.184 * s + 0.0045 * s
+    rz = 0.204 * s + 0.0045 * s
+    z_center = 0.196 * s
+    max_theta = math.radians(40.0)
+    max_phi = math.radians(36.0)
+
+    grid: list[list] = []
+    for iz in range(nz + 1):
+        v = iz / nz
+        phi = (v - 0.5) * 2.0 * max_phi
+        cp, sp = math.cos(phi), math.sin(phi)
+        row = []
+        for ix in range(nx + 1):
+            u = ix / nx
+            theta = (u - 0.5) * 2.0 * max_theta
+            x = rx * math.sin(theta) * cp
+            y = -ry * math.cos(theta) * cp
+            z = z_center + rz * sp
+            row.append(bm.verts.new((x, y, z)))
+        grid.append(row)
+
+    for iz in range(nz):
+        for ix in range(nx):
+            face = bm.faces.new((grid[iz][ix], grid[iz][ix + 1], grid[iz + 1][ix + 1], grid[iz + 1][ix]))
+            uvs = (
+                (ix / nx, iz / nz),
+                ((ix + 1) / nx, iz / nz),
+                ((ix + 1) / nx, (iz + 1) / nz),
+                (ix / nx, (iz + 1) / nz),
+            )
+            for loop, uv in zip(face.loops, uvs):
+                loop[uv_layer].uv = uv
+
+    mesh = bpy.data.meshes.new(f"{name}_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, mesh)
+    coll.objects.link(obj)
+    obj.data.materials.append(mat)
+    _smooth(obj)
+    if hasattr(obj, "visible_shadow"):
+        obj.visible_shadow = False
+    obj.parent = parent
+    obj.location = (0.0, 0.0, 0.0)
+    return obj
+
+
 def _make_curved_hoodie_logo(
     name: str,
     s: float,
@@ -389,9 +467,8 @@ def _make_curved_hoodie_logo(
     logo_mat: bpy.types.Material,
     parent: bpy.types.Object,
     coll: bpy.types.Collection,
-    offset: float = 0.0042,
+    offset: float = 0.0044,
 ) -> bpy.types.Object:
-    """Analytical curved decal grid hugging the exact lofted hoodie surface (zero SHRINKWRAP/SOLIDIFY distortion)."""
     bm = bmesh.new()
     uv_layer = bm.loops.layers.uv.new("UVMap")
     nx, nz = 10, 10
@@ -409,7 +486,6 @@ def _make_curved_hoodie_logo(
         row = []
         for ix in range(nx + 1):
             u = ix / nx
-            # Back view (+Y facing viewer): screen-left is +X; Front view (-Y facing viewer): screen-left is -X
             x_local = (half - size * u) if is_back else (-half + size * u)
             ratio = min(0.95, abs(x_local) / max(rx, 1e-5))
             y_surf = ry * ((1.0 - (ratio ** exp_inv)) ** (0.88 * 0.5))
@@ -423,7 +499,6 @@ def _make_curved_hoodie_logo(
             v10 = grid_verts[iz][ix + 1]
             v11 = grid_verts[iz + 1][ix + 1]
             v01 = grid_verts[iz + 1][ix]
-            # Face normal points outward (+Y for back, -Y for front)
             face = bm.faces.new((v00, v10, v11, v01))
             uvs = (
                 (ix / nx, iz / nz),
@@ -444,6 +519,89 @@ def _make_curved_hoodie_logo(
     _smooth(obj)
     if hasattr(obj, "visible_shadow"):
         obj.visible_shadow = False
+    obj.parent = parent
+    obj.location = (0.0, 0.0, 0.0)
+    return obj
+
+
+def _make_hair_lock(
+    name: str,
+    root_pt: tuple[float, float, float],
+    tip_pt: tuple[float, float, float],
+    mid_bend: tuple[float, float, float],
+    base_r: float,
+    mat: bpy.types.Material,
+    parent: bpy.types.Object,
+    coll: bpy.types.Collection,
+    outline_t: float,
+    segs: int = 10,
+    rings: int = 6,
+) -> bpy.types.Object:
+    """Analytical quadratic-Bezier sculpted hair lock from explicit scalp root to outward tip (never pokes into skull)."""
+    p0 = Vector(root_pt)
+    p2 = Vector(tip_pt)
+    p1 = (p0 + p2) * 0.5 + Vector(mid_bend)
+
+    chord = p2 - p0
+    if chord.length < 1e-5:
+        chord = Vector((0.0, 0.0, 1.0))
+    else:
+        chord.normalize()
+    ref = Vector((0.0, 0.0, 1.0)) if abs(chord.z) < 0.85 else Vector((1.0, 0.0, 0.0))
+
+    bm = bmesh.new()
+    ring_verts: list[list] = []
+    for k in range(rings):
+        t = k / float(rings)
+        pos = ((1.0 - t) ** 2) * p0 + 2.0 * (1.0 - t) * t * p1 + (t ** 2) * p2
+        tan = 2.0 * (1.0 - t) * (p1 - p0) + 2.0 * t * (p2 - p1)
+        if tan.length < 1e-6:
+            tan = chord
+        else:
+            tan.normalize()
+        side = tan.cross(ref)
+        if side.length < 1e-6:
+            side = tan.cross(Vector((0.0, 1.0, 0.0)))
+        side.normalize()
+        binorm = side.cross(tan).normalized()
+
+        # Sleek slightly flattened anime lock taper
+        r = base_r * max(0.08, (1.0 - t) ** 0.72)
+        if k == 0:
+            r *= 0.88
+        ring = []
+        for i in range(segs):
+            ang = (math.tau * i) / segs
+            offset_v = side * (r * 1.15 * math.cos(ang)) + binorm * (r * 0.78 * math.sin(ang))
+            ring.append(bm.verts.new(pos + offset_v))
+        ring_verts.append(ring)
+
+    root_cap = bm.verts.new(p0)
+    tip_cap = bm.verts.new(p2)
+
+    for i in range(segs):
+        ni = (i + 1) % segs
+        bm.faces.new((root_cap, ring_verts[0][ni], ring_verts[0][i]))
+    for k in range(rings - 1):
+        r0, r1 = ring_verts[k], ring_verts[k + 1]
+        for i in range(segs):
+            ni = (i + 1) % segs
+            bm.faces.new((r0[i], r0[ni], r1[ni], r1[i]))
+    for i in range(segs):
+        ni = (i + 1) % segs
+        bm.faces.new((ring_verts[-1][i], ring_verts[-1][ni], tip_cap))
+
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(f"{name}_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    obj = bpy.data.objects.new(name, mesh)
+    coll.objects.link(obj)
+    obj.data.materials.append(mat)
+    _smooth(obj)
+    if outline_t > 0:
+        add_outline(obj, thickness=outline_t)
     obj.parent = parent
     obj.location = (0.0, 0.0, 0.0)
     return obj
@@ -515,60 +673,115 @@ def _build_hair(
     hair_mat: bpy.types.Material,
     head_pivot: bpy.types.Object,
     coll: bpy.types.Collection,
+    hair_var: float = 0.0,
 ) -> None:
-    """Clean stylized hair matching 'In Your Shoes' (snug crown tuft for Hero, smooth varied caps for crowd)."""
-    outline_t = 0.0075 * s
+    """Build unique Hero signature windswept-crest hairstyle or 12 distinct varied crowd hairstyles."""
+    outline_t = 0.0072 * s
+    vmul = 1.0 + 0.06 * hair_var
+    mirror = -1.0 if hair_var < -0.35 else 1.0
 
-    if style == "spiky_tuft":
+    def _sc(pt: tuple[float, float, float]) -> tuple[float, float, float]:
+        return (pt[0] * s, pt[1] * s, pt[2] * s)
+
+    if style in ("hero_signature", "spiky_tuft"):
+        # Snug smooth crown cap hugging top & upper-back of head
         _make_sphere_part(
-            f"{name}_HairCrown",
-            (0.0, 0.015 * s, 0.342 * s),
-            (0.205 * s, 0.215 * s, 0.130 * s),
+            f"{name}_HairCap",
+            (0.0, 0.022 * s, 0.282 * s),
+            (0.414 * s, 0.388 * s, 0.280 * s),
             hair_mat,
             head_pivot,
             coll,
             outline_thickness=outline_t,
-            segments=18,
-            rings=12,
+            segments=20,
+            rings=14,
         )
-        bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.050 * s, radius2=0.0, depth=0.115 * s, location=(0.0, 0.0, 0.0))
-        tuft = bpy.context.active_object
-        tuft.name = f"{name}_HairFrontTuft"
-        _link_to(tuft, coll)
-        tuft.data.materials.append(hair_mat)
-        _smooth(tuft)
-        add_outline(tuft, thickness=outline_t * 0.85)
-        tuft.parent = head_pivot
-        tuft.location = (0.0, -0.068 * s, 0.365 * s)
-        tuft.rotation_euler = (math.radians(-68.0), 0.0, 0.0)
-    elif style == "bowl_bob":
-        _make_sphere_part(f"{name}_HairDome", (0.0, 0.022 * s, 0.262 * s), (0.415 * s, 0.390 * s, 0.315 * s), hair_mat, head_pivot, coll, outline_t, 18, 12)
-        _make_tailored_box(f"{name}_HairBangs", (0.0, -0.118 * s, 0.312 * s), (0.31 * s, 0.14 * s, 0.095 * s), 0.025 * s, hair_mat, head_pivot, coll, outline_t * 0.8, 0)
-    elif style == "side_part":
-        _make_sphere_part(f"{name}_HairDome", (0.0, 0.020 * s, 0.280 * s), (0.405 * s, 0.382 * s, 0.270 * s), hair_mat, head_pivot, coll, outline_t, 18, 12)
-        _make_sphere_part(f"{name}_HairSweep", (-0.065 * s, -0.108 * s, 0.326 * s), (0.24 * s, 0.16 * s, 0.11 * s), hair_mat, head_pivot, coll, outline_t * 0.8, 14, 10)
-    elif style == "curly_puffs":
-        _make_sphere_part(f"{name}_HairDome", (0.0, 0.025 * s, 0.276 * s), (0.405 * s, 0.382 * s, 0.272 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
-        for idx, (ox, oy, oz) in enumerate(((-0.14, -0.02, 0.328), (0.0, -0.05, 0.365), (0.14, -0.02, 0.328))):
-            _make_sphere_part(f"{name}_HairPuff_{idx}", (ox * s, oy * s, oz * s), (0.14 * s, 0.14 * s, 0.14 * s), hair_mat, head_pivot, coll, outline_t * 0.75, 12, 8)
-    elif style == "twin_buns":
-        _make_sphere_part(f"{name}_HairDome", (0.0, 0.022 * s, 0.272 * s), (0.405 * s, 0.382 * s, 0.272 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        # Asymmetric swept layered bangs curving cleanly OUTSIDE forehead above eyebrows (Z >= 0.280)
+        bang_specs = (
+            ((-0.090, -0.090, 0.372), (-0.160, -0.172, 0.282), (-0.024, -0.044, 0.012), 0.046),
+            ((-0.040, -0.110, 0.386), (0.055, -0.195, 0.288), (0.008, -0.052, 0.016), 0.052),
+            ((0.042, -0.108, 0.382), (0.140, -0.180, 0.284), (0.022, -0.045, 0.012), 0.046),
+            ((0.105, -0.080, 0.365), (0.188, -0.138, 0.272), (0.026, -0.036, 0.008), 0.038),
+        )
+        for idx, (r_pt, t_pt, b_pt, rad) in enumerate(bang_specs):
+            _make_hair_lock(f"{name}_HeroBang_{idx}", _sc(r_pt), _sc(t_pt), _sc(b_pt), rad * s, hair_mat, head_pivot, coll, outline_t * 0.8)
+
+        # Signature windswept protagonist double-crest wave on top crown (iconic front & back silhouette!)
+        _make_hair_lock(f"{name}_HeroCrestMain", _sc((-0.020, -0.030, 0.392)), _sc((0.145, 0.055, 0.495)), _sc((0.020, -0.020, 0.048)), 0.054 * s, hair_mat, head_pivot, coll, outline_t * 0.85)
+        _make_hair_lock(f"{name}_HeroCrestSub", _sc((-0.058, 0.020, 0.388)), _sc((-0.155, 0.072, 0.460)), _sc((-0.022, 0.012, 0.036)), 0.042 * s, hair_mat, head_pivot, coll, outline_t * 0.80)
+
+        # Clean tapered sideburns + outward-curving nape flicks for stylish back view
         for side, sx in (("L", -1.0), ("R", 1.0)):
-            _make_sphere_part(f"{name}_HairBun_{side}", (sx * 0.195 * s, 0.04 * s, 0.335 * s), (0.13 * s, 0.13 * s, 0.13 * s), hair_mat, head_pivot, coll, outline_t * 0.8, 12, 8)
-    else:
-        _make_sphere_part(f"{name}_HairDome", (0.0, 0.022 * s, 0.275 * s), (0.405 * s, 0.382 * s, 0.268 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
-        _make_tailored_box(f"{name}_HairFringe", (0.0, -0.122 * s, 0.326 * s), (0.28 * s, 0.12 * s, 0.085 * s), 0.02 * s, hair_mat, head_pivot, coll, outline_t * 0.75, 0)
+            _make_hair_lock(f"{name}_Sideburn_{side}", _sc((sx * 0.184, -0.012, 0.268)), _sc((sx * 0.194, -0.052, 0.145)), _sc((sx * 0.022, -0.014, 0.0)), 0.030 * s, hair_mat, head_pivot, coll, outline_t * 0.72)
+            _make_hair_lock(f"{name}_NapeFlick_{side}", _sc((sx * 0.095, 0.148, 0.192)), _sc((sx * 0.148, 0.208, 0.112)), _sc((sx * 0.022, 0.026, -0.004)), 0.036 * s, hair_mat, head_pivot, coll, outline_t * 0.75)
+        _make_hair_lock(f"{name}_NapeCenter", _sc((0.0, 0.166, 0.188)), _sc((0.0, 0.228, 0.105)), _sc((0.0, 0.030, -0.004)), 0.042 * s, hair_mat, head_pivot, coll, outline_t * 0.75)
+
+    elif style == "messy_sweep":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.02 * s, 0.28 * s), (0.41 * s * vmul, 0.385 * s, 0.272 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        for idx, (rx, tx, tz) in enumerate(((-0.08, -0.02, 0.295), (0.0, 0.08, 0.290), (0.08, 0.16, 0.285))):
+            _make_hair_lock(f"{name}_MS_{idx}", _sc((mirror * rx, -0.10, 0.375)), _sc((mirror * tx, -0.188, tz)), _sc((0.0, -0.042, 0.012)), 0.044 * s, hair_mat, head_pivot, coll, outline_t * 0.75)
+
+    elif style == "bowl_bob":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.024 * s, 0.258 * s), (0.425 * s * vmul, 0.398 * s, 0.325 * s), hair_mat, head_pivot, coll, outline_t, 18, 12)
+        _make_tailored_box(f"{name}_HBangs", (0.0, -0.125 * s, 0.314 * s), (0.315 * s, 0.135 * s, 0.092 * s), 0.025 * s, hair_mat, head_pivot, coll, outline_t * 0.75, 0)
+
+    elif style == "side_part":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.020 * s, 0.280 * s), (0.405 * s, 0.382 * s, 0.268 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        _make_sphere_part(f"{name}_HSweep", (mirror * -0.068 * s, -0.112 * s, 0.332 * s), (0.26 * s * vmul, 0.16 * s, 0.115 * s), hair_mat, head_pivot, coll, outline_t * 0.75, 14, 10)
+
+    elif style == "curly_afro":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.022 * s, 0.285 * s), (0.415 * s, 0.390 * s, 0.280 * s), hair_mat, head_pivot, coll, outline_t, 14, 10)
+        puffs = ((-0.16, -0.03, 0.33), (-0.07, -0.09, 0.37), (0.06, -0.09, 0.38), (0.16, -0.03, 0.33), (-0.12, 0.09, 0.36), (0.12, 0.09, 0.36), (0.0, 0.02, 0.41))
+        for idx, (ox, oy, oz) in enumerate(puffs):
+            _make_sphere_part(f"{name}_HPuff_{idx}", (ox * s, oy * s, oz * s), (0.145 * s * vmul, 0.145 * s, 0.145 * s), hair_mat, head_pivot, coll, outline_t * 0.7, 10, 8)
+
+    elif style == "twin_buns":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.022 * s, 0.275 * s), (0.405 * s, 0.382 * s, 0.268 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        for side, sx in (("L", -1.0), ("R", 1.0)):
+            _make_sphere_part(f"{name}_HBun_{side}", (sx * 0.205 * s, 0.03 * s, 0.345 * s), (0.142 * s * vmul, 0.142 * s, 0.142 * s), hair_mat, head_pivot, coll, outline_t * 0.8, 12, 8)
+
+    elif style == "high_ponytail":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.022 * s, 0.278 * s), (0.408 * s, 0.385 * s, 0.270 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        _make_hair_lock(f"{name}_Pony", _sc((0.0, 0.162, 0.338)), _sc((0.0, 0.318, 0.165)), _sc((0.0, 0.088, 0.056)), 0.064 * s * vmul, hair_mat, head_pivot, coll, outline_t * 0.8)
+
+    elif style == "buzz_fade":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.015 * s, 0.305 * s), (0.375 * s, 0.355 * s, 0.215 * s * vmul), hair_mat, head_pivot, coll, outline_t, 16, 10)
+
+    elif style == "long_wavy":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.025 * s, 0.270 * s), (0.415 * s, 0.392 * s, 0.295 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        for side, sx in (("L", -1.0), ("R", 1.0)):
+            _make_capsule_limb(f"{name}_SideLock_{side}", (sx * 0.190 * s, 0.01 * s, 0.155 * s), 0.048 * s, 0.036 * s, 0.24 * s * vmul, hair_mat, head_pivot, coll, outline_t * 0.75, 10)
+        _make_tailored_box(f"{name}_BackDrape", (0.0, 0.162 * s, 0.165 * s), (0.32 * s, 0.095 * s, 0.24 * s), 0.032 * s, hair_mat, head_pivot, coll, outline_t * 0.75, 0)
+
+    elif style == "pompadour":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.020 * s, 0.285 * s), (0.395 * s, 0.375 * s, 0.255 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        wave = _make_tailored_box(f"{name}_PompWave", (0.0, -0.075 * s, 0.390 * s), (0.21 * s, 0.25 * s * vmul, 0.125 * s), 0.042 * s, hair_mat, head_pivot, coll, outline_t * 0.85, 1)
+        wave.rotation_euler = (math.radians(-18.0), 0.0, 0.0)
+
+    elif style == "top_knot":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.018 * s, 0.285 * s), (0.398 * s, 0.375 * s, 0.255 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        _make_sphere_part(f"{name}_TopBun", (0.0, 0.055 * s, 0.435 * s), (0.145 * s * vmul, 0.145 * s, 0.135 * s), hair_mat, head_pivot, coll, outline_t * 0.8, 12, 8)
+
+    elif style == "wavy_part":
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.022 * s, 0.278 * s), (0.410 * s, 0.388 * s, 0.272 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        for side, sx in (("L", -1.0), ("R", 1.0)):
+            _make_hair_lock(f"{name}_Curtain_{side}", _sc((sx * 0.045, -0.115, 0.378)), _sc((sx * 0.175, -0.158, 0.265)), _sc((sx * 0.032, -0.042, 0.012)), 0.046 * s * vmul, hair_mat, head_pivot, coll, outline_t * 0.75)
+
+    else:  # fluffy_crop
+        _make_sphere_part(f"{name}_HDome", (0.0, 0.022 * s, 0.282 * s), (0.410 * s, 0.385 * s, 0.270 * s), hair_mat, head_pivot, coll, outline_t, 16, 10)
+        for idx, (ox, oy, oz) in enumerate(((-0.11, -0.10, 0.35), (0.0, -0.12, 0.365), (0.11, -0.10, 0.35), (0.0, 0.0, 0.395))):
+            _make_sphere_part(f"{name}_Crop_{idx}", (ox * s, oy * s, oz * s), (0.145 * s * vmul, 0.135 * s, 0.115 * s), hair_mat, head_pivot, coll, outline_t * 0.72, 10, 8)
 
 
-def _build_glasses(name: str, s: float, head_pivot: bpy.types.Object, coll: bpy.types.Collection) -> None:
+def _build_glasses(name: str, s: float, head_pivot: bpy.types.Object, coll: bpy.types.Collection, square: bool = False) -> None:
     frame_mat = make_outline_mat(f"{name}_GlassesFrame", "#111622")
     gy = -(0.188 * s + 0.015 * s)
-    gz = 0.218 * s
+    gz = 0.210 * s
     for side, sx in (("L", -1.0), ("R", 1.0)):
         bpy.ops.mesh.primitive_torus_add(
             major_radius=0.048 * s,
             minor_radius=0.0065 * s,
-            major_segments=18,
+            major_segments=4 if square else 18,
             minor_segments=6,
             location=(0.0, 0.0, 0.0),
         )
@@ -578,7 +791,7 @@ def _build_glasses(name: str, s: float, head_pivot: bpy.types.Object, coll: bpy.
         rim.data.materials.append(frame_mat)
         rim.parent = head_pivot
         rim.location = (sx * 0.066 * s, gy, gz)
-        rim.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+        rim.rotation_euler = (math.radians(90.0), math.radians(45.0 if square else 0.0), 0.0)
 
     bpy.ops.mesh.primitive_cylinder_add(vertices=8, radius=0.0055 * s, depth=0.038 * s, location=(0.0, 0.0, 0.0))
     bridge = bpy.context.active_object
@@ -590,17 +803,25 @@ def _build_glasses(name: str, s: float, head_pivot: bpy.types.Object, coll: bpy.
     bridge.rotation_euler = (0.0, math.radians(90.0), 0.0)
 
 
+def _build_mustache(name: str, s: float, hair_mat: bpy.types.Material, head_pivot: bpy.types.Object, coll: bpy.types.Collection) -> None:
+    gy = -(0.184 * s + 0.014 * s)
+    gz = 0.155 * s
+    for side, sx in (("L", -1.0), ("R", 1.0)):
+        stache = _make_sphere_part(f"{name}_Stache_{side}", (sx * 0.032 * s, gy, gz), (0.072 * s, 0.032 * s, 0.032 * s), hair_mat, head_pivot, coll, 0.005 * s, 10, 8)
+        stache.rotation_euler = (0.0, math.radians(sx * 16.0), 0.0)
+
+
 def create_character(
     name: str,
     height: float = 1.25,
-    shirt_hex: str = "#34CE74",
+    shirt_hex: str = "#34D87A",
     pants_hex: str = "#35507A",
-    hair_hex: str = "#1C1B20",
+    hair_hex: str = "#1A1E2B",
     skin_hex: str = "#FFFFFF",
     level_text: str = "900",
     has_red_bracelet: bool = False,
     has_belt: bool = False,
-    hair_style: str = "spiky_tuft",
+    hair_style: str = "hero_signature",
     has_glasses: bool = False,
     location: tuple[float, float, float] = (0.0, 0.0, 0.0),
     camera_obj: bpy.types.Object | None = None,
@@ -608,8 +829,11 @@ def create_character(
     has_hoodie: bool = True,
     logo_path: str | Path | None = None,
     single_expression: str | None = None,
+    hair_var: float = 0.0,
+    has_mustache: bool = False,
+    square_glasses: bool = False,
 ) -> dict:
-    """Create a sculpted, slender 'In Your Shoes' cartoon character rig with soft-stepped cel shading."""
+    """Create a sculpted, slender stylized character rig with curved face decals, unique hair & curved hoodie logo."""
     coll = bpy.data.collections.new(f"Char_{name}")
     bpy.context.scene.collection.children.link(coll)
 
@@ -619,17 +843,17 @@ def create_character(
     skin_mat = make_toon_mat(
         f"{name}_Skin",
         skin_hex,
-        "#CBD5E6" if skin_hex.upper() == "#FFFFFF" else _darken_hex(skin_hex, 0.84),
-        threshold=0.35,
+        "#CBD6E8" if skin_hex.upper() == "#FFFFFF" else _darken_hex(skin_hex, 0.84),
+        threshold=0.33,
         softness=0.14,
     )
-    shirt_mat = make_toon_mat(f"{name}_Shirt", shirt_hex, _darken_hex(shirt_hex, 0.68), threshold=0.35, softness=0.10)
-    pocket_mat = make_toon_mat(f"{name}_Pocket", _darken_hex(shirt_hex, 0.90), _darken_hex(shirt_hex, 0.62), threshold=0.35, softness=0.10)
-    pants_mat = make_toon_mat(f"{name}_Pants", pants_hex, _darken_hex(pants_hex, 0.65), threshold=0.36, softness=0.10)
-    hair_mat = make_toon_mat(f"{name}_Hair", hair_hex, _darken_hex(hair_hex, 0.58), threshold=0.36, softness=0.10)
-    shoe_mat = make_toon_mat(f"{name}_Shoe", shoe_hex, _darken_hex(shoe_hex, 0.65), threshold=0.38, softness=0.10)
-    sole_mat = make_toon_mat(f"{name}_Sole", "#F8FAFC", "#CBD5E1", threshold=0.40, softness=0.10)
-    string_mat = make_toon_mat(f"{name}_String", "#F8FAFC", "#CBD5E1", threshold=0.40, softness=0.10)
+    shirt_mat = make_toon_mat(f"{name}_Shirt", shirt_hex, _darken_hex(shirt_hex, 0.68), threshold=0.34, softness=0.10)
+    pocket_mat = make_toon_mat(f"{name}_Pocket", _darken_hex(shirt_hex, 0.90), _darken_hex(shirt_hex, 0.62), threshold=0.34, softness=0.10)
+    pants_mat = make_toon_mat(f"{name}_Pants", pants_hex, _darken_hex(pants_hex, 0.65), threshold=0.35, softness=0.10)
+    hair_mat = make_toon_mat(f"{name}_Hair", hair_hex, _darken_hex(hair_hex, 0.60), threshold=0.35, softness=0.10)
+    shoe_mat = make_toon_mat(f"{name}_Shoe", shoe_hex, _darken_hex(shoe_hex, 0.65), threshold=0.36, softness=0.10)
+    sole_mat = make_toon_mat(f"{name}_Sole", "#F8FAFC", "#CBD5E1", threshold=0.38, softness=0.10)
+    string_mat = make_toon_mat(f"{name}_String", "#F8FAFC", "#CBD5E1", threshold=0.38, softness=0.10)
 
     root = bpy.data.objects.new(f"{name}_Root", None)
     root.empty_display_type = "ARROWS"
@@ -638,12 +862,9 @@ def create_character(
     root.location = location
 
     hip = _make_pivot(f"{name}_Hip", (0.0, 0.0, 0.49 * s), root, coll)
-
-    # Sculpted contoured A-line hoodie torso
     _make_sculpted_hoodie_torso(f"{name}_Torso", s, shirt_mat, hip, coll, outline_t)
 
     if has_hoodie:
-        # Soft ribbed waist hem band
         bpy.ops.mesh.primitive_torus_add(
             major_radius=0.122 * s,
             minor_radius=0.017 * s,
@@ -662,11 +883,10 @@ def create_character(
         hem.parent = hip
         hem.location = (0.0, 0.0, 0.015 * s)
 
-        # Clean kangaroo pocket on lower front
         _make_tailored_box(
             f"{name}_Pocket",
-            (0.0, -0.078 * s, 0.088 * s),
-            (0.175 * s, 0.038 * s, 0.100 * s),
+            (0.0, -0.078 * s, 0.086 * s),
+            (0.175 * s, 0.036 * s, 0.098 * s),
             bevel_width=0.014 * s,
             mat=pocket_mat,
             parent=hip,
@@ -674,7 +894,6 @@ def create_character(
             outline_thickness=outline_t * 0.6,
             subsurf=0,
         )
-        # Sleek draped hood sitting high on upper back shoulders (leaves full mid-back clear for big logo!)
         hood = _make_tailored_box(
             f"{name}_DrapedHood",
             (0.0, 0.084 * s, 0.348 * s),
@@ -708,10 +927,10 @@ def create_character(
         for side, sx in (("L", -1.0), ("R", 1.0)):
             _make_capsule_limb(
                 f"{name}_Drawstring_{side}",
-                (sx * 0.052 * s, -0.092 * s, 0.332 * s),
+                (sx * 0.056 * s, -0.092 * s, 0.336 * s),
                 0.006 * s,
                 0.006 * s,
-                0.075 * s,
+                0.072 * s,
                 string_mat,
                 hip,
                 coll,
@@ -719,31 +938,30 @@ def create_character(
                 segs=8,
             )
 
-    # Analytical curved hoodie logo decals (crisp, zero SHRINKWRAP distortion, larger on back)
     if logo_path is not None:
         logo_mat = make_logo_decal_mat(f"{name}_HoodieLogoMat", logo_path)
         if logo_mat is not None:
             _make_curved_hoodie_logo(
                 f"{name}_BackLogo",
                 s=s,
-                size=0.220 * s,
-                z_center=0.174 * s,
+                size=0.228 * s,
+                z_center=0.176 * s,
                 is_back=True,
                 logo_mat=logo_mat,
                 parent=hip,
                 coll=coll,
-                offset=0.0042,
+                offset=0.0044,
             )
             _make_curved_hoodie_logo(
                 f"{name}_FrontLogo",
                 s=s,
-                size=0.128 * s,
-                z_center=0.218 * s,
+                size=0.145 * s,
+                z_center=0.224 * s,
                 is_back=False,
                 logo_mat=logo_mat,
                 parent=hip,
                 coll=coll,
-                offset=0.0042,
+                offset=0.0044,
             )
 
     if has_belt:
@@ -752,7 +970,6 @@ def create_character(
         buckle_mat = make_emission_mat(f"{name}_Buckle", "#FDE047", strength=1.2)
         _make_tailored_box(f"{name}_BeltBuckle", (0.0, -0.095 * s, 0.03 * s), (0.085 * s, 0.03 * s, 0.065 * s), 0.008 * s, buckle_mat, hip, coll, outline_t * 0.45, 0)
 
-    # Smooth slightly-ovoid white head (~33% of height, soft crescent shadow)
     head_pivot = _make_pivot(f"{name}_HeadPivot", (0.0, 0.0, 0.388 * s), hip, coll)
     head = _make_sphere_part(
         f"{name}_Head",
@@ -767,31 +984,22 @@ def create_character(
         subsurf=1,
     )
 
-    _build_hair(name, hair_style, s, hair_mat, head_pivot, coll)
+    _build_hair(name, hair_style, s, hair_mat, head_pivot, coll, hair_var=hair_var)
     if has_glasses:
-        _build_glasses(name, s, head_pivot, coll)
+        _build_glasses(name, s, head_pivot, coll, square=square_glasses)
+    if has_mustache:
+        _build_mustache(name, s, hair_mat, head_pivot, coll)
 
+    # Analytical curved spherical face decals (flush at 4.5mm across curved cheeks from every camera angle)
     face_planes: dict[str, bpy.types.Object] = {}
-    face_y = -(0.184 * s + 0.011 * s)
     states_to_build = (single_expression,) if single_expression else EXPRESSION_STATES
     for state in states_to_build:
-        bpy.ops.mesh.primitive_plane_add(size=0.268 * s, location=(0.0, 0.0, 0.0))
-        plane = bpy.context.active_object
-        plane.name = f"{name}_Face_{state}"
-        plane.rotation_euler = (math.radians(90.0), 0.0, 0.0)
-        _link_to(plane, coll)
-        plane.data.materials.clear()
-        plane.data.materials.append(_make_face_material(state))
-        if hasattr(plane, "visible_shadow"):
-            plane.visible_shadow = False
-        plane.parent = head_pivot
-        plane.location = (0.0, face_y, 0.200 * s)
+        patch = _make_curved_face_patch(f"{name}_Face_{state}", s, _make_face_material(state), head_pivot, coll)
         visible = state == (single_expression or "neutral")
-        plane.hide_render = not visible
-        plane.hide_viewport = not visible
-        face_planes[state] = plane
+        patch.hide_render = not visible
+        patch.hide_viewport = not visible
+        face_planes[state] = patch
 
-    # Smooth hemisphere-capped tapered arms + neat white hands
     pivots = {"root": root, "hip": hip, "head": head_pivot}
     for side, sx in (("L", -1.0), ("R", 1.0)):
         sh_piv = _make_pivot(f"{name}_Shoulder_{side}", (sx * 0.155 * s, 0.0, 0.330 * s), hip, coll)
@@ -805,7 +1013,6 @@ def create_character(
         pivots[f"shoulder_{side.lower()}"] = sh_piv
         pivots[f"elbow_{side.lower()}"] = el_piv
 
-    # Smooth hemisphere-capped tapered jeans legs + crisp sneakers
     for side, sx in (("L", -1.0), ("R", 1.0)):
         leg_piv = _make_pivot(f"{name}_Hip_{side}", (sx * 0.066 * s, 0.0, 0.015 * s), hip, coll)
         _make_capsule_limb(f"{name}_UpperLeg_{side}", (0.0, 0.0, -0.115 * s), 0.046 * s, 0.042 * s, 0.275 * s, pants_mat, leg_piv, coll, outline_t * 0.80)
@@ -820,7 +1027,7 @@ def create_character(
     if level_text:
         level_obj = create_floating_level(
             str(level_text),
-            location=(0.0, 0.0, 0.52 * s),
+            location=(0.0, 0.0, 0.56 * s),
             color_hex="#FFFFFF",
             scale=0.30 * s,
             camera_obj=camera_obj,
