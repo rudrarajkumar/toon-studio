@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   INK_HEX,
+  addArchEdges,
   convertGlbToToon,
   createContactShadowMesh,
   createLevelBadge,
@@ -30,12 +31,52 @@ function mulberry32(seed) {
   };
 }
 
-function makeBox(w, h, d, mat, pos, castShadow = true, receiveShadow = true) {
+function makeBox(w, h, d, mat, pos, castShadow = true, receiveShadow = true, edges = true) {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   mesh.position.set(pos[0], pos[1], pos[2]);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = receiveShadow;
+  if (edges) addArchEdges(mesh, 24, '#141722', 0.86);
   return mesh;
+}
+
+function makeWaterTower(x, y, z) {
+  const g = new THREE.Group();
+  const woodMat = makeToonMat('#A87148');
+  const darkWood = makeToonMat('#6E472D');
+  const roofMat = makeToonMat('#4F5D75');
+  const tankG = new THREE.CylinderGeometry(3.1, 3.1, 4.6, 12);
+  const tank = new THREE.Mesh(tankG, woodMat);
+  tank.position.set(0, 6.2, 0);
+  tank.castShadow = true;
+  tank.receiveShadow = true;
+  addArchEdges(tank, 24, '#141722', 0.88);
+  g.add(tank);
+
+  for (const hy of [4.8, 6.2, 7.6]) {
+    const band = new THREE.Mesh(new THREE.TorusGeometry(3.14, 0.10, 6, 18), darkWood);
+    band.rotation.x = Math.PI * 0.5;
+    band.position.set(0, hy, 0);
+    g.add(band);
+  }
+
+  const roofG = new THREE.ConeGeometry(3.6, 2.5, 12);
+  const roof = new THREE.Mesh(roofG, roofMat);
+  roof.position.set(0, 9.75, 0);
+  roof.castShadow = true;
+  addArchEdges(roof, 24, '#141722', 0.88);
+  g.add(roof);
+
+  for (const [lx, lz] of [[-1.9, -1.9], [1.9, -1.9], [-1.9, 1.9], [1.9, 1.9]]) {
+    const leg = makeBox(0.38, 4.2, 0.38, darkWood, [lx, 2.1, lz]);
+    g.add(leg);
+  }
+  g.add(makeBox(4.4, 0.32, 0.28, darkWood, [0, 2.0, 1.9]));
+  g.add(makeBox(4.4, 0.32, 0.28, darkWood, [0, 2.0, -1.9]));
+  g.add(makeBox(0.28, 0.32, 4.4, darkWood, [1.9, 2.0, 0]));
+  g.add(makeBox(0.28, 0.32, 4.4, darkWood, [-1.9, 2.0, 0]));
+  g.position.set(x, y, z);
+  return g;
 }
 
 function makeSkyDome(horizonHex = '#EAF6FF', zenithHex = '#58B0F5') {
@@ -180,13 +221,13 @@ function makeSignTexture(text, bgHex = '#F59E0B') {
 export async function buildSkylineScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#D8EEFF', 82, 270);
-  scene.add(makeSkyDome('#EAF6FF', '#5AB0F5'));
+  scene.fog = new THREE.Fog('#CFE8FF', 135, 360);
+  scene.add(makeSkyDome('#E3F3FF', '#4FA6F0'));
 
-  const hemi = new THREE.HemisphereLight('#E0E6FC', '#C2C8E4', 2.05);
+  const hemi = new THREE.HemisphereLight('#C9D8F5', '#8D9BBE', 1.25);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#FFF8EC', 1.95);
+  const sun = new THREE.DirectionalLight('#FFF3DC', 1.85);
   sun.position.set(60, 88, 55);
   sun.target.position.set(0, 0, -65);
   sun.castShadow = true;
@@ -201,33 +242,32 @@ export async function buildSkylineScene() {
   scene.add(sun);
   scene.add(sun.target);
 
-  const groundMat = makeToonMat('#B5C0CE');
-  const roadMat = makeToonMat('#5E6B7D');
+  const groundMat = makeToonMat('#9BA8B8');
+  const roadMat = makeToonMat('#4F5C6E');
   const walkMat = makeSidewalkTileMat(2, 54);
   const stripeMat = new THREE.MeshBasicMaterial({ color: '#F8FAFC' });
-  const oceanMat = makeToonMat('#87CEFA');
-  const hillMat = makeToonMat('#A8D5BA');
-  const trunkMat = makeToonMat('#8B5A3C');
-  const leafGreen = makeToonMat('#4ADE80');
-  const leafPink = makeToonMat('#F9A8D4');
-  const poleMat = makeToonMat('#334155');
+  const oceanMat = makeToonMat('#6ABDF2');
+  const hillMat = makeToonMat('#89C49E');
+  const trunkMat = makeToonMat('#754B31');
+  const leafGreen = makeToonMat('#27AE60');
+  const leafPink = makeToonMat('#F472B6');
+  const poleMat = makeToonMat('#2A3648');
   const lampGlow = new THREE.MeshBasicMaterial({ color: '#FEF3C7' });
-  const brickOrange = makeToonMat('#E88B5A');
-  const brickCream = makeToonMat('#F2CFA5');
-  const glassTower = makeGlassMat('#D6F0FF', '#89C5F4', '#5897D8');
+  const brickOrange = makeToonMat('#DC7945');
+  const brickCream = makeToonMat('#E6B987');
   const winDay = makeRecessedWindowMat(false);
   const winWarm = makeRecessedWindowMat(true);
-  const trimWhite = makeToonMat('#F4EFE6');
-  const darkSteel = makeToonMat('#33475E');
-  const roofSlab = makeToonMat('#D8CFC2');
-  const awnRed = makeToonMat('#EF4444');
-  const awnBlue = makeToonMat('#3B82F6');
+  const trimWhite = makeToonMat('#EDE4D6');
+  const darkSteel = makeToonMat('#223044');
+  const roofSlab = makeToonMat('#CFC3B2');
+  const awnRed = makeToonMat('#DC2626');
+  const awnBlue = makeToonMat('#2563EB');
   const awnWht = makeToonMat('#F8FAFC');
-  const bridgeRed = makeToonMat('#DC2626');
-  const bridgeDeck = makeToonMat('#475569');
+  const bridgeRed = makeToonMat('#CC2222');
+  const bridgeDeck = makeToonMat('#3B485A');
 
-  scene.add(makeBox(340, 0.5, 270, groundMat, [0, -0.35, -95], false, true));
-  scene.add(makeBox(760, 0.4, 320, oceanMat, [0, -0.55, -365], false, false));
+  scene.add(makeBox(340, 0.5, 270, groundMat, [0, -0.35, -95], false, true, false));
+  scene.add(makeBox(760, 0.4, 320, oceanMat, [0, -0.55, -365], false, false, false));
   for (const [hx, hz, sx, sy] of [[-145, -470, 175, 24], [20, -495, 210, 30], [175, -475, 185, 22]]) {
     const hill = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), hillMat);
     hill.position.set(hx, -5, hz);
@@ -235,19 +275,19 @@ export async function buildSkylineScene() {
     scene.add(hill);
   }
 
-  scene.add(makeBox(16.4, 0.2, 260, roadMat, [0, -0.05, -95], false, true));
-  scene.add(makeBox(130, 0.2, 12, roadMat, [0, -0.04, -14], false, true));
-  scene.add(makeBox(5.6, 0.24, 195, walkMat, [-11.0, 0.08, -105], false, true));
-  scene.add(makeBox(5.6, 0.24, 195, walkMat, [11.0, 0.08, -105], false, true));
+  scene.add(makeBox(16.4, 0.2, 260, roadMat, [0, -0.05, -95], false, true, false));
+  scene.add(makeBox(130, 0.2, 12, roadMat, [0, -0.04, -14], false, true, false));
+  scene.add(makeBox(5.6, 0.24, 195, walkMat, [-11.0, 0.08, -105], false, true, true));
+  scene.add(makeBox(5.6, 0.24, 195, walkMat, [11.0, 0.08, -105], false, true, true));
 
   for (let dz = 12; dz >= -205; dz -= 9) {
     if (dz <= -8 && dz >= -21) continue;
-    scene.add(makeBox(0.28, 0.03, 3.8, stripeMat, [0, 0.07, dz], false, false));
-    scene.add(makeBox(0.18, 0.03, 2.8, stripeMat, [-4.1, 0.07, dz], false, false));
-    scene.add(makeBox(0.18, 0.03, 2.8, stripeMat, [4.1, 0.07, dz], false, false));
+    scene.add(makeBox(0.28, 0.03, 3.8, stripeMat, [0, 0.07, dz], false, false, false));
+    scene.add(makeBox(0.18, 0.03, 2.8, stripeMat, [-4.1, 0.07, dz], false, false, false));
+    scene.add(makeBox(0.18, 0.03, 2.8, stripeMat, [4.1, 0.07, dz], false, false, false));
   }
   for (const cx of [-6.0, -3.6, -1.2, 1.2, 3.6, 6.0]) {
-    scene.add(makeBox(1.0, 0.03, 3.4, stripeMat, [cx, 0.07, -21.8], false, false));
+    scene.add(makeBox(1.0, 0.03, 3.4, stripeMat, [cx, 0.07, -21.8], false, false, false));
   }
 
   // Left-side warm apartment storefronts with recessed windows & diagonal glass sheen
@@ -286,33 +326,40 @@ export async function buildSkylineScene() {
   const signMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('900') });
   scene.add(makeBox(2.4, 4.6, 0.34, signMat, [-12.55, 11.5, -32]));
 
-  // Right-side smooth diagonal-slash glass curtain-wall towers
+  // Right-side vivid cobalt diagonal-slash glass curtain-wall towers
   const rightSpecs = [
     [20.5, -30, 38],
     [20.5, -48, 30],
     [20.5, -82, 44],
   ];
   rightSpecs.forEach(([bx, bz, bh], ti) => {
-    scene.add(makeBox(13, bh, 15, glassTower, [bx, bh * 0.5, bz]));
-    scene.add(makeBox(13.4, 0.8, 15.4, darkSteel, [bx, bh + 0.45, bz]));
+    const towerGlass = makeGlassMat('#92D2FF', '#4AA4F0', '#2C76C6', 1, Math.max(2, Math.round(bh / 10)));
+    scene.add(makeBox(13, bh, 15, towerGlass, [bx, bh * 0.5, bz]));
+    scene.add(makeBox(13.5, 0.9, 15.5, darkSteel, [bx, bh + 0.45, bz]));
     scene.add(makeBox(4.4, 2.4, 4.4, roofSlab, [bx + 1.0, bh + 2.1, bz]));
     for (let fy = 5; fy < bh; fy += 4) {
-      scene.add(makeBox(13.14, 0.15, 15.14, darkSteel, [bx, fy, bz], false, false));
+      scene.add(makeBox(13.22, 0.28, 15.22, darkSteel, [bx, fy, bz], false, false));
     }
-    for (const vz of [bz - 4.8, bz - 1.6, bz + 1.6, bz + 4.8]) {
-      scene.add(makeBox(0.14, bh - 0.8, 0.14, darkSteel, [bx - 6.53, bh * 0.5, vz], false, false));
+    for (const vz of [bz - 5.0, bz - 1.7, bz + 1.7, bz + 5.0]) {
+      scene.add(makeBox(0.24, bh - 0.6, 0.24, darkSteel, [bx - 6.53, bh * 0.5, vz], false, false));
+    }
+    for (const vx of [bx - 3.6, bx, bx + 3.6]) {
+      scene.add(makeBox(0.24, bh - 0.6, 0.24, darkSteel, [vx, bh * 0.5, bz + 7.53], false, false));
     }
     for (const wy of [11, 19, 27]) {
       if (wy < bh - 3) {
-        const wz = bz + ((ti + wy) % 2 === 0 ? -3.2 : 3.2);
-        scene.add(makeBox(0.06, 3.5, 2.9, winWarm, [bx - 6.51, wy, wz], false, false));
+        const wz = bz + ((ti + wy) % 2 === 0 ? -3.35 : 3.35);
+        scene.add(makeBox(0.08, 3.4, 2.9, winWarm, [bx - 6.52, wy, wz], false, false));
       }
     }
-    scene.add(makeBox(0.22, 3.4, 12.4, winWarm, [bx - 6.52, 2.1, bz], false, true));
-    const bShadow = createContactShadowMesh(15.5, 17.5, 0.34);
+    scene.add(makeBox(0.24, 3.4, 12.4, winWarm, [bx - 6.52, 2.1, bz], false, true));
+    const bShadow = createContactShadowMesh(15.8, 17.8, 0.40);
     bShadow.position.set(bx, 0.04, bz);
     scene.add(bShadow);
   });
+
+  // Iconic cartoon wooden rooftop water tower visible in aerial & skyline shots
+  scene.add(makeWaterTower(20.5, 30.9, -48));
 
   // Red arched pedestrian bridge
   const brZ = -64;
@@ -375,14 +422,14 @@ export async function buildSkylineScene() {
   const allBldgs = [...validApts, ...validSkys];
 
   const rng = mulberry32(42);
-  const bldgTints = ['#F5B885', '#8EC5FA', '#F6D585', '#F09E82', '#AED2F0', '#F0D5B2', '#9AD9C8'];
+  const bldgTints = ['#E69C62', '#64ACEB', '#E8BA55', '#DE7D62', '#7BA8CE', '#D9B68E', '#5EB8A2'];
 
   const placeBldg = (bi, bx, bz, tall) => {
     const pool = (tall && validSkys.length) ? validSkys : allBldgs;
     const tint = bldgTints[bi % bldgTints.length];
     if (pool.length) {
       const inst = pool[bi % pool.length].clone(true);
-      convertGlbToToon(inst, tint, 0.35);
+      convertGlbToToon(inst, tint, 0.28, true);
       inst.position.set(bx, 0, bz);
       inst.rotation.y = (Math.PI * 0.5) * (bi % 4);
       const sm = 0.90 + rng() * 0.22;
@@ -392,7 +439,7 @@ export async function buildSkylineScene() {
       const h = (tall ? 38 : 20) + rng() * 12;
       scene.add(makeBox(12, h, 12, makeToonMat(tint), [bx, h * 0.5, bz]));
     }
-    const bShadow = createContactShadowMesh(14.5, 14.5, 0.30);
+    const bShadow = createContactShadowMesh(14.5, 14.5, 0.38);
     bShadow.position.set(bx, 0.04, bz);
     scene.add(bShadow);
   };
@@ -409,7 +456,7 @@ export async function buildSkylineScene() {
     }
   }
 
-  const carTints = ['#FACC15', '#FFD166', '#FACC15', '#38BDF8', '#EF476F', '#FACC15', '#34D399', '#FB923C'];
+  const carTints = ['#F5B800', '#E85D04', '#F5B800', '#2563EB', '#DC2626', '#EAB308', '#059669', '#EA580C'];
   const lanes = [-5.8, -2.0, 2.0, 5.8];
   for (let ci = 0; ci < 34; ci++) {
     const lIdx = ci % 4;
@@ -417,14 +464,14 @@ export async function buildSkylineScene() {
     const cz = -6 - Math.floor(ci / 4) * 15.5 - lIdx * 3.7;
     if (validCars.length) {
       const inst = validCars[ci % validCars.length].clone(true);
-      convertGlbToToon(inst, carTints[ci % carTints.length], 0.48);
+      convertGlbToToon(inst, carTints[ci % carTints.length], 0.38, true);
       inst.position.set(lx, 0.05, cz);
       inst.rotation.y = lIdx < 2 ? Math.PI : 0;
       scene.add(inst);
     } else {
       scene.add(makeBox(1.8, 1.3, 3.6, makeToonMat(carTints[ci % carTints.length]), [lx, 0.7, cz]));
     }
-    const cShadow = createContactShadowMesh(2.5, 4.8, 0.42);
+    const cShadow = createContactShadowMesh(2.6, 4.9, 0.50);
     cShadow.position.set(lx, 0.04, cz);
     scene.add(cShadow);
   }
@@ -455,13 +502,13 @@ export async function buildSkylineScene() {
 export async function buildAlleyScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#DCEFFF', 58, 195);
-  scene.add(makeSkyDome('#E6F5FF', '#55AEF7'));
+  scene.fog = new THREE.Fog('#D4ECFF', 95, 260);
+  scene.add(makeSkyDome('#E3F3FF', '#4FA6F0'));
 
-  const hemi = new THREE.HemisphereLight('#E0E6FC', '#C2C8E4', 2.05);
+  const hemi = new THREE.HemisphereLight('#C9D8F5', '#8D9BBE', 1.25);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#FFF8EC', 1.95);
+  const sun = new THREE.DirectionalLight('#FFF3DC', 1.85);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 2;
@@ -475,7 +522,7 @@ export async function buildAlleyScene() {
   scene.add(sun.target);
 
   const setAlleySun = (focusX, focusZ) => {
-    sun.position.set(focusX - 5.2, 24.0, focusZ + 12.0);
+    sun.position.set(focusX - 6.8, 20.0, focusZ + 11.5);
     sun.target.position.set(focusX, 0, focusZ);
     sun.target.updateMatrixWorld();
   };
@@ -487,25 +534,25 @@ export async function buildAlleyScene() {
   };
   setAlleySun(0, -4);
 
-  const rightBrick = makeBrickMat('#E8C6A3', '#D9B38E', '#B49176', 5.5, 3.6);
-  const leftBrick = makeBrickMat('#CCB1A4', '#BA9E90', '#90776E', 5.5, 3.6);
-  const trimMat = makeToonMat('#F0E6D6');
-  const shutterMat = makeToonMat('#1E9C7B');
-  const asphaltMat = makeToonMat('#75879E');
-  const curbMat = makeToonMat('#EAE4DA');
-  const boxMat = makeToonMat('#C99667');
-  const tapeMat = makeToonMat('#EBD8BC');
-  const ironMat = makeToonMat('#5E322C');
-  const pipeMat = makeToonMat('#64748B');
-  const dumpMat = makeToonMat('#4B6B4F');
-  const dumpRibMat = makeToonMat('#3C5740');
+  const rightBrick = makeBrickMat('#D3A47E', '#C08F6A', '#8E6850', 5.5, 3.6);
+  const leftBrick = makeBrickMat('#B9988A', '#A68375', '#745950', 5.5, 3.6);
+  const trimMat = makeToonMat('#E6DAC8');
+  const shutterMat = makeToonMat('#148264');
+  const asphaltMat = makeToonMat('#62738B');
+  const curbMat = makeToonMat('#DDD5C8');
+  const boxMat = makeToonMat('#BD8452');
+  const tapeMat = makeToonMat('#E6D0B0');
+  const ironMat = makeToonMat('#4E2822');
+  const pipeMat = makeToonMat('#526275');
+  const dumpMat = makeToonMat('#3B5C40');
+  const dumpRibMat = makeToonMat('#2D4731');
   const winDay = makeRecessedWindowMat(false);
   const winWarm = makeRecessedWindowMat(true);
-  const acMat = makeToonMat('#E8EDF4');
-  const potMat = makeToonMat('#D97742');
-  const leafMat = makeToonMat('#4ADE80');
+  const acMat = makeToonMat('#DAE1EB');
+  const potMat = makeToonMat('#C96432');
+  const leafMat = makeToonMat('#27AE60');
 
-  scene.add(makeBox(90, 0.3, 120, asphaltMat, [0, -0.15, -28], false, true));
+  scene.add(makeBox(90, 0.3, 120, asphaltMat, [0, -0.15, -28], false, true, false));
   scene.add(makeBox(0.45, 0.12, 16.5, curbMat, [-2.68, 0.05, -2.0], false, true));
   scene.add(makeBox(0.45, 0.12, 16.5, curbMat, [2.68, 0.05, -2.0], false, true));
   scene.add(makeBox(36, 0.12, 1.4, curbMat, [0, 0.05, -10.6], false, true));
@@ -632,14 +679,14 @@ export async function buildAlleyScene() {
   const skyTmpls = (await Promise.all(skyPool.map((u, i) => loadNormalizedGlb(loader, u, 28 + (i % 3) * 10)))).filter(Boolean);
 
   const skyPlacements = [
-    [-19.5, -34, '#F6C596', 1.0], [19.5, -34, '#9AC7F5', 1.0],
-    [-18.5, -54, '#F5D88E', 1.15], [18.5, -54, '#F2A68D', 1.15],
-    [-20.0, -76, '#B9D4EA', 1.30], [20.0, -76, '#EED8BE', 1.30],
+    [-19.5, -34, '#E8A56C', 1.0], [19.5, -34, '#6FA8EB', 1.0],
+    [-18.5, -54, '#E6BC5A', 1.15], [18.5, -54, '#DF856A', 1.15],
+    [-20.0, -76, '#7DAED9', 1.30], [20.0, -76, '#D9B68E', 1.30],
   ];
   skyPlacements.forEach(([bx, bz, tint, sm], i) => {
     if (skyTmpls.length) {
       const inst = skyTmpls[i % skyTmpls.length].clone(true);
-      convertGlbToToon(inst, tint, 0.35);
+      convertGlbToToon(inst, tint, 0.28, true);
       inst.position.set(bx, 0, bz);
       inst.rotation.y = (Math.PI * 0.5) * (i % 4);
       inst.scale.setScalar(sm);
