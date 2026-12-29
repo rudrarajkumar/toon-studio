@@ -99,15 +99,26 @@ function getWhiteSkinGradientMap() {
  * Counters warm post-grade without triggering bloom (threshold 1.04).
  */
 export function makeWhiteSkinMat() {
-  const key = 'white_skin_toi_v1';
+  const key = 'white_skin_toi_v2';
   if (_matCache.has(key)) return _matCache.get(key);
 
   const mat = new THREE.MeshToonMaterial({
-    color: new THREE.Color('#F5F8FF'),
+    color: new THREE.Color('#FFFFFF'),
     gradientMap: getWhiteSkinGradientMap(),
-    emissive: new THREE.Color('#B8C4E6'),
-    emissiveIntensity: 0.13,
   });
+  mat.customProgramCacheKey = () => 'toi_pure_white_skin_v2';
+  mat.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `#include <opaque_fragment>
+      float toiLum = dot(gl_FragColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+      float toiLit = smoothstep(0.18, 0.28, toiLum);
+      vec3 toiShadowCol = vec3(0.76, 0.81, 0.96);
+      // Compensates warmGradePass uWarmTint (1.045, 0.995, 0.915) -> neutral ~247-248 sRGB; lum=0.935 < bloom threshold 1.04
+      vec3 toiLitCol = vec3(0.89, 0.94, 1.02);
+      gl_FragColor.rgb = mix(toiShadowCol, toiLitCol, toiLit);`,
+    );
+  };
   _matCache.set(key, mat);
   return mat;
 }
