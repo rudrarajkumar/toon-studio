@@ -224,10 +224,10 @@ export async function buildSkylineScene() {
   scene.fog = new THREE.Fog('#CFE8FF', 135, 360);
   scene.add(makeSkyDome('#E3F3FF', '#4FA6F0'));
 
-  const hemi = new THREE.HemisphereLight('#D4E2FC', '#9AA9C8', 1.48);
+  const hemi = new THREE.HemisphereLight('#C9D8F5', '#8D9BBE', 1.25);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#FFF5E0', 2.05);
+  const sun = new THREE.DirectionalLight('#FFF3DC', 1.85);
   sun.position.set(60, 88, 55);
   sun.target.position.set(0, 0, -65);
   sun.castShadow = true;
@@ -505,10 +505,10 @@ export async function buildAlleyScene() {
   scene.fog = new THREE.Fog('#D4ECFF', 95, 260);
   scene.add(makeSkyDome('#E3F3FF', '#4FA6F0'));
 
-  const hemi = new THREE.HemisphereLight('#D4E2FC', '#9AA9C8', 1.48);
+  const hemi = new THREE.HemisphereLight('#C9D8F5', '#8D9BBE', 1.25);
   scene.add(hemi);
 
-  const sun = new THREE.DirectionalLight('#FFF5E0', 2.05);
+  const sun = new THREE.DirectionalLight('#FFF3DC', 1.85);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.near = 2;
