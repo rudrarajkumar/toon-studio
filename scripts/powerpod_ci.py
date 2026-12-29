@@ -404,7 +404,8 @@ def select_eligible_offers(
         storage_per_gb_month = float(offer.get("npr_storage_per_gb_month") or 0.0)
         return hourly + (storage_per_gb_month * float(disk_gb) * 2.0 / 30.0) + _estimate_transfer_penalty(offer)
 
-    eligible.sort(key=_est_reserve)
+    deprioritized = {164784128099868}
+    eligible.sort(key=lambda o: (1 if int(o["id"]) in deprioritized else 0, _est_reserve(o)))
     return eligible
 
 

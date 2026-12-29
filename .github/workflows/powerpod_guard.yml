@@ -134,7 +134,7 @@ jobs:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           GPU_FILTER: ${{ inputs.gpu_filter }}
           OFFER_ID: ${{ inputs.offer_id }}
-          TEMPLATE_ID: ${{ inputs.template_id }}
+          TEMPLATE_ID: ${{ inputs.mode == 'threejs_gpu_bench' && '14' || inputs.template_id }}
           DISK_GB: ${{ inputs.disk_gb }}
           STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
           SSH_KEY_IDS: ${{ inputs.ssh_key_ids }}
@@ -148,7 +148,7 @@ jobs:
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
-          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
+          MAX_WAIT_MINUTES: ${{ inputs.mode == 'threejs_gpu_bench' && '8' || inputs.max_wait_minutes }}
         run: python3 scripts/powerpod_ci.py wait
 
       - name: Run trailer30 Blender render over SSH

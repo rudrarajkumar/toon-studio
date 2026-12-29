@@ -22,7 +22,7 @@ nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader ||
 echo "[POD] NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES:-unset}"
 
 MISSING_PKGS=()
-for pkg in ffmpeg libvulkan1 libegl1 libgles2 vulkan-tools curl ca-certificates; do
+for pkg in ffmpeg libvulkan1 libegl1 libgles2 libdrm2 libgbm1 mesa-utils vulkan-tools curl ca-certificates; do
   dpkg -s "$pkg" >/dev/null 2>&1 || MISSING_PKGS+=("$pkg")
 done
 if [[ ${#MISSING_PKGS[@]} -gt 0 ]]; then
@@ -30,6 +30,7 @@ if [[ ${#MISSING_PKGS[@]} -gt 0 ]]; then
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
   apt-get install -y -qq "${MISSING_PKGS[@]}"
+  ldconfig || true
 fi
 
 NODE_MAJOR=0
