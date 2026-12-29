@@ -361,6 +361,58 @@
       exportRawFrames,
       stitchContactSheet,
     };
+
+    const urlMode = new URLSearchParams(window.location.search).get('mode');
+    if (urlMode === 'trailer60') {
+      import('./trailer60_driver.js').then(({ createTrailer60Driver }) => {
+        let driver = null;
+        let outCanvas = null;
+        let outCtx = null;
+
+        async function ensureDriver() {
+          if (driver) return driver;
+          if (!scenes.skyline || !scenes.alley) await initAll();
+          driver = createTrailer60Driver({
+            skylineSceneObj: scenes.skyline,
+            alleySceneObj: scenes.alley,
+            renderViewWithInk,
+            width: W,
+            height: H,
+          });
+          outCanvas = document.createElement('canvas');
+          outCanvas.width = W;
+          outCanvas.height = H;
+          outCtx = outCanvas.getContext('2d');
+          return driver;
+        }
+
+        window.renderTrailer60Frame = async (frame) => {
+          const d = await ensureDriver();
+          const state = d.renderFrame(frame, null);
+          gl.finish();
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, readPixelsBuf);
+          const imgData = outCtx.createImageData(W, H);
+          const dst = imgData.data;
+          const rowStride = W * 4;
+          for (let y = 0; y < H; y++) {
+            const srcOff = (H - 1 - y) * rowStride;
+            dst.set(readPixelsBuf.subarray(srcOff, srcOff + rowStride), y * rowStride);
+          }
+          outCtx.putImageData(imgData, 0, 0);
+          d.drawFxOverlay(outCtx, W, H, state.fx);
+          const dataUrl = outCanvas.toDataURL('image/png');
+          return {
+            frame: state.frame,
+            time: state.time,
+            shotId: state.shotId,
+            scene: state.scene,
+            base64: dataUrl.slice('data:image/png;base64,'.length),
+          };
+        };
+
+        window.__TRAILER60_READY__ = true;
+      });
+    }
   </script>
 </body>
 </html>

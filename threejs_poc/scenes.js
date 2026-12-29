@@ -1167,6 +1167,19 @@ export async function buildAlleyScene() {
       { id: 'shot_07_room_sunrays', camera: camRoom, beforeRender: setRoomSun },
       { id: 'shot_08_hero_joy_lensflare', camera: camJoy, beforeRender: setJoySun },
     ],
+    refs: {
+      hero,
+      heroBadge,
+      crowd,
+      heroFront,
+      heroRoom,
+      heroJoy,
+      stageOffsets: { sx, rx, jx },
+      setAlleySun,
+      setStageSun,
+      setRoomSun,
+      setJoySun,
+    },
     seekToFrame,
   };
 }

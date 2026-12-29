@@ -3,6 +3,10 @@ name: Three.js Look-Dev (Free GitHub Actions)
 on:
   workflow_dispatch:
     inputs:
+      mode:
+        description: "Capture mode: lookdev (8-panel) or trailer60_storyboard (16-panel 4x4 grid)"
+        required: false
+        default: "lookdev"
       frames:
         description: "Animation speed-benchmark frame count (0 to skip for fast look-dev)"
         required: false
@@ -56,6 +60,7 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Capture 8-panel Three.js look-dev sheet
+        if: github.event.inputs.mode != 'trailer60_storyboard'
         run: |
           FRAMES="${{ github.event.inputs.frames }}"
           if [ -z "$FRAMES" ]; then FRAMES="0"; fi
@@ -66,9 +71,27 @@ jobs:
           ls -lh /tmp/threejs_out
           cat /tmp/threejs_out/threejs_metrics.json
 
+      - name: Capture 16-panel trailer60 storyboard QA grid
+        if: github.event.inputs.mode == 'trailer60_storyboard'
+        run: |
+          node threejs_poc/capture_trailer60_storyboard.mjs \
+            --assets-dir /tmp/kenney_assets \
+            --out /tmp/trailer60_storyboard_out
+          ls -lh /tmp/trailer60_storyboard_out
+          cat /tmp/trailer60_storyboard_out/storyboard_metrics.json
+
       - name: Upload threejs-lookdev-a artifact
+        if: github.event.inputs.mode != 'trailer60_storyboard'
         uses: actions/upload-artifact@v4
         with:
           name: threejs-lookdev-a
           path: /tmp/threejs_out
+          retention-days: 14
+
+      - name: Upload trailer60-storyboard artifact
+        if: github.event.inputs.mode == 'trailer60_storyboard'
+        uses: actions/upload-artifact@v4
+        with:
+          name: trailer60-storyboard
+          path: /tmp/trailer60_storyboard_out
           retention-days: 14

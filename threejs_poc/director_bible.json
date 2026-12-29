@@ -1,0 +1,29 @@
+{
+  "style": "TOI_A_Ta_Place_v1",
+  "referenceVideo": "http://www.youtube.com/watch?v=mmrkCUt0znE",
+  "fps": 24,
+  "quantizeOnTwos": true,
+  "targetAvgShotSec": [1.8, 3.5],
+  "cameraRules": {
+    "dutchTiltPanicDeg": 7.5,
+    "dutchTiltLaughDeg": -6.0,
+    "dutchTiltStingDeg": -5.0,
+    "snapPunchInFrames": 2,
+    "whipPanTransitionFrames": 6,
+    "deadAirFreezeSec": 1.25
+  },
+  "actingRules": {
+    "expressionSnapsPerShot": [1, 3],
+    "autoBlinkPeriodFrames": 82,
+    "autoBlinkDurationFrames": 3,
+    "badgeColors": {
+      "active": "#FFFFFF",
+      "cappedOrDanger": "#FF3B30"
+    }
+  },
+  "skinAndHair": {
+    "skinShader": "toi_pure_white_skin_v3",
+    "hairMaterial": "flat_2band_matte_zero_noise",
+    "heroHair": "hero_crown_tuft"
+  }
+}
