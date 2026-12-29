@@ -142,6 +142,7 @@ function startStaticAndPipeServer(assetsDir, manifest, getActiveFfmpeg) {
     path.join(REPO_ROOT, 'kei_logo.png'),
   ];
   const logoFile = logoCandidates.find((p) => fs.existsSync(p)) || '';
+  const capFile = path.join(REPO_ROOT, 'baseball_cap.glb');
 
   return new Promise((resolve) => {
     const server = http.createServer(async (req, res) => {
@@ -179,6 +180,8 @@ function startStaticAndPipeServer(assetsDir, manifest, getActiveFfmpeg) {
         let filePath = '';
         if (pathname === '/assets/kei_logo.png' && logoFile) {
           filePath = logoFile;
+        } else if (pathname === '/assets/baseball_cap.glb' && fs.existsSync(capFile)) {
+          filePath = capFile;
         } else if (pathname.startsWith('/node_modules/')) {
           filePath = path.join(__dirname, pathname.slice(1));
         } else if (pathname.startsWith('/kenney/') && assetsDir) {

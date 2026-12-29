@@ -1,12 +1,10 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
 const _matCache = new Map();
 let _toonGradientMap = null;
 let _outlineMat = null;
 let _contactShadowMat = null;
 let _logoMatPromise = null;
-let _capProtoPromise = null;
 
 // Crisp charcoal-black character ink matching reference video
 export const INK_HEX = '#15151C';
@@ -500,71 +498,3 @@ export function createLevelBadge(text, scale = 0.38) {
   sprite.receiveShadow = false;
   return sprite;
 }
-
-/**
- * Load user-uploaded baseball_cap.glb, cel-shade it in dark charcoal matching the hero hoodie,
- * add smooth outer ink outlines to the crown & visor, and return a cached prototype group.
- */
-export function loadBaseballCapPrototype(url = '/assets/baseball_cap.glb') {
-  if (_capProtoPromise) return _capProtoPromise;
-  _capProtoPromise = new Promise((resolve) => {
-    const loader = new GLTFLoader();
-    loader.load(
-      url,
-      (gltf) => {
-        const raw = gltf.scene;
-        const capMat = makeToonMat('#2E3440', { side: THREE.DoubleSide, keySuffix: 'baseball_cap' });
-        const trimMat = makeToonMat('#1F242D', { side: THREE.DoubleSide, keySuffix: 'baseball_cap_trim' });
-        const outlineMat = getOutlineMaterial(INK_HEX);
-
-        const meshes = [];
-        raw.traverse((node) => {
-          if (!node.isMesh) return;
-          meshes.push(node);
-        });
-
-        for (const node of meshes) {
-          const n = (node.name || '').toLowerCase();
-          const isStrap = n.includes('plastic') || n.includes('blinn');
-          node.material = isStrap ? trimMat : capMat;
-          node.castShadow = true;
-          node.receiveShadow = true;
-
-          // Add clean smooth ink outline only on crown & visor (skip tiny high-poly snap dots)
-          if (!isStrap && node.geometry && node.geometry.attributes?.position?.count > 200) {
-            const outGeom = makeOutlineGeometry(node.geometry, 0.14);
-            const outMesh = new THREE.Mesh(outGeom, outlineMat);
-            outMesh.castShadow = false;
-            outMesh.receiveShadow = false;
-            node.add(outMesh);
-          }
-        }
-
-        const anchor = new THREE.Group();
-        raw.updateMatrixWorld(true);
-        const box = new THREE.Box3().setFromObject(raw);
-        const size = new THREE.Vector3();
-        const center = new THREE.Vector3();
-        box.getSize(size);
-        box.getCenter(center);
-
-        // Normalize so cap width (X) == 1.0 unit, bottom-center of crown at (0, 0, 0)
-        const scale = size.x > 1e-4 ? 1.0 / size.x : 1.0;
-        raw.scale.setScalar(scale);
-        raw.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale);
-        anchor.add(raw);
-        console.log(
-          `[CAP] Loaded baseball cap ${url} (meshes=${meshes.length}, rawSize=[${size.x.toFixed(2)},${size.y.toFixed(2)},${size.z.toFixed(2)}], normScale=${scale.toFixed(4)})`,
-        );
-        resolve(anchor);
-      },
-      undefined,
-      (err) => {
-        console.warn(`[CAP] Failed to load ${url}:`, err?.message || err);
-        resolve(null);
-      },
-    );
-  });
-  return _capProtoPromise;
-}
-

@@ -6,7 +6,6 @@ import {
   createContactShadowMesh,
   createLevelBadge,
   getOutlineMaterial,
-  loadBaseballCapPrototype,
   loadLogoDecalMaterial,
   makeBrickMat,
   makeGlassMat,
@@ -16,7 +15,11 @@ import {
   makeSidewalkTileMat,
   makeToonMat,
 } from './toon_materials.js';
-import { CROWD_HAIR_STYLES, createCharacter } from './character_rig.js';
+import {
+  CROWD_HAIR_STYLES,
+  createCharacter,
+  prepareBaseballCapTemplate,
+} from './character_rig.js';
 
 const MUSTACHE_ALLOWED = new Set(['short_crop', 'side_part_bob', 'elder_tufts', 'buzz_cut', 'curly_cap']);
 
@@ -175,8 +178,6 @@ function makeSignTexture(text, bgHex = '#F59E0B') {
 
 /**
  * SHOT 01: Sunlit Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2).
- * Screen-space normal/depth outlines handle crisp architectural ink without wireframe noise;
- * diagonal-slash curtain glass & recessed windows match the reference video.
  */
 export async function buildSkylineScene() {
   const t0 = performance.now();
@@ -251,7 +252,6 @@ export async function buildSkylineScene() {
     scene.add(makeBox(1.0, 0.03, 3.4, stripeMat, [cx, 0.07, -21.8], false, false));
   }
 
-  // Left-side warm apartment storefronts with recessed windows & diagonal glass sheen
   const leftSpecs = [
     [-20.5, -28, 26, brickOrange, awnRed],
     [-20.5, -45, 22, brickCream, awnBlue],
@@ -287,7 +287,6 @@ export async function buildSkylineScene() {
   const signMat = new THREE.MeshBasicMaterial({ map: makeSignTexture('900') });
   scene.add(makeBox(2.4, 4.6, 0.34, signMat, [-12.55, 11.5, -32]));
 
-  // Right-side smooth diagonal-slash glass curtain-wall towers
   const rightSpecs = [
     [20.5, -30, 38],
     [20.5, -48, 30],
@@ -315,7 +314,6 @@ export async function buildSkylineScene() {
     scene.add(bShadow);
   });
 
-  // Red arched pedestrian bridge
   const brZ = -64;
   scene.add(makeBox(24, 0.55, 3.4, bridgeDeck, [0, 6.8, brZ]));
   scene.add(makeBox(0.85, 6.8, 2.8, bridgeRed, [-11.6, 3.4, brZ]));
@@ -451,7 +449,7 @@ export async function buildSkylineScene() {
 }
 
 /**
- * SHOT 05: Sunlit Urban Brick Alley + Dark Charcoal Hoodie Hero + 42-Fan Diverse Crowd + Turnaround Stage.
+ * SHOT 05: Sunlit Urban Brick Alley + Lime-Green LuckBloxx Hood-Up/Cap Hero + 42-Fan Rubber-Hose Crowd + Turnaround Stage.
  */
 export async function buildAlleyScene() {
   const t0 = performance.now();
@@ -650,46 +648,52 @@ export async function buildAlleyScene() {
     }
   });
 
-  const [logoMat, baseballCapProto] = await Promise.all([
-    loadLogoDecalMaterial('/assets/kei_logo.png'),
-    loadBaseballCapPrototype('/assets/baseball_cap.glb'),
-  ]);
+  // Load uploaded root baseball_cap.glb + hoodie logo decal
+  let capTemplate = null;
+  try {
+    const capGltf = await loader.loadAsync('/assets/baseball_cap.glb');
+    capTemplate = prepareBaseballCapTemplate(capGltf.scene, '#2B303C', '#322B4E');
+    console.log('[CAP] Loaded & auto-oriented /assets/baseball_cap.glb');
+  } catch (err) {
+    console.warn('[CAP] Failed to load /assets/baseball_cap.glb:', err.message);
+  }
+  const logoMat = await loadLogoDecalMaterial('/assets/kei_logo.png');
 
-  const hero = createCharacter({
+  // HERO: Lime-Green face & hands + Hood UP over baseball_cap.glb + LuckBloxx face + rubber-hose joints
+  const heroOpts = {
     height: 1.28,
-    shirtHex: '#565E6C',
+    shirtHex: '#4E5664',
     pantsHex: '#324B74',
-    hairHex: '#14151D',
-    skinHex: '#FFFFFF',
+    hairHex: '#2A1D1B',
+    skinHex: '#88EE38',
     shoeHex: '#2D3440',
-    hairStyle: 'hero_signature',
+    faceStyle: 'luckbloxx',
     expression: 'confident',
     hasHoodie: true,
     hoodUp: true,
-    baseballCapProto,
+    capTemplate,
     hasRedBracelet: true,
     logoMat,
-  });
+    inkHex: '#322B4E',
+  };
+
+  const hero = createCharacter(heroOpts);
   hero.root.position.set(0.45, 0, -1.15);
   hero.root.rotation.y = THREE.MathUtils.degToRad(160);
-  hero.pivots.hip.position.y -= 0.025;
+  hero.pivots.hip.position.y -= 0.020;
   hero.pivots.hip.rotation.x = THREE.MathUtils.degToRad(8);
   hero.pivots.head.rotation.set(THREE.MathUtils.degToRad(-6), THREE.MathUtils.degToRad(14), 0);
-  hero.pivots.shoulder_l.rotation.set(THREE.MathUtils.degToRad(-22), 0, THREE.MathUtils.degToRad(18));
-  hero.pivots.elbow_l.rotation.set(THREE.MathUtils.degToRad(-38), 0, THREE.MathUtils.degToRad(-12));
-  hero.pivots.shoulder_r.rotation.set(THREE.MathUtils.degToRad(16), 0, THREE.MathUtils.degToRad(-20));
-  hero.pivots.elbow_r.rotation.set(THREE.MathUtils.degToRad(-34), 0, THREE.MathUtils.degToRad(12));
-  hero.pivots.hip_l.rotation.x = THREE.MathUtils.degToRad(-16);
-  hero.pivots.knee_l.rotation.x = THREE.MathUtils.degToRad(24);
-  hero.pivots.hip_r.rotation.x = THREE.MathUtils.degToRad(14);
-  hero.pivots.knee_r.rotation.x = THREE.MathUtils.degToRad(20);
-  hero.updateLimbs();
+  hero.setArmPose('l', { swingX: -0.45, swingZ: 0.34, bend: 0.85, bendOut: 0.35 });
+  hero.setArmPose('r', { swingX: 0.32, swingZ: -0.34, bend: 0.78, bendOut: 0.35 });
+  hero.setLegPose('l', { swingX: -0.32, bend: 0.34 });
+  hero.setLegPose('r', { swingX: 0.28, bend: 0.30 });
   scene.add(hero.root);
 
   const heroBadge = createLevelBadge('900', 0.36);
-  heroBadge.position.set(0.45, 1.64, -1.15);
+  heroBadge.position.set(0.45, 1.62, -1.15);
   scene.add(heroBadge);
 
+  // 42-fan surging crowd — all with true seamless rubber-hose arms & legs
   const rng = mulberry32(505);
   const shirtPalette = ['#EF4444', '#3B82F6', '#F59E0B', '#14B8A6', '#8B5CF6', '#F97316', '#EC4899', '#22C55E', '#6366F1', '#EAB308', '#0EA5E9'];
   const pantsPalette = ['#2E4A7D', '#334155', '#3F3F46', '#1E3A5F', '#475569'];
@@ -725,6 +729,7 @@ export async function buildAlleyScene() {
         hairHex: hColor,
         shoeHex: shoePalette[idx % shoePalette.length],
         hairStyle: hStyle,
+        faceStyle: 'standard',
         expression: exprCycle[idx % exprCycle.length],
         hasHoodie: idx % 2 === 0,
         hasGlasses: idx % 4 === 1 || hStyle === 'elder_tufts',
@@ -736,20 +741,19 @@ export async function buildAlleyScene() {
       fan.root.position.set(px, 0, pz);
       fan.root.rotation.y = THREE.MathUtils.degToRad(rng() * 32 - 16);
       fan.pivots.hip.rotation.x = THREE.MathUtils.degToRad(7 + rng() * 6);
-      const armL = THREE.MathUtils.degToRad(-(105 + rng() * 45));
-      const armR = THREE.MathUtils.degToRad(-(85 + rng() * 60));
-      fan.pivots.shoulder_l.rotation.set(armL, 0, THREE.MathUtils.degToRad(18));
-      fan.pivots.shoulder_r.rotation.set(armR, 0, THREE.MathUtils.degToRad(-18));
-      fan.pivots.elbow_l.rotation.set(THREE.MathUtils.degToRad(-38), 0, THREE.MathUtils.degToRad(-14));
-      fan.pivots.elbow_r.rotation.set(THREE.MathUtils.degToRad(-36), 0, THREE.MathUtils.degToRad(14));
-      const stride = THREE.MathUtils.degToRad(rng() * 56 - 28);
-      fan.pivots.hip_l.rotation.x = stride;
-      fan.pivots.hip_r.rotation.x = -stride;
-      fan.pivots.knee_l.rotation.x = Math.max(0.18, -stride * 0.9);
-      fan.pivots.knee_r.rotation.x = Math.max(0.18, stride * 0.9);
-      fan.updateLimbs();
+
+      const armL = THREE.MathUtils.degToRad(-(110 + rng() * 42));
+      const armR = THREE.MathUtils.degToRad(-(90 + rng() * 55));
+      const stride = THREE.MathUtils.degToRad(rng() * 52 - 26);
+
+      fan.setArmPose('l', { swingX: armL, swingZ: 0.36, bend: 0.58, bendOut: 0.35 });
+      fan.setArmPose('r', { swingX: armR, swingZ: -0.36, bend: 0.58, bendOut: 0.35 });
+      fan.setLegPose('l', { swingX: stride, bend: Math.max(0.14, -stride * 0.85) });
+      fan.setLegPose('r', { swingX: -stride, bend: Math.max(0.14, stride * 0.85) });
+
       fan.baseArmL = armL;
       fan.baseArmR = armR;
+      fan.baseStride = stride;
       fan.phase = rng() * Math.PI * 2;
       scene.add(fan.root);
       crowd.push(fan);
@@ -757,39 +761,22 @@ export async function buildAlleyScene() {
     }
   }
 
+  // Dedicated Turnaround Stage at X = +48 (Panels 4 & 5 — clearly showcases Hood-Up + Cap + LuckBloxx face + Rubber-Hose limbs)
   const sx = 48.0;
   const stageFloorMat = makeToonMat('#DCE4EE');
   const stageWallMat = makeBrickMat('#EACAA6', '#D9B691', '#B59479', 3.5, 2.2);
   scene.add(makeBox(8, 0.2, 8, stageFloorMat, [sx, -0.1, 0], false, true));
   scene.add(makeBox(8, 4.4, 0.3, stageWallMat, [sx, 2.2, -2.4], false, true));
 
-  const heroFront = createCharacter({
-    height: 1.28,
-    shirtHex: '#565E6C',
-    pantsHex: '#324B74',
-    hairHex: '#14151D',
-    skinHex: '#FFFFFF',
-    shoeHex: '#2D3440',
-    hairStyle: 'hero_signature',
-    expression: 'confident',
-    hasHoodie: true,
-    hoodUp: true,
-    baseballCapProto,
-    hasRedBracelet: true,
-    logoMat,
-  });
+  const heroFront = createCharacter(heroOpts);
   heroFront.root.position.set(sx, 0, 0);
-  heroFront.root.rotation.y = THREE.MathUtils.degToRad(-24);
-  heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(8);
-  heroFront.pivots.shoulder_l.rotation.set(THREE.MathUtils.degToRad(-12), 0, THREE.MathUtils.degToRad(24));
-  heroFront.pivots.elbow_l.rotation.set(THREE.MathUtils.degToRad(-46), 0, THREE.MathUtils.degToRad(-18));
-  heroFront.pivots.shoulder_r.rotation.set(THREE.MathUtils.degToRad(6), 0, THREE.MathUtils.degToRad(-22));
-  heroFront.pivots.elbow_r.rotation.set(THREE.MathUtils.degToRad(-42), 0, THREE.MathUtils.degToRad(16));
-  heroFront.pivots.hip_l.rotation.x = THREE.MathUtils.degToRad(-8);
-  heroFront.pivots.knee_l.rotation.x = THREE.MathUtils.degToRad(16);
-  heroFront.pivots.hip_r.rotation.x = THREE.MathUtils.degToRad(6);
-  heroFront.pivots.knee_r.rotation.x = THREE.MathUtils.degToRad(10);
-  heroFront.updateLimbs();
+  heroFront.root.rotation.y = THREE.MathUtils.degToRad(-20);
+  heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(12);
+  // Dynamic natural rubber-hose pose so smooth elbow & knee bends are unmistakably visible in Panels 4 & 5
+  heroFront.setArmPose('l', { swingX: -0.25, swingZ: 0.30, bend: 0.78, bendOut: 0.35 });
+  heroFront.setArmPose('r', { swingX: -0.45, swingZ: -0.34, bend: 0.96, bendOut: 0.35 });
+  heroFront.setLegPose('l', { swingX: -0.16, swingZ: 0.05, bend: 0.24 });
+  heroFront.setLegPose('r', { swingX: 0.18, swingZ: -0.05, bend: 0.26 });
   scene.add(heroFront.root);
 
   const camAlley = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 450);
@@ -797,11 +784,11 @@ export async function buildAlleyScene() {
   camAlley.lookAt(0.12, 1.72, -10.2);
 
   const camFace = new THREE.PerspectiveCamera(28, 16 / 9, 0.1, 100);
-  camFace.position.set(sx - 0.22, 1.04, 1.95);
+  camFace.position.set(sx - 0.28, 1.04, 2.02);
   camFace.lookAt(sx, 0.98, 0);
 
   const camFull = new THREE.PerspectiveCamera(32, 16 / 9, 0.1, 100);
-  camFull.position.set(sx - 0.50, 0.78, 3.45);
+  camFull.position.set(sx - 0.52, 0.78, 3.48);
   camFull.lookAt(sx, 0.70, 0);
 
   const camCrowd = new THREE.PerspectiveCamera(35, 16 / 9, 0.1, 200);
@@ -810,14 +797,14 @@ export async function buildAlleyScene() {
 
   const seekToFrame = (f) => {
     const t = f / 24.0;
-    hero.pivots.hip.position.y = 0.465 + Math.sin(t * 4.0) * 0.014;
+    hero.pivots.hip.position.y = 0.470 + Math.sin(t * 4.0) * 0.014;
     hero.pivots.head.rotation.z = Math.sin(t * 2.5) * 0.035;
     for (let i = 0; i < crowd.length; i++) {
       const fan = crowd[i];
       const wave = Math.sin(t * 8.0 + fan.phase);
       fan.root.position.y = Math.max(0, wave) * 0.055;
-      fan.pivots.shoulder_l.rotation.x = fan.baseArmL + wave * 0.22;
-      fan.pivots.shoulder_r.rotation.x = fan.baseArmR - wave * 0.22;
+      fan.setArmPose('l', { swingX: fan.baseArmL + wave * 0.24, swingZ: 0.36, bend: 0.58 + wave * 0.15, bendOut: 0.35 });
+      fan.setArmPose('r', { swingX: fan.baseArmR - wave * 0.24, swingZ: -0.36, bend: 0.58 - wave * 0.15, bendOut: 0.35 });
     }
     camAlley.position.z = 1.68 - (f / 120.0) * 0.28;
     camAlley.lookAt(0.12, 1.72, -10.2);
@@ -826,7 +813,7 @@ export async function buildAlleyScene() {
   return {
     scene,
     buildMs: Math.round(performance.now() - t0),
-    glbLoaded: { skyscrapers: skyTmpls.length, crowdCount: crowd.length },
+    glbLoaded: { skyscrapers: skyTmpls.length, crowdCount: crowd.length, capLoaded: Boolean(capTemplate) },
     views: [
       { id: 'shot_05_alley_hero', camera: camAlley, beforeRender: () => setAlleySun(0, -4) },
       { id: 'shot_05_hero_face', camera: camFace, beforeRender: () => setStageSun(sx, 0) },
