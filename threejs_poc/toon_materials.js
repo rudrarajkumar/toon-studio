@@ -3,13 +3,16 @@ import * as THREE from 'three';
 const _matCache = new Map();
 let _toonGradientMap = null;
 let _outlineMat = null;
+let _creaseLineMat = null;
 let _logoMatPromise = null;
 
-export const INK_HEX = '#240C78';
+// Video-matched crisp charcoal-black character ink & thin architectural crease ink
+export const INK_HEX = '#15151C';
+export const CREASE_HEX = '#1E222E';
 
 /**
  * 8-byte aligned 2-band crisp cel gradientMap (RedFormat, NearestFilter).
- * Split at 5/8 = 0.625 -> dot(N, L) = 0.25 -> clean ~32% crescent shadow band.
+ * Split at 5/8 = 0.625 -> dot(N, L) = 0.25 -> clean ~30% cel shadow crescent.
  */
 export function getToonGradientMap() {
   if (_toonGradientMap) return _toonGradientMap;
@@ -34,33 +37,58 @@ export function getOutlineMaterial(colorHex = INK_HEX) {
   return mat;
 }
 
+export function getCreaseLineMaterial(colorHex = CREASE_HEX, opacity = 0.72) {
+  if (colorHex === CREASE_HEX && opacity === 0.72 && _creaseLineMat) return _creaseLineMat;
+  const mat = new THREE.LineBasicMaterial({
+    color: new THREE.Color(colorHex),
+    transparent: opacity < 1.0,
+    opacity,
+  });
+  if (colorHex === CREASE_HEX && opacity === 0.72) _creaseLineMat = mat;
+  return mat;
+}
+
+/**
+ * Attach clean, thin comic angle crease lines to any architectural/prop mesh (zero wireframe triangles on curves).
+ */
+export function addCreaseLines(mesh, thresholdAngle = 24, colorHex = CREASE_HEX, opacity = 0.72) {
+  if (!mesh || !mesh.geometry) return null;
+  const edges = new THREE.EdgesGeometry(mesh.geometry, thresholdAngle);
+  const lines = new THREE.LineSegments(edges, getCreaseLineMaterial(colorHex, opacity));
+  lines.castShadow = false;
+  lines.receiveShadow = false;
+  lines.userData.isEdgeLine = true;
+  mesh.add(lines);
+  return lines;
+}
+
 /**
  * Crisp 2-band cel-shaded MeshToonMaterial (cached by key).
- * Shadows are tinted cool lavender by the scene's HemisphereLight; lit areas stay true to colorHex.
+ * Set pushBack=true on architecture so EdgesGeometry crease lines never Z-fight.
  */
 export function makeToonMat(colorHex, opts = {}) {
   const {
     side = THREE.FrontSide,
-    polygonOffset = false,
+    pushBack = false,
     keySuffix = '',
   } = opts;
-  const key = `toon_${colorHex}_${side}_${polygonOffset}_${keySuffix}`;
+  const key = `toon_${colorHex}_${side}_${pushBack}_${keySuffix}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const mat = new THREE.MeshToonMaterial({
     color: new THREE.Color(colorHex),
     gradientMap: getToonGradientMap(),
     side,
-    polygonOffset,
-    polygonOffsetFactor: polygonOffset ? -1 : 0,
-    polygonOffsetUnits: polygonOffset ? -1 : 0,
+    polygonOffset: pushBack,
+    polygonOffsetFactor: pushBack ? 1 : 0,
+    polygonOffsetUnits: pushBack ? 1 : 0,
   });
   _matCache.set(key, mat);
   return mat;
 }
 
 /**
- * Smooth vertical sky-gradient architectural glass (zero repeating candy-cane stripes).
+ * Smooth vertical sky-gradient architectural glass with subtle diagonal sheen (zero candy-cane stripes).
  */
 export function makeGlassMat(topHex = '#CFEAFF', midHex = '#6CB1EC', botHex = '#376CA8') {
   const key = `glass_${topHex}_${midHex}_${botHex}`;
@@ -77,14 +105,13 @@ export function makeGlassMat(topHex = '#CFEAFF', midHex = '#6CB1EC', botHex = '#
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 64, 256);
 
-  // Subtle soft diagonal sky sheen (single broad band, not zebra stripes)
   ctx.save();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
   ctx.beginPath();
-  ctx.moveTo(0, 24);
+  ctx.moveTo(0, 28);
   ctx.lineTo(64, 0);
-  ctx.lineTo(64, 68);
-  ctx.lineTo(0, 96);
+  ctx.lineTo(64, 72);
+  ctx.lineTo(0, 104);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
@@ -97,6 +124,9 @@ export function makeGlassMat(topHex = '#CFEAFF', midHex = '#6CB1EC', botHex = '#
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradientMap(),
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   _matCache.set(key, mat);
   return mat;
@@ -108,7 +138,7 @@ export function makeGlassMat(topHex = '#CFEAFF', midHex = '#6CB1EC', botHex = '#
 export function makeBrickMat(
   wallHex = '#E5C3A0',
   altHex = '#D7B08B',
-  mortarHex = '#B59276',
+  mortarHex = '#B28F74',
   repeatX = 5,
   repeatY = 3.5,
 ) {
@@ -150,13 +180,16 @@ export function makeBrickMat(
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradientMap(),
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
   });
   _matCache.set(key, mat);
   return mat;
 }
 
 /**
- * Subtle wet-asphalt sky-reflecting puddle material (zero harsh black outline).
+ * Subtle wet-asphalt sky-reflecting puddle material.
  */
 export function makePuddleMat() {
   const key = 'puddle_water';
@@ -244,17 +277,15 @@ export function loadLogoDecalMaterial(url = '/assets/kei_logo.png') {
 }
 
 /**
- * Create a smooth-normal-extruded inverted-hull outline geometry (zero UV-seam cracks).
- * Outlines ALWAYS have castShadow = false and receiveShadow = false so self-shadowing is impossible.
+ * Smooth-normal-extruded inverted-hull outline geometry (zero UV-seam cracks, never casts self-shadow).
  */
-export function makeOutlineGeometry(srcGeom, thickness = 0.0085) {
+export function makeOutlineGeometry(srcGeom, thickness = 0.0082) {
   const geom = srcGeom.clone();
   if (!geom.attributes.normal) geom.computeVertexNormals();
 
   const pos = geom.attributes.position;
   const norm = geom.attributes.normal;
 
-  // Average normals across coincident vertex positions so UV/smoothing seams expand uniformly
   const accum = new Map();
   for (let i = 0; i < pos.count; i++) {
     const k = `${Math.round(pos.getX(i) * 2000)},${Math.round(pos.getY(i) * 2000)},${Math.round(pos.getZ(i) * 2000)}`;
@@ -284,25 +315,33 @@ export function makeOutlineGeometry(srcGeom, thickness = 0.0085) {
 }
 
 /**
- * Convert an imported Kenney GLB object hierarchy to crisp cel-shading (un-outlined, warm-tinted).
+ * Convert an imported Kenney GLB object hierarchy to crisp cel-shading + thin clean angle crease lines.
  */
-export function convertGlbToToon(root, tintHex = '#FFFFFF') {
+export function convertGlbToToon(root, tintHex = '#FFFFFF', withEdges = true) {
   const tint = new THREE.Color(tintHex);
   const gradMap = getToonGradientMap();
 
+  const meshes = [];
   root.traverse((node) => {
-    if (!node.isMesh || !node.material) return;
+    if (node.isMesh && !node.userData.isEdgeLine && node.material) {
+      meshes.push(node);
+    }
+  });
+
+  for (const node of meshes) {
     node.castShadow = true;
     node.receiveShadow = true;
 
     const convertSingle = (oldMat) => {
       const baseColor = oldMat.color ? oldMat.color.clone() : new THREE.Color(0xdce2ea);
-      // Warm architectural tint blend (78% tint + 22% original GLB tone)
-      const finalColor = baseColor.clone().multiply(tint).lerp(tint, 0.32);
+      const finalColor = baseColor.clone().multiply(tint).lerp(tint, 0.34);
       const toon = new THREE.MeshToonMaterial({
         color: finalColor,
         map: oldMat.map || null,
         gradientMap: gradMap,
+        polygonOffset: true,
+        polygonOffsetFactor: 1,
+        polygonOffsetUnits: 1,
       });
       if (toon.map) toon.map.colorSpace = THREE.SRGBColorSpace;
       return toon;
@@ -313,11 +352,15 @@ export function convertGlbToToon(root, tintHex = '#FFFFFF') {
     } else {
       node.material = convertSingle(node.material);
     }
-  });
+
+    if (withEdges) {
+      addCreaseLines(node, 26, CREASE_HEX, 0.62);
+    }
+  }
 }
 
 /**
- * Floating bold comic level badge ("900", "72", "45", "31") with indigo outline.
+ * Floating bold comic level badge ("900", "72", "45", "31") with crisp charcoal outline.
  */
 export function createLevelBadge(text, scale = 0.38) {
   const canvas = document.createElement('canvas');
@@ -330,7 +373,7 @@ export function createLevelBadge(text, scale = 0.38) {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 28;
+  ctx.lineWidth = 26;
   ctx.strokeStyle = INK_HEX;
   ctx.strokeText(String(text), 256, 134);
   ctx.fillStyle = '#FFFFFF';

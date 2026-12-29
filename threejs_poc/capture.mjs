@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Deterministic Three.js 6-panel contact sheet + 120-frame speed benchmark runner.
- * Works on free GitHub Actions (SwiftShader) and PowerPod GPU (--gpu).
+ * Deterministic Three.js 6-panel contact sheet + optional animation speed benchmark runner.
+ * Supports --frames 0 for ultra-fast free GitHub Actions visual look-dev (~45s).
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -18,14 +18,17 @@ function parseArgs(argv) {
     assetsDir: '',
     outDir: '/tmp/threejs_out',
     useGpu: false,
-    frames: 120,
+    frames: 0,
   };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
-    if (k === '--assets-dir' && argv[i + 1]) args.assetsDir = argv[++i];
-    else if (k === '--out' && argv[i + 1]) args.outDir = argv[++i];
+    if (k === '--assets-dir' && argv[i + 1] !== undefined) args.assetsDir = argv[++i];
+    else if (k === '--out' && argv[i + 1] !== undefined) args.outDir = argv[++i];
     else if (k === '--gpu') args.useGpu = true;
-    else if (k === '--frames' && argv[i + 1]) args.frames = Number(argv[++i]) || 120;
+    else if (k === '--frames' && argv[i + 1] !== undefined) {
+      const n = Number(argv[++i]);
+      args.frames = Number.isFinite(n) && n >= 0 ? n : 0;
+    }
   }
   return args;
 }
@@ -206,11 +209,16 @@ async function main() {
     outputFiles.push('contact_sheet_grid.png');
     console.log(`[GRID] Wrote contact_sheet_grid.png (${grid.width}x${grid.height}, ${gridBuf.length} B, meanRGB=${JSON.stringify(grid.meanRgb)}, magentaPx=${grid.magentaPx})`);
 
-    const animBench = await page.evaluate(
-      ({ count }) => window.__APP__.benchmarkAnimation('shot_05_alley_hero', count),
-      { count: args.frames },
-    );
-    console.log('[BENCH 120F]', JSON.stringify(animBench));
+    let animBench = null;
+    if (args.frames > 0) {
+      animBench = await page.evaluate(
+        ({ count }) => window.__APP__.benchmarkAnimation('shot_05_alley_hero', count),
+        { count: args.frames },
+      );
+      console.log(`[BENCH ${args.frames}F]`, JSON.stringify(animBench));
+    } else {
+      console.log('[BENCH] Skipped (--frames 0)');
+    }
 
     const totalSec = Number(((performance.now() - tAll0) / 1000).toFixed(3));
     const metrics = {
