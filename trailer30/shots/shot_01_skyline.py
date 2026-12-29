@@ -1,4 +1,4 @@
-"""Shot 01 (Look-Dev Pass C) — Sunlit coastal metropolis avenue & dual corner billboards (F001-F072)."""
+"""Shot 01 (Look-Dev Pass D) — Sunlit coastal metropolis canyon, red arch bridge, glass towers & vivid billboards."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from trailer30.core.toon_materials import (
     make_billboard_material,
     make_emission_mat,
     make_toon_mat,
+    setup_toon_sky_world,
 )
 
 
@@ -24,13 +25,25 @@ def _link(obj: bpy.types.Object, coll: bpy.types.Collection) -> None:
     coll.objects.link(obj)
 
 
+def _set_instance_tint(anchor: bpy.types.Object, tint_hex: str) -> None:
+    rgba = hex_to_rgba(tint_hex)
+
+    def _walk(obj):
+        if obj.type == "MESH":
+            obj.color = rgba
+        for ch in obj.children:
+            _walk(ch)
+
+    _walk(anchor)
+
+
 def _make_box(
     name: str,
     location: tuple[float, float, float],
     scale: tuple[float, float, float],
     mat: bpy.types.Material,
     coll: bpy.types.Collection,
-    outline: float = 0.03,
+    outline: float = 0.025,
 ) -> bpy.types.Object:
     bpy.ops.mesh.primitive_cube_add(size=1.0, location=location)
     obj = bpy.context.active_object
@@ -45,191 +58,239 @@ def _make_box(
     return obj
 
 
-def _make_bold_text(
+def _make_crisp_billboard_text(
     name: str,
     body: str,
     location: tuple[float, float, float],
     scale: float,
     color_hex: str,
     coll: bpy.types.Collection,
-    rot_z_deg: float = 0.0,
-    outline: float = 0.032,
-) -> bpy.types.Object:
-    f_data = bpy.data.curves.new(name=f"{name}_Curve", type="FONT")
-    f_data.body = body
-    f_data.align_x = "CENTER"
-    f_data.align_y = "CENTER"
-    f_data.extrude = 0.08
-    f_data.bevel_depth = 0.015
-    f_data.bevel_resolution = 3
-    f_data.materials.append(make_emission_mat(f"{name}_Mat", color_hex, strength=1.45))
+) -> None:
+    """Crisp broadcast-grade billboard digits using clean dark drop-shadow (zero SOLIDIFY corner spikes)."""
+    ink_mat = make_emission_mat(f"{name}_ShadowMat", "#0E131F", strength=1.0)
+    fg_mat = make_emission_mat(f"{name}_FgMat", color_hex, strength=1.35)
 
-    obj = bpy.data.objects.new(name, f_data)
-    coll.objects.link(obj)
-    obj.location = location
-    obj.rotation_euler = (math.radians(90.0), 0.0, math.radians(rot_z_deg))
-    obj.scale = (scale, scale, scale)
-    add_outline(obj, thickness=outline)
-    return obj
+    for suffix, offset_y, offset_z, sc_mul, mat in (
+        ("Shadow", 0.06, -0.09, 1.05, ink_mat),
+        ("Main", 0.0, 0.0, 1.0, fg_mat),
+    ):
+        f_data = bpy.data.curves.new(name=f"{name}_{suffix}_Curve", type="FONT")
+        f_data.body = body
+        f_data.align_x = "CENTER"
+        f_data.align_y = "CENTER"
+        f_data.extrude = 0.03
+        f_data.bevel_depth = 0.008
+        f_data.bevel_resolution = 2
+        f_data.materials.append(mat)
+
+        obj = bpy.data.objects.new(f"{name}_{suffix}", f_data)
+        coll.objects.link(obj)
+        obj.location = (location[0], location[1] + offset_y, location[2] + offset_z)
+        obj.rotation_euler = (math.radians(90.0), 0.0, 0.0)
+        obj.scale = (scale * sc_mul, scale * sc_mul, scale * sc_mul)
+        if hasattr(obj, "visible_shadow"):
+            obj.visible_shadow = False
 
 
 def _setup_world_and_sun(scene: bpy.types.Scene, coll: bpy.types.Collection) -> None:
-    world = bpy.data.worlds.new("CoastalSkyWorld")
-    scene.world = world
-    if hasattr(world, "use_nodes"):
-        world.use_nodes = True
-    nt = world.node_tree
-    if nt is not None:
-        nodes, links = nt.nodes, nt.links
-        nodes.clear()
-
-        out = nodes.new("ShaderNodeOutputWorld")
-        out.location = (540, 0)
-        bg = nodes.new("ShaderNodeBackground")
-        bg.location = (300, 0)
-        bg.inputs["Strength"].default_value = 0.72
-
-        ramp = nodes.new("ShaderNodeValToRGB")
-        ramp.location = (40, 0)
-        ramp.color_ramp.elements[0].position = 0.0
-        ramp.color_ramp.elements[0].color = hex_to_rgba("#D8F1FF")
-        ramp.color_ramp.elements[1].position = 0.55
-        ramp.color_ramp.elements[1].color = hex_to_rgba("#4CA5F5")
-
-        sep = nodes.new("ShaderNodeSeparateXYZ")
-        sep.location = (-180, 0)
-        tex_coord = nodes.new("ShaderNodeTexCoord")
-        tex_coord.location = (-380, 0)
-
-        links.new(tex_coord.outputs["Generated"], sep.inputs["Vector"])
-        links.new(sep.outputs["Z"], ramp.inputs["Fac"])
-        links.new(ramp.outputs["Color"], bg.inputs["Color"])
-        links.new(bg.outputs["Background"], out.inputs["Surface"])
+    # Split sky world: vibrant sky for camera, low ambient bounce so building cast shadows cut crisply across the street
+    setup_toon_sky_world(
+        scene,
+        name="CoastalSkyWorld",
+        horizon_hex="#E4F4FF",
+        zenith_hex="#5AB0F5",
+        camera_strength=0.95,
+        ambient_strength=0.16,
+    )
 
     sun_data = bpy.data.lights.new("S1_Sun", type="SUN")
     sun_data.energy = 4.2
-    sun_data.color = hex_to_rgba("#FFF5E0")[:3]
-    sun_data.angle = math.radians(0.8)
+    sun_data.color = hex_to_rgba("#FFF4DE")[:3]
+    sun_data.angle = math.radians(1.0)
     sun_obj = bpy.data.objects.new("S1_Sun", sun_data)
     coll.objects.link(sun_obj)
-    sun_obj.rotation_euler = (math.radians(42.0), math.radians(8.0), math.radians(-40.0))
+    sun_obj.rotation_euler = (math.radians(38.0), math.radians(8.0), math.radians(-42.0))
 
 
-def _make_puffy_tree(name: str, loc: tuple[float, float, float], coll: bpy.types.Collection, trunk_mat, leaf_mat) -> None:
-    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.22, depth=2.1, location=(loc[0], loc[1], 1.05))
+def _make_street_tree(name: str, loc: tuple[float, float, float], coll: bpy.types.Collection, trunk_mat, leaf_mat) -> None:
+    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.20, depth=2.0, location=(loc[0], loc[1], 1.0))
     tr = bpy.context.active_object
     tr.name = f"{name}_Trunk"
     _link(tr, coll)
     tr.data.materials.append(trunk_mat)
-    add_outline(tr, thickness=0.018)
+    add_outline(tr, thickness=0.015)
 
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=14, ring_count=10, radius=1.45, location=(loc[0], loc[1], 3.0))
-    lf = bpy.context.active_object
-    lf.name = f"{name}_Crown"
-    lf.scale = (1.05, 1.05, 0.88)
-    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    _link(lf, coll)
-    lf.data.materials.append(leaf_mat)
-    add_outline(lf, thickness=0.026)
+    for pi, (ox, oy, oz, rad) in enumerate(((0.0, 0.0, 3.0, 1.35), (0.6, 0.35, 2.7, 0.95), (-0.55, -0.3, 2.75, 0.98))):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=rad, location=(loc[0] + ox, loc[1] + oy, oz))
+        lf = bpy.context.active_object
+        lf.name = f"{name}_Puff_{pi}"
+        lf.scale = (1.05, 1.05, 0.85)
+        bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+        _link(lf, coll)
+        lf.data.materials.append(leaf_mat)
+        add_outline(lf, thickness=0.020)
 
 
-def _build_hero_billboard_tower(coll: bpy.types.Collection) -> None:
-    """Hero left & right corner towers cleanly set back at X=±17.5 (leaving full 4.5m tree-lined sidewalks)."""
-    bldg_mat = make_toon_mat("S1_HeroTowerMat", "#F3D5B5", "#C49E7B", threshold=0.36)
-    glass_mat = make_toon_mat("S1_HeroGlassMat", "#60A5FA", "#2563EB", threshold=0.40)
-    trim_mat = make_toon_mat("S1_HeroTrimMat", "#1E293B", "#0F172A", threshold=0.42)
+def _build_red_pedestrian_bridge(coll: bpy.types.Collection, y_pos: float = 64.0) -> None:
+    """Signature red arched pedestrian bridge spanning the avenue (matches video_1.mp4 00:04)."""
+    red_mat = make_toon_mat("S1_BridgeRed", "#DC2626", "#991B1B", threshold=0.35, softness=0.10, haze=True)
+    deck_mat = make_toon_mat("S1_BridgeDeck", "#475569", "#1E293B", threshold=0.38, softness=0.10, haze=True)
+
+    # Main walkway deck spanning X=-12..+12 at Z=6.8
+    _make_box("S1_BridgeDeck", (0.0, y_pos, 6.8), (24.0, 3.4, 0.55), deck_mat, coll, outline=0.020)
+    # Left & right support piers on sidewalks
+    _make_box("S1_BridgePierL", (-11.6, y_pos, 3.4), (0.85, 2.8, 6.8), red_mat, coll, outline=0.020)
+    _make_box("S1_BridgePierR", (11.6, y_pos, 3.4), (0.85, 2.8, 6.8), red_mat, coll, outline=0.020)
+
+    # Twin parabolic red arches + vertical hangers on front and back edges
+    for side, dy in (("F", -1.55), ("B", 1.55)):
+        pts = []
+        steps = 12
+        for i in range(steps + 1):
+            t = -1.0 + 2.0 * (i / steps)
+            x = t * 11.4
+            z = 6.9 + 4.8 * (1.0 - t * t)
+            pts.append((x, z))
+            if 0 < i < steps and i % 2 == 0:
+                h = z - 6.9
+                _make_box(f"S1_BrHanger_{side}_{i}", (x, y_pos + dy, 6.9 + h * 0.5), (0.22, 0.22, h), red_mat, coll, outline=0.010)
+        for i in range(steps):
+            x0, z0 = pts[i]
+            x1, z1 = pts[i + 1]
+            seg_len = math.hypot(x1 - x0, z1 - z0)
+            ang = math.atan2(z1 - z0, x1 - x0)
+            beam = _make_box(f"S1_BrArch_{side}_{i}", ((x0 + x1) * 0.5, y_pos + dy, (z0 + z1) * 0.5), (seg_len + 0.12, 0.34, 0.42), red_mat, coll, outline=0.014)
+            beam.rotation_euler = (0.0, -ang, 0.0)
+
+
+def _build_detailed_corner_towers(coll: bpy.types.Collection) -> None:
+    """Detailed architectural corner towers set wide at X=±20.5 so the sunlit avenue breathes cinematically."""
+    left_wall = make_toon_mat("S1_LeftWallMat", "#EBB88A", "#C48A62", threshold=0.35, softness=0.10, haze=True)
+    right_glass = make_toon_mat("S1_RightGlassMat", "#6EA8E8", "#4270B0", threshold=0.36, softness=0.10, haze=True)
+    mullion_mat = make_toon_mat("S1_MullionMat", "#2C3E55", "#182334", threshold=0.40, softness=0.08, haze=True)
+    warm_win = make_toon_mat("S1_WarmShopWin", "#FDE68A", "#D97706", threshold=0.40, softness=0.08)
+    roof_mat = make_toon_mat("S1_RoofMat", "#CBD5E1", "#94A3B8", threshold=0.38, softness=0.10, haze=True)
     awn_red = make_toon_mat("S1_AwningRed", "#EF4444", "#B91C1C", threshold=0.38)
     awn_wht = make_toon_mat("S1_AwningWhite", "#F8FAFC", "#CBD5E1", threshold=0.40)
 
-    # Left corner building (13m x 13m x 32m, X=-24..-11, Y=27.5..40.5)
-    _make_box("S1_HeroCornerBldg", (-17.5, 34.0, 16.0), (13.0, 13.0, 32.0), bldg_mat, coll, outline=0.045)
-    _make_box("S1_HeroRoofCap", (-17.5, 34.0, 32.35), (13.6, 13.6, 0.7), trim_mat, coll, outline=0.03)
-    for wz in (9.0, 15.0, 21.0, 27.0):
-        _make_box(f"S1_HeroWinBand_{wz}", (-10.95, 34.0, wz), (0.2, 10.0, 2.2), glass_mat, coll, outline=0.015)
+    # --- LEFT HERO CORNER TOWER (X=-20.5, Y=40.0, 13m x 13m x 34m) ---
+    _make_box("S1_LeftTowerBody", (-20.5, 40.0, 17.0), (13.0, 13.0, 34.0), left_wall, coll, outline=0.032)
+    _make_box("S1_LeftRoofParapet", (-20.5, 40.0, 34.5), (13.6, 13.6, 1.0), mullion_mat, coll, outline=0.025)
+    _make_box("S1_LeftRoofHVAC", (-21.5, 41.5, 35.9), (4.4, 3.6, 1.8), roof_mat, coll, outline=0.022)
 
+    for fz in (6.5, 11.5, 16.5, 21.5, 26.5, 31.0):
+        _make_box(f"S1_LLedge_{fz}", (-20.5, 40.0, fz - 1.3), (13.3, 13.3, 0.35), mullion_mat, coll, outline=0.0)
+        _make_box(f"S1_LGlassSide_{fz}", (-13.92, 40.0, fz), (0.25, 10.6, 2.3), right_glass, coll, outline=0.012)
+        for vy in (35.8, 38.6, 41.4, 44.2):
+            _make_box(f"S1_LMul_{fz}_{vy}", (-13.85, vy, fz), (0.28, 0.25, 2.5), mullion_mat, coll, outline=0.0)
+
+    _make_box("S1_LShopGlass", (-20.5, 33.4, 2.2), (11.4, 0.3, 3.6), warm_win, coll, outline=0.014)
     for i in range(6):
-        ax = -22.8 + i * 2.1
+        ax = -25.5 + i * 2.0
         mat = awn_red if i % 2 == 0 else awn_wht
-        awn = _make_box(f"S1_Awning_{i}", (ax, 26.8, 3.8), (2.05, 1.9, 0.28), mat, coll, outline=0.018)
-        awn.rotation_euler = (math.radians(-18.0), 0.0, 0.0)
+        awn = _make_box(f"S1_LAwning_{i}", (ax, 32.5, 4.3), (1.95, 1.8, 0.26), mat, coll, outline=0.015)
+        awn.rotation_euler = (math.radians(-20.0), 0.0, 0.0)
 
-    # Upper billboard (Z=24.0): Yellow sunburst 900
-    _make_box("S1_UpperBBFrame", (-17.5, 27.2, 24.0), (11.6, 0.55, 6.6), trim_mat, coll, outline=0.03)
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(-17.5, 26.88, 24.0), rotation=(math.radians(90.0), 0.0, 0.0))
+    # Upper billboard (Z=24.8): Yellow sunburst 900
+    _make_box("S1_UpperBBFrame", (-20.5, 33.2, 24.8), (11.2, 0.55, 6.4), mullion_mat, coll, outline=0.024)
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(-20.5, 32.88, 24.8), rotation=(math.radians(90.0), 0.0, 0.0))
     bb_up = bpy.context.active_object
     bb_up.name = "S1_UpperBBScreen"
-    bb_up.scale = (11.0, 6.0, 1.0)
+    bb_up.scale = (10.6, 5.8, 1.0)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     _link(bb_up, coll)
-    bb_up.data.materials.append(make_billboard_material("S1_BBSunburst900", kind="sunburst_900", size=512, strength=1.18))
-    _make_bold_text("S1_UpperText900", "900", (-17.5, 26.75, 24.0), 3.7, "#FFFFFF", coll, outline=0.035)
+    bb_up.data.materials.append(make_billboard_material("S1_BBSunburst900", kind="sunburst_900", size=512, strength=1.10))
+    _make_crisp_billboard_text("S1_UpperText900", "900", (-20.5, 32.76, 24.8), 3.4, "#FFFFFF", coll)
 
-    # Lower billboard (Z=15.0): Blue balance scale (100 vs 900)
-    _make_box("S1_LowerBBFrame", (-17.5, 27.2, 15.0), (11.6, 0.55, 6.8), trim_mat, coll, outline=0.03)
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(-17.5, 26.88, 15.0), rotation=(math.radians(90.0), 0.0, 0.0))
+    # Lower billboard (Z=15.4): Blue balance scale (100 vs 900)
+    _make_box("S1_LowerBBFrame", (-20.5, 33.2, 15.4), (11.2, 0.55, 6.6), mullion_mat, coll, outline=0.024)
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(-20.5, 32.88, 15.4), rotation=(math.radians(90.0), 0.0, 0.0))
     bb_lo = bpy.context.active_object
     bb_lo.name = "S1_LowerBBScreen"
-    bb_lo.scale = (11.0, 6.2, 1.0)
+    bb_lo.scale = (10.6, 6.0, 1.0)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     _link(bb_lo, coll)
-    bb_lo.data.materials.append(make_billboard_material("S1_BBScale100900", kind="scale_100_900", size=512, strength=1.15))
-    _make_bold_text("S1_LowerText100", "100", (-20.6, 26.75, 16.05), 1.75, "#EF4444", coll, outline=0.03)
-    _make_bold_text("S1_LowerText900", "900", (-14.4, 26.75, 14.75), 1.85, "#FFFFFF", coll, outline=0.03)
+    bb_lo.data.materials.append(make_billboard_material("S1_BBScale100900", kind="scale_100_900", size=512, strength=1.08))
+    _make_crisp_billboard_text("S1_LowerText100", "100", (-23.4, 32.76, 16.4), 1.58, "#EF4444", coll)
+    _make_crisp_billboard_text("S1_LowerText900", "900", (-17.5, 32.76, 15.1), 1.68, "#FFFFFF", coll)
 
-    # Matching right-corner glass skyscraper billboard at (+17.5, 36.0)
-    right_mat = make_toon_mat("S1_RightTowerMat", "#93C5FD", "#4F7CAC", threshold=0.38)
-    _make_box("S1_RightCornerBldg", (17.5, 36.0, 19.0), (13.0, 13.0, 38.0), right_mat, coll, outline=0.045)
-    _make_box("S1_RightBBFrame", (17.5, 29.2, 22.0), (10.6, 0.55, 6.2), trim_mat, coll, outline=0.03)
-    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(17.5, 28.88, 22.0), rotation=(math.radians(90.0), 0.0, 0.0))
-    bb_r = bpy.context.active_object
-    bb_r.name = "S1_RightBBScreen"
-    bb_r.scale = (10.0, 5.6, 1.0)
+    # --- RIGHT HERO GLASS SKYSCRAPER (X=+20.5, Y=42.0, 13m x 13m x 42m) ---
+    _make_box("S1_RightTowerBody", (20.5, 42.0, 21.0), (13.0, 13.0, 42.0), right_glass, coll, outline=0.032)
+    _make_box("S1_RightRoofCap", (20.5, 42.0, 42.5), (13.6, 13.6, 1.0), mullion_mat, coll, outline=0.025)
+    for fz in range(5, 42, 4):
+        _make_box(f"S1_RHBar_{fz}", (20.5, 42.0, float(fz)), (13.28, 13.28, 0.38), mullion_mat, coll, outline=0.0)
+    for vx in (15.5, 18.8, 22.2, 25.5):
+        _make_box(f"S1_RVBarF_{vx}", (vx, 35.42, 21.0), (0.32, 0.28, 41.0), mullion_mat, coll, outline=0.0)
+    for vy in (37.0, 40.3, 43.7, 47.0):
+        _make_box(f"S1_RVBarS_{vy}", (13.92, vy, 21.0), (0.28, 0.32, 41.0), mullion_mat, coll, outline=0.0)
+
+    _make_box("S1_RUpBBFrame", (20.5, 35.2, 26.5), (10.8, 0.55, 6.0), mullion_mat, coll, outline=0.024)
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(20.5, 34.88, 26.5), rotation=(math.radians(90.0), 0.0, 0.0))
+    bb_ru = bpy.context.active_object
+    bb_ru.name = "S1_RUpBBScreen"
+    bb_ru.scale = (10.2, 5.4, 1.0)
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    _link(bb_r, coll)
-    bb_r.data.materials.append(make_billboard_material("S1_BBRight900", kind="sunburst_900", size=512, strength=1.18))
-    _make_bold_text("S1_RightText900", "900", (17.5, 28.75, 22.0), 3.4, "#FFFFFF", coll, outline=0.035)
+    _link(bb_ru, coll)
+    bb_ru.data.materials.append(make_billboard_material("S1_BBRightArrow", kind="arrow_up", size=512, strength=1.08))
+
+    _make_box("S1_RLoBBFrame", (20.5, 35.2, 17.5), (10.8, 0.55, 6.0), mullion_mat, coll, outline=0.024)
+    bpy.ops.mesh.primitive_plane_add(size=1.0, location=(20.5, 34.88, 17.5), rotation=(math.radians(90.0), 0.0, 0.0))
+    bb_rl = bpy.context.active_object
+    bb_rl.name = "S1_RLoBBScreen"
+    bb_rl.scale = (10.2, 5.4, 1.0)
+    bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+    _link(bb_rl, coll)
+    bb_rl.data.materials.append(make_billboard_material("S1_BBRight900", kind="sunburst_900", size=512, strength=1.10))
+    _make_crisp_billboard_text("S1_RightText900", "900", (20.5, 34.76, 17.5), 3.2, "#FFFFFF", coll)
 
 
 def _build_coastal_avenue_and_city(coll: bpy.types.Collection, assets_dir: str) -> None:
-    """Build sunlit avenue, coastal bay horizon, and clean instanced Kenney GLB city blocks."""
-    ground_mat = make_toon_mat("S1_CityBase", "#94A3B8", "#64748B", threshold=0.40)
-    road_mat = make_toon_mat("S1_Road", "#475569", "#334155", threshold=0.38)
-    walk_mat = make_toon_mat("S1_Sidewalk", "#E2E8F0", "#94A3B8", threshold=0.40)
-    stripe_mat = make_emission_mat("S1_Stripe", "#FFFFFF", strength=1.05)
-    ocean_mat = make_toon_mat("S1_Ocean", "#38BDF8", "#0284C7", threshold=0.35)
-    hill_mat = make_toon_mat("S1_Hills", "#6EE7B7", "#34D399", threshold=0.38)
-    trunk_mat = make_toon_mat("S1_TreeTrunk", "#8B5A3C", "#5C3A24", threshold=0.38)
-    leaf_mat = make_toon_mat("S1_TreeLeaf", "#4ADE80", "#16A34A", threshold=0.36)
+    """Build grand sunlit avenue, pink+green trees, red bridge, multi-tinted Kenney skyline, and soft coastal bay."""
+    ground_mat = make_toon_mat("S1_CityBase", "#A8B6C8", "#7D8CA1", threshold=0.36, softness=0.10, haze=True)
+    road_mat = make_toon_mat("S1_Road", "#5B687A", "#3F4B5E", threshold=0.35, softness=0.10, haze=True)
+    walk_mat = make_toon_mat("S1_Sidewalk", "#EAE3D6", "#BDB3A5", threshold=0.36, softness=0.10, haze=True)
+    stripe_mat = make_emission_mat("S1_Stripe", "#F8FAFC", strength=1.02)
+    ocean_mat = make_toon_mat("S1_Ocean", "#87CEFA", "#5BA7E0", threshold=0.36, softness=0.12, haze=True)
+    hill_mat = make_toon_mat("S1_Hills", "#A8D5BA", "#84B89E", threshold=0.38, softness=0.14, haze=True)
+    trunk_mat = make_toon_mat("S1_TreeTrunk", "#8B5A3C", "#5C3A24", threshold=0.38, softness=0.10)
+    leaf_green = make_toon_mat("S1_TreeGreen", "#4ADE80", "#22A055", threshold=0.35, softness=0.12, haze=True)
+    leaf_pink = make_toon_mat("S1_TreePink", "#F9A8D4", "#DB70A4", threshold=0.35, softness=0.12, haze=True)
 
-    _make_box("S1_CityGround", (0.0, 65.0, -0.35), (260.0, 220.0, 0.5), ground_mat, coll, outline=0.0)
-    _make_box("S1_OceanBay", (0.0, 310.0, -0.55), (560.0, 280.0, 0.4), ocean_mat, coll, outline=0.0)
-    for hx, hy, sx, sz in ((-110.0, 390.0, 130.0, 26.0), (20.0, 410.0, 160.0, 32.0), (145.0, 395.0, 140.0, 24.0)):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1.0, location=(hx, hy, -4.0))
+    _make_box("S1_CityGround", (0.0, 88.0, -0.35), (320.0, 260.0, 0.5), ground_mat, coll, outline=0.0)
+    _make_box("S1_OceanBay", (0.0, 355.0, -0.55), (720.0, 320.0, 0.4), ocean_mat, coll, outline=0.0)
+    for hx, hy, sx, sz in ((-135.0, 460.0, 165.0, 20.0), (25.0, 480.0, 195.0, 24.0), (170.0, 465.0, 175.0, 18.0)):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1.0, location=(hx, hy, -5.0))
         h = bpy.context.active_object
         h.name = f"S1_CoastHill_{int(hx)}"
-        h.scale = (sx, 55.0, sz)
+        h.scale = (sx, 65.0, sz)
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         _link(h, coll)
         h.data.materials.append(hill_mat)
 
-    _make_box("S1_MainAvenue", (0.0, 65.0, -0.05), (13.0, 210.0, 0.2), road_mat, coll, outline=0.0)
-    _make_box("S1_CrossStreet", (0.0, 21.0, -0.04), (110.0, 11.0, 0.2), road_mat, coll, outline=0.0)
-    _make_box("S1_WalkL", (-8.75, 85.0, 0.08), (4.5, 120.0, 0.24), walk_mat, coll, outline=0.015)
-    _make_box("S1_WalkR", (8.75, 85.0, 0.08), (4.5, 120.0, 0.24), walk_mat, coll, outline=0.015)
+    _make_box("S1_MainAvenue", (0.0, 88.0, -0.05), (16.4, 250.0, 0.2), road_mat, coll, outline=0.0)
+    _make_box("S1_CrossStreet", (0.0, 24.0, -0.04), (130.0, 12.0, 0.2), road_mat, coll, outline=0.0)
+    _make_box("S1_WalkL", (-10.8, 102.0, 0.08), (5.2, 165.0, 0.24), walk_mat, coll, outline=0.015)
+    _make_box("S1_WalkR", (10.8, 102.0, 0.08), (5.2, 165.0, 0.24), walk_mat, coll, outline=0.015)
 
-    for dy in range(-10, 160, 10):
-        if 15 <= dy <= 27:
+    for dy in range(-10, 195, 10):
+        if 17 <= dy <= 31:
             continue
         _make_box(f"S1_Dash_{dy}", (0.0, float(dy), 0.07), (0.30, 4.0, 0.03), stripe_mat, coll, outline=0.0)
-    for cx in (-5.0, -3.0, -1.0, 1.0, 3.0, 5.0):
-        _make_box(f"S1_XWalk_{cx}", (cx, 27.5, 0.07), (0.9, 3.2, 0.03), stripe_mat, coll, outline=0.0)
+    for cx in (-6.0, -3.6, -1.2, 1.2, 3.6, 6.0):
+        _make_box(f"S1_XWalk_{cx}", (cx, 31.2, 0.07), (1.0, 3.4, 0.03), stripe_mat, coll, outline=0.0)
 
-    # Puffy green trees cleanly centered on sidewalks (X=±8.3, clear of X=±11 building walls)
-    for ty in range(34, 134, 14):
-        _make_puffy_tree(f"S1_TreeL_{ty}", (-8.3, float(ty), 0.0), coll, trunk_mat, leaf_mat)
-        _make_puffy_tree(f"S1_TreeR_{ty}", (8.3, float(ty), 0.0), coll, trunk_mat, leaf_mat)
+    # Alternating green & cherry-blossom pink trees lining sidewalks
+    for idx, ty in enumerate(range(38, 164, 14)):
+        if abs(ty - 64) < 5:
+            continue
+        l_mat = leaf_pink if idx % 3 == 1 else leaf_green
+        r_mat = leaf_pink if idx % 3 == 2 else leaf_green
+        _make_street_tree(f"S1_TreeL_{ty}", (-10.2, float(ty), 0.0), coll, trunk_mat, l_mat)
+        _make_street_tree(f"S1_TreeR_{ty}", (10.2, float(ty), 0.0), coll, trunk_mat, r_mat)
 
-    # Import commercial & skyscraper templates into a VISIBLE collection first so depsgraph scales them accurately
+    _build_red_pedestrian_bridge(coll, y_pos=64.0)
+
+    # Import curated Kenney commercial & skyscraper GLBs while templates_coll is VISIBLE
     buckets = discover_assets(assets_dir) if assets_dir else {}
     apt_pool = (buckets.get("apartments") or []) + (buckets.get("industrial") or [])
     sky_pool = buckets.get("skyscrapers") or []
@@ -241,75 +302,84 @@ def _build_coastal_avenue_and_city(coll: bpy.types.Collection, assets_dir: str) 
     rng = random.Random(42)
     apt_templates: list[bpy.types.Object] = []
     for i, p in enumerate(apt_pool[:10]):
-        res = import_model(p, templates_coll, target_height=18.0 + (i % 4) * 4.5, normalize_ground=True, center_xy=True)
+        res = import_model(p, templates_coll, target_height=19.0 + (i % 4) * 5.0, normalize_ground=True, center_xy=True)
         if res is not None:
             apt_templates.append(res[0])
 
     sky_templates: list[bpy.types.Object] = []
     for i, p in enumerate(sky_pool[:6]):
-        res = import_model(p, templates_coll, target_height=34.0 + (i % 3) * 9.0, normalize_ground=True, center_xy=True)
+        res = import_model(p, templates_coll, target_height=36.0 + (i % 3) * 10.0, normalize_ground=True, center_xy=True)
         if res is not None:
             sky_templates.append(res[0])
 
     car_templates: list[bpy.types.Object] = []
-    for p in car_pool[:5]:
-        res = import_model(p, templates_coll, target_height=1.6, normalize_ground=True, center_xy=True)
+    for p in car_pool[:6]:
+        res = import_model(p, templates_coll, target_height=1.65, normalize_ground=True, center_xy=True)
         if res is not None:
             car_templates.append(res[0])
 
-    # Hide template source collection ONLY AFTER all imports & normalizations complete
     templates_coll.hide_viewport = True
     templates_coll.hide_render = True
 
     all_bldg_templates = apt_templates + sky_templates
-    fallback_palette = [("#F4A261", "#C47A40"), ("#60A5FA", "#3B70B8"), ("#F9C74F", "#C4952B"), ("#90BE6D", "#5E8C42"), ("#F28482", "#B85C5A")]
+    bldg_tints = [
+        "#F6C596",
+        "#9AC7F5",
+        "#F5D88E",
+        "#F2A68D",
+        "#B9D4EA",
+        "#EED8BE",
+        "#A3D9C9",
+    ]
 
     def _place_building(idx: int, bx: float, by: float, tall: bool = False):
         pool = (sky_templates if (tall and sky_templates) else all_bldg_templates)
+        tint = bldg_tints[idx % len(bldg_tints)]
         if pool:
             src = pool[idx % len(pool)]
             inst = duplicate_anchor_hierarchy(src, coll, f"S1_Bldg_{idx}")
             inst.location = (bx, by, 0.0)
             inst.rotation_euler.z = math.radians(90.0 * (idx % 4))
-            sc_mul = rng.uniform(0.88, 1.12)
-            inst.scale = (inst.scale.x * sc_mul, inst.scale.y * sc_mul, inst.scale.z * rng.uniform(0.92, 1.22))
+            sc_mul = rng.uniform(0.90, 1.14)
+            inst.scale = (inst.scale.x * sc_mul, inst.scale.y * sc_mul, inst.scale.z * rng.uniform(0.92, 1.24))
+            _set_instance_tint(inst, tint)
         else:
-            lit, shd = fallback_palette[idx % len(fallback_palette)]
-            h = (36.0 if tall else 18.0) + rng.uniform(0.0, 12.0)
-            _make_box(f"S1_FBBldg_{idx}", (bx, by, h * 0.5), (12.0, 12.0, h), make_toon_mat(f"S1_FBM_{idx % 5}", lit, shd), coll, outline=0.04)
+            h = (36.0 if tall else 19.0) + rng.uniform(0.0, 12.0)
+            _make_box(f"S1_FBBldg_{idx}", (bx, by, h * 0.5), (12.0, 12.0, h), make_toon_mat(f"S1_FBM_{idx % 5}", tint, "#64748B", haze=True), coll, outline=0.035)
 
-    # Clean 18m-spaced city blocks strictly OUTSIDE the camera corridor
+    # Zero overlap with hero corner towers (Y=33..49) by starting rows at Y=60
     b_idx = 0
-    for row_y in range(54, 165, 18):
-        for col_x in (-72, -54, -36, -18, 18, 36, 54, 72):
-            tall = abs(col_x) >= 36 or row_y >= 90
+    for row_y in range(60, 200, 19):
+        for col_x in (-78, -58, -39, -20.5, 20.5, 39, 58, 78):
+            tall = abs(col_x) >= 39 or row_y >= 98
             _place_building(b_idx, float(col_x), float(row_y), tall=tall)
             b_idx += 1
-    for row_y in (2, 18, 36):
-        for col_x in (-54, -36, 36, 54):
+    for row_y in (4, 22, 41):
+        for col_x in (-58, -39, 39, 58):
             _place_building(b_idx, float(col_x), float(row_y), tall=False)
             b_idx += 1
 
-    car_colors = ["#FFD166", "#EF476F", "#06D6A0", "#38BDF8"]
-    for ci in range(14):
-        lane_x = -3.2 if ci % 2 == 0 else 3.2
-        cy = 10.0 + ci * 9.0
+    car_tints = ["#FFD166", "#EF476F", "#38BDF8", "#FACC15", "#34D399", "#FB923C"]
+    for ci in range(18):
+        lane_x = -3.6 if ci % 2 == 0 else 3.6
+        cy = 10.0 + ci * 8.4
         if car_templates:
             inst = duplicate_anchor_hierarchy(car_templates[ci % len(car_templates)], coll, f"S1_Car_{ci}")
             inst.location = (lane_x, cy, 0.05)
             inst.rotation_euler.z = 0.0 if ci % 2 == 0 else math.pi
+            _set_instance_tint(inst, car_tints[ci % len(car_tints)])
         else:
-            _make_box(f"S1_FBCar_{ci}", (lane_x, cy, 0.7), (1.8, 3.6, 1.3), make_toon_mat(f"S1_CarM_{ci % 4}", car_colors[ci % 4], "#1E293B"), coll, outline=0.02)
+            _make_box(f"S1_FBCar_{ci}", (lane_x, cy, 0.7), (1.8, 3.6, 1.3), make_toon_mat(f"S1_CarM_{ci % 6}", car_tints[ci % 6], "#1E293B"), coll, outline=0.02)
 
 
 def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
-    """Build Shot 01 (F001-F072, hero_frame=54): Sunlit coastal metropolis & dual billboards."""
+    """Build Shot 01 (F001-F072, hero_frame=54): Sunlit coastal metropolis canyon, red bridge & dual billboards."""
     coll = bpy.data.collections.new("Shot01_Skyline")
     scene.collection.children.link(coll)
     scene.render.use_freestyle = False
 
     _setup_world_and_sun(scene, coll)
-    _build_hero_billboard_tower(coll)
+    _build_detailed_corner_towers(coll)
     _build_coastal_avenue_and_city(coll, str(shot_cfg.get("assets_dir") or ""))
 
     target = bpy.data.objects.new("S1_CamTarget", None)
@@ -321,27 +391,28 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     scene.camera = cam_obj
     animate_camera_look_at(cam_obj, target)
 
-    cam_obj.location = (2.0, -26.0, 56.0)
+    cam_obj.location = (1.5, -30.0, 58.0)
     cam_obj.keyframe_insert(data_path="location", frame=1)
-    target.location = (-2.0, 48.0, 14.0)
+    target.location = (0.0, 58.0, 15.0)
     target.keyframe_insert(data_path="location", frame=1)
     cam_data.lens = 24.0
     cam_data.keyframe_insert(data_path="lens", frame=1)
 
-    cam_obj.location = (0.5, -10.0, 21.5)
+    # Frame 54 (hero_frame): Wide cinematic avenue showing detailed corner towers, red arch bridge & coastal horizon
+    cam_obj.location = (0.0, -10.0, 22.0)
     cam_obj.keyframe_insert(data_path="location", frame=48)
     cam_obj.keyframe_insert(data_path="location", frame=54)
     cam_obj.keyframe_insert(data_path="location", frame=72)
-    target.location = (-1.5, 34.0, 16.5)
+    target.location = (0.0, 48.0, 16.5)
     target.keyframe_insert(data_path="location", frame=48)
     target.keyframe_insert(data_path="location", frame=54)
     target.keyframe_insert(data_path="location", frame=64)
-    cam_data.lens = 25.0
+    cam_data.lens = 26.0
     cam_data.keyframe_insert(data_path="lens", frame=48)
     cam_data.keyframe_insert(data_path="lens", frame=54)
     cam_data.keyframe_insert(data_path="lens", frame=72)
 
-    target.location = (14.0, 34.0, 2.0)
+    target.location = (14.0, 48.0, 2.0)
     target.keyframe_insert(data_path="location", frame=72)
     set_key_interp(target, 64, interp="EXPO", easing="EASE_IN", data_path="location")
 
