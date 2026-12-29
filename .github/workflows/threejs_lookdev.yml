@@ -34,10 +34,12 @@ jobs:
             if [ -f "/tmp/kenney_zips/$pack" ]; then
               out="/tmp/kenney_assets/${pack%.zip}"
               mkdir -p "$out"
-              unzip -qo "/tmp/kenney_zips/$pack" "*.glb" "Textures/*" -d "$out" || true
+              unzip -qo "/tmp/kenney_zips/$pack" "*.glb" "*Textures/*" "*colormap*.png" -d "$out" || true
             fi
           done
           echo "Extracted GLB count: $(find /tmp/kenney_assets -name '*.glb' | wc -l)"
+          echo "Extracted texture PNG count: $(find /tmp/kenney_assets -name '*.png' | wc -l)"
+          find /tmp/kenney_assets -name '*colormap*.png' | head -n 10
 
       - name: Install Three.js PoC dependencies & Playwright Chromium
         working-directory: threejs_poc
