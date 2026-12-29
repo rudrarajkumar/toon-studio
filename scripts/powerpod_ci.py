@@ -302,23 +302,52 @@ def _matches_bad_host(offer: dict, gpu_filter: str) -> str | None:
 
 
 def _estimate_transfer_penalty(offer: dict, dl_gb: float = 0.5, ul_gb: float = 0.05) -> float:
-    """Estimate transfer cost in NPR from any exposed download/upload/per-GB network rate fields."""
-    penalty = 0.0
-    for k, v in offer.items():
-        if not isinstance(v, (int, float)):
-            continue
-        lk = k.lower()
-        if any(tok in lk for tok in ("down_cost", "download_cost", "ingress", "npr_per_gb_down", "inet_down_cost")):
-            penalty += float(v) * dl_gb
-        elif any(tok in lk for tok in ("up_cost", "upload_cost", "egress", "npr_per_gb_up", "inet_up_cost")):
-            penalty += float(v) * ul_gb
-        elif "transfer" in lk and "gb" in lk:
-            penalty += float(v) * (dl_gb + ul_gb)
-    return penalty
+    """Estimate transfer cost in NPR from exposed download/upload/per-GB network rate fields."""
+    dl_rate = float(offer.get("npr_per_gb_download") or 0.0)
+    ul_rate = float(offer.get("npr_per_gb_upload") or 0.0)
+    return dl_rate * dl_gb + ul_rate * ul_gb
 
 
-def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> int:
-    """Query cheapest offers and pick the lowest estimated reserve+transfer cost (reliability >= 0.99)."""
+def _check_strict_offer_eligibility(offer: dict, gpu_filter: str) -> str | None:
+    """Return rejection reason if offer fails any strict safety/cost rule, else None."""
+    bad_reason = _matches_bad_host(offer, gpu_filter)
+    if bad_reason:
+        return bad_reason
+
+    dl_rate = offer.get("npr_per_gb_download")
+    if dl_rate is None:
+        return "missing npr_per_gb_download (refusing to assume free)"
+    if float(dl_rate) > 2.0:
+        return f"npr_per_gb_download={dl_rate} > 2"
+
+    ul_rate = offer.get("npr_per_gb_upload")
+    if ul_rate is None:
+        return "missing npr_per_gb_upload (refusing to assume free)"
+    if float(ul_rate) > 2.0:
+        return f"npr_per_gb_upload={ul_rate} > 2"
+
+    rel = offer.get("reliability")
+    if rel is None:
+        return "missing reliability"
+    if float(rel) < 0.99:
+        return f"reliability={rel} < 0.99"
+
+    hourly = offer.get("npr_per_hour", offer.get("per_gpu_per_hour"))
+    if hourly is None:
+        return "missing npr_per_hour"
+    gpu_name = str(offer.get("gpu") or gpu_filter or "").lower()
+    if "4060 ti" in gpu_name and float(hourly) > 22.0:
+        return f"npr_per_hour={hourly} > 22"
+
+    inet_down = offer.get("inet_down_mbps")
+    if inet_down is not None and float(inet_down) > 0.0 and float(inet_down) < 100.0:
+        return f"inet_down_mbps={inet_down} < 100"
+
+    return None
+
+
+def select_eligible_offers(api_key: str, gpu_filter: str, disk_gb: int = 10) -> list[dict]:
+    """Query cheapest offers and return strictly-vetted offers ranked by estimated reserve+transfer cost."""
     params: dict[str, str | int] = {"sort": "price", "limit": 10}
     if gpu_filter:
         params["gpu"] = gpu_filter
@@ -336,17 +365,16 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
     for item in items:
         if not isinstance(item, dict) or item.get("id") is None:
             continue
-        reason = _matches_bad_host(item, gpu_filter)
+        reason = _check_strict_offer_eligibility(item, gpu_filter)
         if reason:
-            print(f"Skipping offer_id={item['id']} ({reason})")
+            print(f"REJECTED offer_id={item['id']} ({reason})")
             continue
-        rel = item.get("reliability")
-        if rel is None or float(rel) >= 0.99:
-            eligible.append(item)
+        eligible.append(item)
 
     if not eligible:
         sys.exit(
-            f"ERROR: No healthy offers with reliability >= 0.99 found in top 10 for gpu_filter={gpu_filter!r}"
+            f"ERROR: Zero offers passed strict hard filters (rel>=0.99, dl/ul<=2 NPR/GB, hourly<=22, down>=100 Mbps) "
+            f"for gpu_filter={gpu_filter!r}. Aborting with ₹0.00 spent."
         )
 
     def _est_reserve(offer: dict) -> float:
@@ -355,9 +383,21 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
         return hourly + (storage_per_gb_month * float(disk_gb) * 2.0 / 30.0) + _estimate_transfer_penalty(offer)
 
     eligible.sort(key=_est_reserve)
-    chosen = eligible[0]
+    return eligible
+
+
+def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> int:
+    """Return the top strictly-vetted offer ID."""
+    chosen = select_eligible_offers(api_key, gpu_filter, disk_gb=disk_gb)[0]
     chosen_id = int(chosen["id"])
-    print(f"Auto-selected offer (est_reserve={_est_reserve(chosen):.2f}): {summarize_offer(chosen)}")
+    print(
+        f"Auto-selected offer_id={chosen_id} "
+        f"(npr_per_hour={chosen.get('npr_per_hour')}, "
+        f"npr_per_gb_download={chosen.get('npr_per_gb_download')}, "
+        f"npr_per_gb_upload={chosen.get('npr_per_gb_upload')}, "
+        f"reliability={chosen.get('reliability')}, "
+        f"disk_bw_mbs={chosen.get('disk_bw_mbs')})"
+    )
     return chosen_id
 
 
@@ -474,44 +514,48 @@ def cmd_rent(args: argparse.Namespace) -> None:
     template_id = parse_positive_int("template_id", template_raw)
     disk_gb = parse_positive_int("disk_gb", disk_raw, minimum=10, maximum=1000)
     stop_after_minutes = parse_positive_int("stop_after_minutes", stop_raw, minimum=10, maximum=10080)
-    offer_id = (
-        parse_positive_int("offer_id", offer_raw)
-        if offer_raw
-        else select_cheapest_offer(api_key, gpu_filter, disk_gb=disk_gb)
-    )
+
+    if offer_raw:
+        candidates = [{"id": parse_positive_int("offer_id", offer_raw)}]
+    else:
+        candidates = select_eligible_offers(api_key, gpu_filter, disk_gb=disk_gb)[:2]
 
     if ssh_raw:
         ssh_key_ids = parse_ssh_key_ids(ssh_raw)
     else:
         ssh_key_ids = [generate_and_register_ssh_key(api_key)]
 
-    payload: dict[str, int | list[int]] = {
-        "offer_id": offer_id,
-        "template_id": template_id,
-        "disk_gb": disk_gb,
-        "stop_after_minutes": stop_after_minutes,
-        "ssh_key_ids": ssh_key_ids,
-    }
+    code = 0
+    data: dict | list | str = {}
+    for idx, offer in enumerate(candidates):
+        offer_id = int(offer["id"])
+        print(
+            f"Attempting offer {idx + 1}/{len(candidates)}: offer_id={offer_id} "
+            f"(npr_per_hour={offer.get('npr_per_hour')}, "
+            f"npr_per_gb_download={offer.get('npr_per_gb_download')}, "
+            f"npr_per_gb_upload={offer.get('npr_per_gb_upload')}, "
+            f"reliability={offer.get('reliability')}, "
+            f"disk_bw_mbs={offer.get('disk_bw_mbs')})"
+        )
+        payload: dict[str, int | list[int]] = {
+            "offer_id": offer_id,
+            "template_id": template_id,
+            "disk_gb": disk_gb,
+            "stop_after_minutes": stop_after_minutes,
+            "ssh_key_ids": ssh_key_ids,
+        }
+        try:
+            code, data = api_request("POST", "/instances", api_key, payload=payload, timeout=30)
+        except urllib.error.URLError as exc:
+            print(f"Rent failed with network error: {exc}", file=sys.stderr)
+            sys.exit(1)
 
-    try:
-        code, data = api_request("POST", "/instances", api_key, payload=payload, timeout=30)
-    except urllib.error.URLError as exc:
-        print(f"Rent failed with network error: {exc}", file=sys.stderr)
-        sys.exit(1)
-
-    if code == 410 and isinstance(data, dict):
-        alternatives = data.get("alternatives")
-        if isinstance(alternatives, list) and alternatives:
-            alt = alternatives[0]
-            alt_id = alt.get("id") if isinstance(alt, dict) else alt
-            if alt_id is not None and str(alt_id).isdigit():
-                print(f"Offer {offer_id} returned HTTP 410 (offer_gone); retrying once with alternative offer_id={alt_id}")
-                payload["offer_id"] = int(alt_id)
-                try:
-                    code, data = api_request("POST", "/instances", api_key, payload=payload, timeout=30)
-                except urllib.error.URLError as exc:
-                    print(f"Retry rent failed with network error: {exc}", file=sys.stderr)
-                    sys.exit(1)
+        if 200 <= code < 300:
+            break
+        if code == 410 and idx + 1 < len(candidates):
+            print(f"Offer {offer_id} returned HTTP 410 (offer_gone, ₹0 spent); trying next strict-passing offer.")
+            continue
+        break
 
     if code < 200 or code >= 300:
         print(f"Rent failed with HTTP {code}: {data}", file=sys.stderr)
