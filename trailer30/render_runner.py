@@ -176,7 +176,7 @@ def main() -> None:
 
         elapsed = round(time.perf_counter() - t0, 4)
         per_shot_seconds[shot_id] = elapsed
-        print(f"[RUNNER] Rendered {shot_id} ({args.mode}) in {elapsed:.3f}s")
+        print(f"[RUNNER] Rendered {shot_id} ({args.mode}) in {elapsed:.3f}s", flush=True)
 
     if args.mode == "contact_sheet" and output_files:
         try:

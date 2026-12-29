@@ -243,7 +243,8 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     """Build Shot 01 (F001-F072, hero_frame=54): Huge metropolis & corner billboards."""
     coll = bpy.data.collections.new("Shot01_Skyline")
     scene.collection.children.link(coll)
-    enable_freestyle_ink(scene, thickness=1.3, crease_angle_deg=135.0)
+    # Disable CPU-heavy Freestyle on the 49-tile metropolis; keep crisp SOLIDIFY outlines
+    scene.render.use_freestyle = False
     _setup_world_and_sun(scene, coll)
     _build_hero_corner_building(coll)
 

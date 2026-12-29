@@ -219,7 +219,8 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     """Build Shot 05 (F565-F648, hero_frame=632): Alley Confrontation look-dev."""
     coll = bpy.data.collections.new("Shot05_AlleyJump")
     scene.collection.children.link(coll)
-    enable_freestyle_ink(scene, thickness=1.5, crease_angle_deg=130.0)
+    # Disable CPU-heavy Freestyle; keep crisp SOLIDIFY inverted-hull ink outlines
+    scene.render.use_freestyle = False
     _setup_world_and_sun(scene, coll)
     _build_alley_stage(coll)
     _build_background_street(coll, str(shot_cfg.get("assets_dir") or ""))

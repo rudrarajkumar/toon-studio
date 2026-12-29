@@ -262,7 +262,10 @@ def summarize_offer(offer: dict) -> dict:
         lk = k.lower()
         if any(s in lk for s in REDACT_SUBSTRINGS):
             continue
-        if k not in summary and any(tok in lk for tok in ("disk", "storage", "machine", "host", "node")):
+        if k not in summary and any(
+            tok in lk
+            for tok in ("disk", "storage", "machine", "host", "node", "inet", "transfer", "egress", "ingress", "download", "upload", "net_")
+        ):
             summary[k] = v
     return summary
 
@@ -298,8 +301,24 @@ def _matches_bad_host(offer: dict, gpu_filter: str) -> str | None:
     return None
 
 
+def _estimate_transfer_penalty(offer: dict, dl_gb: float = 0.5, ul_gb: float = 0.05) -> float:
+    """Estimate transfer cost in NPR from any exposed download/upload/per-GB network rate fields."""
+    penalty = 0.0
+    for k, v in offer.items():
+        if not isinstance(v, (int, float)):
+            continue
+        lk = k.lower()
+        if any(tok in lk for tok in ("down_cost", "download_cost", "ingress", "npr_per_gb_down", "inet_down_cost")):
+            penalty += float(v) * dl_gb
+        elif any(tok in lk for tok in ("up_cost", "upload_cost", "egress", "npr_per_gb_up", "inet_up_cost")):
+            penalty += float(v) * ul_gb
+        elif "transfer" in lk and "gb" in lk:
+            penalty += float(v) * (dl_gb + ul_gb)
+    return penalty
+
+
 def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> int:
-    """Query cheapest offers and pick the lowest estimated reserve cost (reliability >= 0.99)."""
+    """Query cheapest offers and pick the lowest estimated reserve+transfer cost (reliability >= 0.99)."""
     params: dict[str, str | int] = {"sort": "price", "limit": 10}
     if gpu_filter:
         params["gpu"] = gpu_filter
@@ -333,7 +352,7 @@ def select_cheapest_offer(api_key: str, gpu_filter: str, disk_gb: int = 10) -> i
     def _est_reserve(offer: dict) -> float:
         hourly = float(offer.get("npr_per_hour", offer.get("per_gpu_per_hour", 1e9)))
         storage_per_gb_month = float(offer.get("npr_storage_per_gb_month") or 0.0)
-        return hourly + (storage_per_gb_month * float(disk_gb) * 2.0 / 30.0)
+        return hourly + (storage_per_gb_month * float(disk_gb) * 2.0 / 30.0) + _estimate_transfer_penalty(offer)
 
     eligible.sort(key=_est_reserve)
     chosen = eligible[0]
@@ -852,7 +871,7 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
                 "                    continue",
                 "                if pathlib.Path(n).suffix.lower() not in allowed:",
                 "                    continue",
-                "                if has_gltf and any(skip in nl for skip in ('/obj/', '/unity/', '/blend/', '/unreal/')):",
+                "                if has_gltf and any(skip in nl for skip in ('/obj/', '/unity/', '/blend/', '/unreal/', 'fbx (unity)', 'fbx (unreal', 'exports/obj')):",
                 "                    continue",
                 "                zf.extract(n, sub)",
                 "                kept += 1",
@@ -878,24 +897,24 @@ def cmd_run_remote(args: argparse.Namespace) -> None:
             'export __GLX_VENDOR_LIBRARY_NAME=nvidia; '
             'echo "NVIDIA device detected: __GLX_VENDOR_LIBRARY_NAME=nvidia"; '
             'fi; '
-            f'"$BLENDER_BIN" --background --python {shlex.quote(remote_dir + "/render_runner.py")} -- '
+            f'timeout 240 "$BLENDER_BIN" --background --python {shlex.quote(remote_dir + "/render_runner.py")} -- '
             f'--mode {shlex.quote(render_mode)} --shots {shlex.quote(shots)} {assets_arg} --out {shlex.quote(remote_out)}'
         )
-        print(f"Running headless Blender trailer30 (mode={render_mode}, shots={shots})...")
+        print(f"Running headless Blender trailer30 (mode={render_mode}, shots={shots}, timeout=240s)...", flush=True)
         _ensure_key_perms()
-        render_proc = subprocess.run(
+        proc = subprocess.Popen(
             ["ssh", "-p", str(port), *ssh_opts, target, remote_cmd],
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
             text=True,
+            bufsize=1,
         )
-        if render_proc.stdout:
-            print("=== Blender STDOUT ===")
-            print(render_proc.stdout)
-        if render_proc.stderr:
-            print("=== Blender STDERR ===", file=sys.stderr)
-            print(render_proc.stderr, file=sys.stderr)
-        if render_proc.returncode != 0:
-            sys.exit(f"ERROR: Remote Blender render failed with exit code {render_proc.returncode}.")
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            print(line, end="", flush=True)
+        rc = proc.wait()
+        if rc != 0:
+            sys.exit(f"ERROR: Remote Blender render failed with exit code {rc}.")
 
         print(f"Downloading {remote_out}/ -> {local_out}/")
         _ensure_key_perms()
@@ -968,6 +987,10 @@ def cmd_destroy(args: argparse.Namespace) -> None:
                     break
                 if code == 404:
                     print(f"Destroy attempt {attempt}: HTTP 404 - instance {inst_id} already gone.")
+                    destroyed = True
+                    break
+                if code == 409 and isinstance(data, dict) and str(data.get("status", "")).lower() == "destroyed":
+                    print(f"Destroy attempt {attempt}: HTTP 409 - instance {inst_id} already destroyed.")
                     destroyed = True
                     break
                 print(f"Destroy attempt {attempt} failed: HTTP {code} {data}", file=sys.stderr)
