@@ -1,4 +1,4 @@
-"""Clean GLB-only asset discovery and normalized Blender importer (no broken FBX files, suburban split cleanly)."""
+"""Clean GLB-only asset discovery, water-tower filtering, normalized importer, and pre-baked .blend library loader."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ def _classify_model(path: Path) -> list[str]:
     full_lower = str(path).lower().replace("-", "_").replace(" ", "_")
     cats: list[str] = []
 
-    if any(k in stem for k in ("debris", "cone", "box", "bollard", "nut", "bolt", "plate")):
+    if any(k in stem for k in ("debris", "cone", "box", "bollard", "nut", "bolt", "plate", "water_tower")):
         return cats
 
     if any(k in full_lower for k in ("ring", "boxing", "arena")):
@@ -29,7 +29,7 @@ def _classify_model(path: Path) -> list[str]:
         cats.append("roads")
     if any(k in stem for k in ("tree", "bush", "hedge", "plant", "pine", "oak")):
         cats.append("trees")
-    if "skyscraper" in stem or "tower" in stem or "highrise" in stem:
+    if "skyscraper" in stem or "highrise" in stem:
         cats.append("skyscrapers")
     elif "suburban" in full_lower and ("building" in stem or "house" in stem):
         cats.append("suburban")
@@ -198,3 +198,20 @@ def duplicate_anchor_hierarchy(
 
     _clone_children(src_anchor, new_anchor)
     return new_anchor
+
+
+def load_library_collections(library_blend: str | Path, collection_names: list[str] | None = None) -> list[bpy.types.Collection]:
+    """Append pre-baked collections from toon_library_v1.blend so future shots skip rebuilding assets from scratch."""
+    p = Path(library_blend)
+    if not p.is_file():
+        return []
+    loaded: list[bpy.types.Collection] = []
+    with bpy.data.libraries.load(str(p), link=False) as (data_from, data_to):
+        wanted = set(collection_names) if collection_names else set(data_from.collections)
+        data_to.collections = [c for c in data_from.collections if c in wanted]
+    for coll in data_to.collections:
+        if coll is not None:
+            bpy.context.scene.collection.children.link(coll)
+            loaded.append(coll)
+    print(f"[LIBRARY] Loaded {len(loaded)} collection(s) from {p}", flush=True)
+    return loaded

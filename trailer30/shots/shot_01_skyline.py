@@ -1,4 +1,4 @@
-"""Shot 01 (Look-Dev Pass E) — Sweeping sunlit coastal metropolis, detailed storefronts, red bridge, dense traffic & compositor ink."""
+"""Shot 01 (Look-Dev Pass F) — Sweeping sunlit coastal metropolis, realistic sky-gradient glass towers, slim mullions, smooth trees & crisp cel shadows."""
 
 from __future__ import annotations
 
@@ -24,6 +24,12 @@ def _link(obj: bpy.types.Object, coll: bpy.types.Collection) -> None:
     for c in list(obj.users_collection):
         c.objects.unlink(obj)
     coll.objects.link(obj)
+
+
+def _smooth(obj: bpy.types.Object) -> None:
+    if obj.type == "MESH" and obj.data is not None:
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
 
 
 def _set_instance_tint(anchor: bpy.types.Object, tint_hex: str) -> None:
@@ -92,23 +98,24 @@ def _setup_world_and_sun(scene: bpy.types.Scene, coll: bpy.types.Collection) -> 
         horizon_hex="#EAF6FF",
         zenith_hex="#5AB0F5",
         camera_strength=0.96,
-        ambient_strength=0.15,
+        ambient_strength=0.13,
     )
     sun_data = bpy.data.lights.new("S1_Sun", type="SUN")
-    sun_data.energy = 4.3
+    sun_data.energy = 4.5
     sun_data.color = hex_to_rgba("#FFF3DC")[:3]
-    sun_data.angle = math.radians(1.0)
+    sun_data.angle = math.radians(0.8)
     sun_obj = bpy.data.objects.new("S1_Sun", sun_data)
     coll.objects.link(sun_obj)
     sun_obj.rotation_euler = (math.radians(36.0), math.radians(8.0), math.radians(-42.0))
 
 
 def _make_lush_tree(name: str, loc: tuple[float, float, float], coll: bpy.types.Collection, trunk_mat, leaf_mat) -> None:
-    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.22, depth=2.3, location=(loc[0], loc[1], 1.15))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.22, depth=2.3, location=(loc[0], loc[1], 1.15))
     tr = bpy.context.active_object
     tr.name = f"{name}_Trunk"
     _link(tr, coll)
     tr.data.materials.append(trunk_mat)
+    _smooth(tr)
     add_outline(tr, thickness=0.015)
 
     puffs = (
@@ -119,13 +126,14 @@ def _make_lush_tree(name: str, loc: tuple[float, float, float], coll: bpy.types.
         (-0.32, 0.65, 3.05, 1.02),
     )
     for pi, (ox, oy, oz, rad) in enumerate(puffs):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=rad, location=(loc[0] + ox, loc[1] + oy, oz))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=14, radius=rad, location=(loc[0] + ox, loc[1] + oy, oz))
         lf = bpy.context.active_object
         lf.name = f"{name}_Puff_{pi}"
         lf.scale = (1.06, 1.06, 0.82)
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         _link(lf, coll)
         lf.data.materials.append(leaf_mat)
+        _smooth(lf)
         add_outline(lf, thickness=0.018)
 
 
@@ -136,19 +144,19 @@ def _make_streetlamp(name: str, x: float, y: float, side_sign: float, coll: bpy.
 
 
 def _build_warm_avenue_storefronts(coll: bpy.types.Collection) -> None:
-    """Detailed warm terracotta/orange apartments on left & sleek glass towers on right."""
-    brick_orange = make_toon_mat("S1_WarmOrangeApt", "#E88B5A", "#B8603A", threshold=0.35, softness=0.10, haze=True)
-    brick_cream = make_toon_mat("S1_WarmCreamApt", "#F2CFA5", "#C49C72", threshold=0.35, softness=0.10, haze=True)
-    glass_tower = make_glass_toon_mat("S1_GlassTowerMat", "#76B8F2", "#4780BF", "#E0F5FF", streak_scale=0.08, haze=True)
-    win_glass = make_glass_toon_mat("S1_AptWinGlass", "#66AEEB", "#3C76B5", "#DCF4FF", streak_scale=0.85, haze=True)
-    shop_warm = make_toon_mat("S1_ShopWarm", "#FDE68A", "#D99B38", threshold=0.38, softness=0.10)
-    trim_white = make_toon_mat("S1_TrimWhite", "#F4EFE6", "#C4BEB4", threshold=0.36, softness=0.10, haze=True)
-    dark_steel = make_toon_mat("S1_DarkSteel", "#2C3E55", "#182334", threshold=0.38, softness=0.08, haze=True)
-    roof_slab = make_toon_mat("S1_RoofSlab", "#D8CFC2", "#A89F92", threshold=0.36, softness=0.10, haze=True)
-    awn_red = make_toon_mat("S1_AwningRed", "#EF4444", "#B91C1C", threshold=0.36)
-    awn_blue = make_toon_mat("S1_AwningBlue", "#3B82F6", "#1D4ED8", threshold=0.36)
-    awn_wht = make_toon_mat("S1_AwningWhite", "#F8FAFC", "#CBD5E1", threshold=0.38)
-    sign_bg = make_toon_mat("S1_SignBG", "#F59E0B", "#B45309", threshold=0.36)
+    brick_orange = make_toon_mat("S1_WarmOrangeApt", "#E88B5A", "#B25B36", threshold=0.37, softness=0.02, haze=True)
+    brick_cream = make_toon_mat("S1_WarmCreamApt", "#F2CFA5", "#BE956B", threshold=0.37, softness=0.02, haze=True)
+    glass_tower = make_glass_toon_mat("S1_GlassTowerMat", "#6CB1EC", "#396EA8", "#D4EEFF", haze=True)
+    win_glass = make_glass_toon_mat("S1_AptWinGlass", "#5FA8E6", "#3568A2", "#CBEAFF", haze=True)
+    warm_office = make_toon_mat("S1_WarmOfficePane", "#FDE68A", "#C48A32", threshold=0.38, softness=0.02, haze=True)
+    shop_warm = make_toon_mat("S1_ShopWarm", "#FDE68A", "#D99B38", threshold=0.38, softness=0.02)
+    trim_white = make_toon_mat("S1_TrimWhite", "#F4EFE6", "#BEB7AC", threshold=0.37, softness=0.02, haze=True)
+    dark_steel = make_toon_mat("S1_DarkSteel", "#33475E", "#1A2536", threshold=0.38, softness=0.02, haze=True)
+    roof_slab = make_toon_mat("S1_RoofSlab", "#D8CFC2", "#A49B8E", threshold=0.37, softness=0.02, haze=True)
+    awn_red = make_toon_mat("S1_AwningRed", "#EF4444", "#B91C1C", threshold=0.37, softness=0.02)
+    awn_blue = make_toon_mat("S1_AwningBlue", "#3B82F6", "#1D4ED8", threshold=0.37, softness=0.02)
+    awn_wht = make_toon_mat("S1_AwningWhite", "#F8FAFC", "#CBD5E1", threshold=0.38, softness=0.02)
+    sign_bg = make_toon_mat("S1_SignBG", "#F59E0B", "#B45309", threshold=0.37, softness=0.02)
 
     left_specs = [
         ("S1_LAptA", -20.5, 28.0, 26.0, brick_orange, awn_red),
@@ -168,13 +176,13 @@ def _build_warm_avenue_storefronts(coll: bpy.types.Collection) -> None:
         floors = int((bh - 5.0) // 4.0)
         for fl in range(floors):
             wz = 7.0 + fl * 4.0
-            _make_box(f"{bname}_Ledge_{fl}", (bx + 6.56, by, wz - 1.35), (0.35, 14.6, 0.26), trim_white, coll)
+            _make_box(f"{bname}_Ledge_{fl}", (bx + 6.56, by, wz - 1.35), (0.30, 14.6, 0.22), trim_white, coll)
             for wi in range(4):
                 wy = by - 4.8 + wi * 3.2
-                _make_box(f"{bname}_WFrame_{fl}_{wi}", (bx + 6.52, wy, wz), (0.16, 1.95, 2.25), trim_white, coll)
-                _make_box(f"{bname}_WGlass_{fl}_{wi}", (bx + 6.60, wy, wz), (0.06, 1.62, 1.92), win_glass, coll)
+                _make_box(f"{bname}_WFrame_{fl}_{wi}", (bx + 6.52, wy, wz), (0.14, 1.92, 2.22), trim_white, coll)
+                g_mat = warm_office if ((fl + wi) % 7 == 0) else win_glass
+                _make_box(f"{bname}_WGlass_{fl}_{wi}", (bx + 6.59, wy, wz), (0.06, 1.64, 1.94), g_mat, coll)
 
-    # Widened sleek blade sign (2.4m wide so '900' sits cleanly inside with crisp border padding)
     _make_box("S1_BladeBracket", (-13.85, 32.0, 11.5), (0.45, 0.22, 3.2), dark_steel, coll)
     _make_box("S1_BladeSign", (-12.55, 32.0, 11.5), (2.4, 0.34, 4.6), sign_bg, coll, outline=0.025)
     _make_sleek_sign_text("S1_BladeText", "900", (-12.55, 31.76, 11.5), 1.05, "#FFFFFF", 0.0, coll)
@@ -184,20 +192,24 @@ def _build_warm_avenue_storefronts(coll: bpy.types.Collection) -> None:
         ("S1_RTowerB", 20.5, 48.0, 30.0),
         ("S1_RTowerC", 20.5, 82.0, 44.0),
     ]
-    for tname, bx, by, bh in right_specs:
+    for ti, (tname, bx, by, bh) in enumerate(right_specs):
         _make_box(f"{tname}_Core", (bx, by, bh * 0.5), (13.0, 15.0, bh), glass_tower, coll)
-        _make_box(f"{tname}_Crown", (bx, by, bh + 0.45), (13.5, 15.5, 0.9), dark_steel, coll)
-        _make_box(f"{tname}_SpireBox", (bx + 1.0, by, bh + 2.2), (4.5, 4.5, 2.6), roof_slab, coll)
+        _make_box(f"{tname}_Crown", (bx, by, bh + 0.45), (13.4, 15.4, 0.8), dark_steel, coll)
+        _make_box(f"{tname}_SpireBox", (bx + 1.0, by, bh + 2.1), (4.4, 4.4, 2.4), roof_slab, coll)
         for fz in range(5, int(bh), 4):
-            _make_box(f"{tname}_HBar_{fz}", (bx, by, float(fz)), (13.25, 15.25, 0.34), dark_steel, coll)
-        for vy in (by - 5.0, by - 1.7, by + 1.7, by + 5.0):
-            _make_box(f"{tname}_VBar_{vy}", (bx - 6.56, vy, bh * 0.5), (0.24, 0.28, bh - 0.8), dark_steel, coll)
+            _make_box(f"{tname}_HBar_{fz}", (bx, by, float(fz)), (13.14, 15.14, 0.15), dark_steel, coll)
+        for vy in (by - 4.8, by - 1.6, by + 1.6, by + 4.8):
+            _make_box(f"{tname}_VBar_{vy}", (bx - 6.53, vy, bh * 0.5), (0.14, 0.14, bh - 0.8), dark_steel, coll)
+        for wz in (11.0, 19.0, 27.0):
+            if wz < bh - 3.0:
+                wy = by + (-3.2 if (ti + int(wz)) % 2 == 0 else 3.2)
+                _make_box(f"{tname}_WarmPane_{wz}", (bx - 6.51, wy, wz), (0.04, 2.9, 3.5), warm_office, coll)
         _make_box(f"{tname}_ShopGlass", (bx - 6.52, by, 2.1), (0.22, 12.4, 3.4), shop_warm, coll)
 
 
 def _build_red_pedestrian_bridge(coll: bpy.types.Collection, y_pos: float = 64.0) -> None:
-    red_mat = make_toon_mat("S1_BridgeRed", "#DC2626", "#991B1B", threshold=0.35, softness=0.10, haze=True)
-    deck_mat = make_toon_mat("S1_BridgeDeck", "#475569", "#1E293B", threshold=0.38, softness=0.10, haze=True)
+    red_mat = make_toon_mat("S1_BridgeRed", "#DC2626", "#991B1B", threshold=0.36, softness=0.02, haze=True)
+    deck_mat = make_toon_mat("S1_BridgeDeck", "#475569", "#1E293B", threshold=0.38, softness=0.02, haze=True)
 
     _make_box("S1_BridgeDeck", (0.0, y_pos, 6.8), (24.0, 3.4, 0.55), deck_mat, coll)
     _make_box("S1_BridgePierL", (-11.6, y_pos, 3.4), (0.85, 2.8, 6.8), red_mat, coll)
@@ -224,28 +236,29 @@ def _build_red_pedestrian_bridge(coll: bpy.types.Collection, y_pos: float = 64.0
 
 
 def _build_coastal_avenue_and_city(coll: bpy.types.Collection, assets_dir: str) -> None:
-    ground_mat = make_toon_mat("S1_CityBase", "#B5C0CE", "#8896AA", threshold=0.36, softness=0.10, haze=True)
-    road_mat = make_toon_mat("S1_Road", "#5E6B7D", "#424E60", threshold=0.35, softness=0.10, haze=True)
-    walk_mat = make_toon_mat("S1_Sidewalk", "#EFE7DA", "#C7BEB0", threshold=0.36, softness=0.10, haze=True)
+    ground_mat = make_toon_mat("S1_CityBase", "#B5C0CE", "#8896AA", threshold=0.37, softness=0.02, haze=True)
+    road_mat = make_toon_mat("S1_Road", "#5E6B7D", "#424E60", threshold=0.36, softness=0.02, haze=True)
+    walk_mat = make_toon_mat("S1_Sidewalk", "#EFE7DA", "#C4BBAE", threshold=0.37, softness=0.02, haze=True)
     stripe_mat = make_emission_mat("S1_Stripe", "#F8FAFC", strength=1.02)
-    ocean_mat = make_toon_mat("S1_Ocean", "#87CEFA", "#5BA7E0", threshold=0.36, softness=0.12, haze=True)
-    hill_mat = make_toon_mat("S1_Hills", "#A8D5BA", "#84B89E", threshold=0.38, softness=0.14, haze=True)
-    trunk_mat = make_toon_mat("S1_TreeTrunk", "#8B5A3C", "#5C3A24", threshold=0.38, softness=0.10)
-    leaf_green = make_toon_mat("S1_TreeGreen", "#4ADE80", "#22A055", threshold=0.35, softness=0.12, haze=True)
-    leaf_pink = make_toon_mat("S1_TreePink", "#F9A8D4", "#DB70A4", threshold=0.35, softness=0.12, haze=True)
-    pole_mat = make_toon_mat("S1_LampPole", "#334155", "#1E293B", threshold=0.38)
+    ocean_mat = make_toon_mat("S1_Ocean", "#87CEFA", "#5BA7E0", threshold=0.37, softness=0.04, haze=True)
+    hill_mat = make_toon_mat("S1_Hills", "#A8D5BA", "#84B89E", threshold=0.38, softness=0.06, haze=True)
+    trunk_mat = make_toon_mat("S1_TreeTrunk", "#8B5A3C", "#5C3A24", threshold=0.37, softness=0.02)
+    leaf_green = make_toon_mat("S1_TreeGreen", "#4ADE80", "#22A055", threshold=0.36, softness=0.02, haze=True)
+    leaf_pink = make_toon_mat("S1_TreePink", "#F9A8D4", "#DB70A4", threshold=0.36, softness=0.02, haze=True)
+    pole_mat = make_toon_mat("S1_LampPole", "#334155", "#1E293B", threshold=0.38, softness=0.02)
     lamp_glow = make_emission_mat("S1_LampGlow", "#FEF3C7", strength=1.2)
 
     _make_box("S1_CityGround", (0.0, 95.0, -0.35), (340.0, 270.0, 0.5), ground_mat, coll)
     _make_box("S1_OceanBay", (0.0, 365.0, -0.55), (760.0, 320.0, 0.4), ocean_mat, coll)
     for hx, hy, sx, sz in ((-145.0, 470.0, 175.0, 22.0), (20.0, 495.0, 210.0, 28.0), (175.0, 475.0, 185.0, 20.0)):
-        bpy.ops.mesh.primitive_uv_sphere_add(segments=16, ring_count=10, radius=1.0, location=(hx, hy, -5.0))
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=1.0, location=(hx, hy, -5.0))
         h = bpy.context.active_object
         h.name = f"S1_CoastHill_{int(hx)}"
         h.scale = (sx, 68.0, sz)
         bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
         _link(h, coll)
         h.data.materials.append(hill_mat)
+        _smooth(h)
 
     _make_box("S1_MainAvenue", (0.0, 95.0, -0.05), (16.4, 260.0, 0.2), road_mat, coll)
     _make_box("S1_CrossStreet", (0.0, 14.0, -0.04), (130.0, 12.0, 0.2), road_mat, coll)
@@ -261,7 +274,6 @@ def _build_coastal_avenue_and_city(coll: bpy.types.Collection, assets_dir: str) 
     for cx in (-6.0, -3.6, -1.2, 1.2, 3.6, 6.0):
         _make_box(f"S1_XWalk_{cx}", (cx, 21.8, 0.07), (1.0, 3.4, 0.03), stripe_mat, coll)
 
-    # Lush trees shifted to X=±9.6 (cleanly clear of storefronts & striped awnings at X=-12.4)
     for idx, ty in enumerate(range(26, 174, 13)):
         if abs(ty - 64) < 5:
             continue
@@ -362,7 +374,7 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     coll = bpy.data.collections.new("Shot01_Skyline")
     scene.collection.children.link(coll)
     scene.render.use_freestyle = False
-    enable_compositor_ink(scene, edge_min=0.42, edge_max=0.95, ink_opacity=0.56)
+    enable_compositor_ink(scene, edge_min=0.56, edge_max=1.18, ink_opacity=0.50)
 
     _setup_world_and_sun(scene, coll)
     _build_warm_avenue_storefronts(coll)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Modular 30-second cel-shaded trailer render runner with multi-angle 3x2 look-dev contact sheet support."""
+"""Modular 30-second cel-shaded trailer render runner with 3x2 contact sheet & automatic compressed toon_library_v1.blend baking."""
 
 from __future__ import annotations
 
@@ -55,6 +55,53 @@ def _import_shot_module(shot_id: str):
         if exc.name == mod_name:
             return None
         raise
+
+
+def _bake_toon_library(lib_path: Path, assets_dir: str) -> bool:
+    """Save pre-baked Hero rig, 10 crowd hairstyles, accessories, 7 comic face decals & all cel-shaded Kenney city archetypes into a compressed .blend library."""
+    try:
+        from trailer30.core.asset_loader import discover_assets, import_model
+        from trailer30.core.character_rig import build_library_character_assets, resolve_default_logo_path
+
+        t0 = time.perf_counter()
+        _reset_scene()
+
+        build_library_character_assets(logo_path=resolve_default_logo_path())
+
+        if assets_dir:
+            buckets = discover_assets(assets_dir)
+            city_coll = bpy.data.collections.new("ToonLibrary_City")
+            bpy.context.scene.collection.children.link(city_coll)
+
+            row_specs = (
+                ((buckets.get("apartments") or [])[:10], 16.0, 18.0, lambda i: 20.0 + (i % 4) * 5.0),
+                ((buckets.get("skyscrapers") or [])[:6], 38.0, 20.0, lambda i: 38.0 + (i % 3) * 10.0),
+                ((buckets.get("industrial") or [])[:6], 60.0, 18.0, lambda i: 16.0 + (i % 3) * 4.0),
+                ((buckets.get("suburban") or [])[:6], 80.0, 14.0, lambda i: 7.5 + (i % 2) * 2.0),
+                ((buckets.get("cars") or [])[:7], 6.0, 5.0, lambda _i: 1.65),
+            )
+            for paths, y_row, x_step, h_fn in row_specs:
+                cursor_x = 0.0
+                for i, p in enumerate(paths):
+                    res = import_model(p, city_coll, target_height=h_fn(i), normalize_ground=True, center_xy=True)
+                    if res is not None:
+                        res[0].location = (cursor_x, y_row, 0.0)
+                        cursor_x += x_step
+
+        try:
+            bpy.ops.file.pack_all()
+        except Exception:
+            pass
+
+        lib_path.parent.mkdir(parents=True, exist_ok=True)
+        bpy.ops.wm.save_as_mainfile(filepath=str(lib_path), compress=True)
+        size_bytes = lib_path.stat().st_size if lib_path.is_file() else 0
+        elapsed = time.perf_counter() - t0
+        print(f"[LIBRARY] Baked compressed {lib_path.name} ({size_bytes:,} bytes) in {elapsed:.2f}s", flush=True)
+        return size_bytes > 0
+    except Exception as exc:
+        print(f"[LIBRARY] Warning: failed to bake {lib_path.name} ({exc}); continuing.", flush=True)
+        return False
 
 
 def main() -> None:
@@ -119,7 +166,9 @@ def main() -> None:
             raise RuntimeError(
                 f"Shot module trailer30.shots.{shot_id} is missing callable build_shot(scene, shot_cfg)"
             )
+        t_build = time.perf_counter()
         build_result = build_fn(scene, shot_cfg)
+        print(f"[RUNNER] Built {shot_id} in {time.perf_counter() - t_build:.2f}s", flush=True)
 
         shot_out = out_dir / shot_id
         shot_out.mkdir(parents=True, exist_ok=True)
@@ -205,6 +254,10 @@ def main() -> None:
                 print(f"[RUNNER] Wrote {cols}x{rows} grid {grid_path} ({grid_w}x{grid_h}, tiles={len(loaded)})", flush=True)
         except Exception as exc:
             print(f"[RUNNER] Warning: failed to stitch contact_sheet_grid.png ({exc}); continuing.", flush=True)
+
+        lib_file = out_dir / "toon_library_v1.blend"
+        if _bake_toon_library(lib_file, assets_dir):
+            output_files.append(lib_file.name)
 
     total_seconds = round(time.perf_counter() - t_all, 4)
     metrics = {

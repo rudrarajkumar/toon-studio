@@ -1,4 +1,4 @@
-"""Blender 5.3.1-safe soft-stepped toon shaders, shadow-preserving sky, scaled cartoon glass, GLB tinting, brick, puddle, and logos."""
+"""Crisp 2-band 'In Your Shoes' cel shaders, smooth realistic sky-gradient glass, brick, puddle, haze & logos."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def hex_to_rgba(color_hex: str, alpha: float = 1.0) -> tuple[float, float, float
     return (_lin(r), _lin(g), _lin(b), float(alpha))
 
 
-def _brighten_rgba(rgba: tuple[float, float, float, float], mul: float = 1.07) -> tuple[float, float, float, float]:
+def _brighten_rgba(rgba: tuple[float, float, float, float], mul: float = 1.06) -> tuple[float, float, float, float]:
     return (min(1.0, rgba[0] * mul), min(1.0, rgba[1] * mul), min(1.0, rgba[2] * mul), rgba[3])
 
 
@@ -77,11 +77,11 @@ def setup_toon_sky_world(
     scene: bpy.types.Scene,
     name: str = "ToonSkyWorld",
     horizon_hex: str = "#EAF6FF",
-    zenith_hex: str = "#60B5F7",
+    zenith_hex: str = "#5AB0F5",
     camera_strength: float = 0.96,
-    ambient_strength: float = 0.14,
+    ambient_strength: float = 0.13,
 ) -> bpy.types.World:
-    """Split sky background via LightPath so camera sees bright warm sky with soft clouds while shadows stay crisp."""
+    """Split sky via LightPath: camera sees bright sky & soft clouds while low ambient preserves crisp cel shadows."""
     world = bpy.data.worlds.new(name)
     scene.world = world
     if hasattr(world, "use_nodes"):
@@ -122,7 +122,7 @@ def setup_toon_sky_world(
     cloud_ramp.color_ramp.elements[0].position = 0.56
     cloud_ramp.color_ramp.elements[0].color = (0.0, 0.0, 0.0, 1.0)
     cloud_ramp.color_ramp.elements[1].position = 0.72
-    cloud_ramp.color_ramp.elements[1].color = (0.52, 0.52, 0.52, 1.0)
+    cloud_ramp.color_ramp.elements[1].color = (0.50, 0.50, 0.50, 1.0)
     links.new(_sock(noise.outputs, "Fac", "Factor"), _sock(cloud_ramp.inputs, "Fac", "Factor"))
 
     z_mask = nodes.new("ShaderNodeMapRange")
@@ -208,11 +208,11 @@ def make_toon_mat(
     name: str,
     lit_hex: str,
     shadow_hex: str,
-    threshold: float = 0.34,
-    softness: float = 0.08,
+    threshold: float = 0.38,
+    softness: float = 0.018,
     haze: bool = False,
 ) -> bpy.types.Material:
-    """Soft-stepped stylized toon shader (warm sunlit surface + crisp cool shadow)."""
+    """Crisp 2-band comic cel shader (bold hard-edged cel shadow band like 'In Your Shoes')."""
     existing = bpy.data.materials.get(name)
     if existing is not None:
         return existing
@@ -225,10 +225,10 @@ def make_toon_mat(
 
     lit_rgba = hex_to_rgba(lit_hex)
     shd_rgba = hex_to_rgba(shadow_hex)
-    hi_rgba = _brighten_rgba(lit_rgba, 1.07)
+    hi_rgba = _brighten_rgba(lit_rgba, 1.05)
 
     t0 = max(0.02, min(0.84, float(threshold) - float(softness) * 0.5))
-    t1 = max(t0 + 0.02, min(0.90, float(threshold) + float(softness) * 0.5))
+    t1 = max(t0 + 0.008, min(0.90, float(threshold) + float(softness) * 0.5))
 
     ramp = nodes.new("ShaderNodeValToRGB")
     ramp.location = (220, 0)
@@ -236,7 +236,7 @@ def make_toon_mat(
     elems = ramp.color_ramp.elements
     elems[0].position = 0.0
     elems[0].color = shd_rgba
-    elems[1].position = 0.94
+    elems[1].position = 0.96
     elems[1].color = hi_rgba
     e_shd = elems.new(t0)
     e_shd.color = shd_rgba
@@ -262,13 +262,13 @@ def make_toon_mat(
 
 def make_glass_toon_mat(
     name: str = "CartoonWindowGlass",
-    base_hex: str = "#66B2F0",
-    deep_hex: str = "#3B7BC2",
-    streak_hex: str = "#DDF4FF",
-    streak_scale: float = 1.1,
+    base_hex: str = "#63AEE8",
+    deep_hex: str = "#386FAE",
+    streak_hex: str = "#CFEAFF",
+    streak_scale: float = 0.20,
     haze: bool = False,
 ) -> bpy.types.Material:
-    """Stylized 2D cartoon glass with properly scaled diagonal reflection streaks (0.08 for towers, 1.1 for windows)."""
+    """Clean, realistic stylized architectural glass: smooth vertical sky reflection + subtle Fresnel sheen (zero stripes)."""
     existing = bpy.data.materials.get(name)
     if existing is not None:
         return existing
@@ -277,45 +277,52 @@ def make_glass_toon_mat(
     nodes, links = _ensure_nodes(mat)
 
     out = nodes.new("ShaderNodeOutputMaterial")
-    out.location = (740, 0)
+    out.location = (860, 0)
 
     tc = nodes.new("ShaderNodeTexCoord")
-    tc.location = (-660, 140)
+    tc.location = (-740, 180)
+    sep = nodes.new("ShaderNodeSeparateXYZ")
+    sep.location = (-540, 180)
+    links.new(tc.outputs["Generated"], sep.inputs["Vector"])
 
-    wave = nodes.new("ShaderNodeTexWave")
-    wave.wave_type = "BANDS"
-    wave.bands_direction = "DIAGONAL"
-    wave.wave_profile = "SAW"
-    wave.location = (-440, 140)
-    wave.inputs["Scale"].default_value = float(streak_scale)
-    wave.inputs["Distortion"].default_value = 0.0
-    links.new(tc.outputs["Object"], wave.inputs["Vector"])
-
-    streak_ramp = nodes.new("ShaderNodeValToRGB")
-    streak_ramp.location = (-180, 140)
-    streak_ramp.color_ramp.interpolation = "CONSTANT"
-    el = streak_ramp.color_ramp.elements
+    grad_ramp = nodes.new("ShaderNodeValToRGB")
+    grad_ramp.location = (-300, 220)
+    grad_ramp.color_ramp.interpolation = "LINEAR"
+    el = grad_ramp.color_ramp.elements
     el[0].position = 0.0
-    el[0].color = hex_to_rgba(base_hex)
-    el[1].position = 0.80
+    el[0].color = hex_to_rgba(deep_hex)
+    el[1].position = 1.0
     el[1].color = hex_to_rgba(streak_hex)
-    e_mid = el.new(0.68)
-    e_mid.color = hex_to_rgba(deep_hex)
-    links.new(_sock(wave.outputs, "Fac", "Factor"), _sock(streak_ramp.inputs, "Fac", "Factor"))
+    e_mid = el.new(0.45)
+    e_mid.color = hex_to_rgba(base_hex)
+    links.new(sep.outputs["Z"], _sock(grad_ramp.inputs, "Fac", "Factor"))
+
+    lw = nodes.new("ShaderNodeLayerWeight")
+    lw.location = (-300, 0)
+    lw.inputs["Blend"].default_value = 0.06
+
+    sheen_mix = nodes.new("ShaderNodeMix")
+    sheen_mix.data_type = "RGBA"
+    sheen_mix.blend_type = "MIX"
+    sheen_mix.location = (20, 140)
+    _rgba_in(sheen_mix, "B").default_value = hex_to_rgba(streak_hex)
+    links.new(lw.outputs["Facing"], _sock(sheen_mix.inputs, "Factor", "Fac"))
+    links.new(grad_ramp.outputs["Color"], _rgba_in(sheen_mix, "A"))
 
     diffuse = nodes.new("ShaderNodeBsdfDiffuse")
-    diffuse.location = (-440, -160)
+    diffuse.location = (-460, -220)
     diffuse.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
     s2rgb = nodes.new("ShaderNodeShaderToRGB")
-    s2rgb.location = (-220, -160)
+    s2rgb.location = (-240, -220)
     links.new(diffuse.outputs["BSDF"], s2rgb.inputs["Shader"])
 
     lit_ramp = nodes.new("ShaderNodeValToRGB")
-    lit_ramp.location = (20, -160)
-    lit_ramp.color_ramp.elements[0].position = 0.25
-    lit_ramp.color_ramp.elements[0].color = (0.76, 0.80, 0.92, 1.0)
-    lit_ramp.color_ramp.elements[1].position = 0.42
-    lit_ramp.color_ramp.elements[1].color = (1.05, 1.05, 1.05, 1.0)
+    lit_ramp.location = (20, -220)
+    lit_ramp.color_ramp.interpolation = "LINEAR"
+    lit_ramp.color_ramp.elements[0].position = 0.34
+    lit_ramp.color_ramp.elements[0].color = (0.64, 0.70, 0.86, 1.0)
+    lit_ramp.color_ramp.elements[1].position = 0.40
+    lit_ramp.color_ramp.elements[1].color = (1.04, 1.04, 1.04, 1.0)
     links.new(s2rgb.outputs["Color"], _sock(lit_ramp.inputs, "Fac", "Factor"))
 
     mix = nodes.new("ShaderNodeMix")
@@ -323,7 +330,7 @@ def make_glass_toon_mat(
     mix.blend_type = "MULTIPLY"
     mix.location = (360, 20)
     _sock(mix.inputs, "Factor", "Fac").default_value = 1.0
-    links.new(streak_ramp.outputs["Color"], _rgba_in(mix, "A"))
+    links.new(_rgba_out(sheen_mix), _rgba_in(mix, "A"))
     links.new(lit_ramp.outputs["Color"], _rgba_in(mix, "B"))
 
     if haze:
@@ -340,7 +347,7 @@ def make_brick_toon_mat(
     mortar_hex: str = "#B59479",
     scale: float = 1.45,
 ) -> bpy.types.Material:
-    """Warm, soft-stepped horizontal-course cartoon brick shader using (X+Y, Z) wall mapping."""
+    """Warm, crisp 2-band cel horizontal-course cartoon brick shader using (X+Y, Z) wall mapping."""
     existing = bpy.data.materials.get(name)
     if existing is not None:
         return existing
@@ -395,12 +402,12 @@ def make_brick_toon_mat(
     ramp.color_ramp.interpolation = "LINEAR"
     elems = ramp.color_ramp.elements
     elems[0].position = 0.0
-    elems[0].color = (0.56, 0.54, 0.68, 1.0)
-    elems[1].position = 0.92
-    elems[1].color = (1.05, 1.02, 0.96, 1.0)
-    e1 = elems.new(0.28)
-    e1.color = (0.58, 0.56, 0.70, 1.0)
-    e2 = elems.new(0.40)
+    elems[0].color = (0.54, 0.53, 0.68, 1.0)
+    elems[1].position = 0.96
+    elems[1].color = (1.04, 1.01, 0.96, 1.0)
+    e1 = elems.new(0.35)
+    e1.color = (0.56, 0.55, 0.70, 1.0)
+    e2 = elems.new(0.39)
     e2.color = (1.0, 0.99, 0.96, 1.0)
     links.new(s2rgb.outputs["Color"], _sock(ramp.inputs, "Fac", "Factor"))
 
@@ -429,7 +436,7 @@ def make_brick_toon_mat(
 
 
 def make_puddle_mat(name: str = "AlleyPuddleWater") -> bpy.types.Material:
-    """Subtle wet-asphalt sky reflection puddle (blends naturally into gutter)."""
+    """Subtle wet-asphalt sky reflection puddle."""
     existing = bpy.data.materials.get(name)
     if existing is not None:
         return existing
@@ -467,9 +474,9 @@ def make_puddle_mat(name: str = "AlleyPuddleWater") -> bpy.types.Material:
 
     lit_ramp = nodes.new("ShaderNodeValToRGB")
     lit_ramp.location = (80, -160)
-    lit_ramp.color_ramp.elements[0].position = 0.24
+    lit_ramp.color_ramp.elements[0].position = 0.34
     lit_ramp.color_ramp.elements[0].color = (0.76, 0.80, 0.90, 1.0)
-    lit_ramp.color_ramp.elements[1].position = 0.42
+    lit_ramp.color_ramp.elements[1].position = 0.39
     lit_ramp.color_ramp.elements[1].color = (1.04, 1.04, 1.04, 1.0)
     links.new(s2rgb.outputs["Color"], _sock(lit_ramp.inputs, "Fac", "Factor"))
 
@@ -509,10 +516,10 @@ def _find_base_color_source(mat: bpy.types.Material):
 
 def convert_imported_materials_to_toon(
     objects: list[bpy.types.Object],
-    threshold: float = 0.34,
+    threshold: float = 0.36,
     ao_factor: float = 0.22,
 ) -> int:
-    """Convert imported GLBs into vibrant sunlit cel shaders with per-instance Object Color tinting & haze."""
+    """Convert imported GLBs into crisp 2-band sunlit cel shaders with per-instance Object Color tinting & haze."""
     converted_mats: set[str] = set()
     for obj in objects:
         if obj.type != "MESH" or obj.data is None:
@@ -544,12 +551,12 @@ def convert_imported_materials_to_toon(
             ramp.color_ramp.interpolation = "LINEAR"
             elems = ramp.color_ramp.elements
             elems[0].position = 0.0
-            elems[0].color = (0.56, 0.57, 0.74, 1.0)
-            elems[1].position = 0.94
-            elems[1].color = (1.08, 1.05, 1.00, 1.0)
-            e1 = elems.new(max(0.05, float(threshold) - 0.06))
-            e1.color = (0.60, 0.60, 0.76, 1.0)
-            e2 = elems.new(min(0.88, float(threshold) + 0.08))
+            elems[0].color = (0.54, 0.56, 0.74, 1.0)
+            elems[1].position = 0.96
+            elems[1].color = (1.06, 1.04, 0.99, 1.0)
+            e1 = elems.new(max(0.05, float(threshold) - 0.015))
+            e1.color = (0.56, 0.58, 0.76, 1.0)
+            e2 = elems.new(min(0.88, float(threshold) + 0.018))
             e2.color = (1.02, 1.00, 0.96, 1.0)
             links.new(s2rgb.outputs["Color"], _sock(ramp.inputs, "Fac", "Factor"))
 
@@ -610,7 +617,7 @@ def convert_imported_materials_to_toon(
 
 
 def make_logo_decal_mat(name: str, logo_path: str | Path) -> bpy.types.Material | None:
-    """Load PNG logo and cleanly key out pure-white background (zero halo) with soft-stepped lighting."""
+    """Load PNG logo, key out white cleanly, and apply matching crisp 2-band cel lighting."""
     p = Path(logo_path)
     if not p.is_file():
         print(f"[LOGO] Not found: {p}", flush=True)
@@ -681,9 +688,9 @@ def make_logo_decal_mat(name: str, logo_path: str | Path) -> bpy.types.Material 
     lit_ramp = nodes.new("ShaderNodeValToRGB")
     lit_ramp.location = (100, -180)
     lit_ramp.color_ramp.interpolation = "LINEAR"
-    lit_ramp.color_ramp.elements[0].position = 0.24
-    lit_ramp.color_ramp.elements[0].color = (0.78, 0.78, 0.86, 1.0)
-    lit_ramp.color_ramp.elements[1].position = 0.40
+    lit_ramp.color_ramp.elements[0].position = 0.35
+    lit_ramp.color_ramp.elements[0].color = (0.68, 0.70, 0.80, 1.0)
+    lit_ramp.color_ramp.elements[1].position = 0.39
     lit_ramp.color_ramp.elements[1].color = (1.0, 1.0, 1.0, 1.0)
     links.new(s2rgb.outputs["Color"], _sock(lit_ramp.inputs, "Fac", "Factor"))
 
@@ -697,7 +704,7 @@ def make_logo_decal_mat(name: str, logo_path: str | Path) -> bpy.types.Material 
 
     em = nodes.new("ShaderNodeEmission")
     em.location = (540, -80)
-    em.inputs["Strength"].default_value = 1.02
+    em.inputs["Strength"].default_value = 1.08
     links.new(_rgba_out(col_mix), em.inputs["Color"])
 
     transp = nodes.new("ShaderNodeBsdfTransparent")
@@ -712,6 +719,7 @@ def make_logo_decal_mat(name: str, logo_path: str | Path) -> bpy.types.Material 
 
     if hasattr(mat, "surface_render_method"):
         mat.surface_render_method = "DITHERED"
+    mat.use_fake_user = True
     return mat
 
 
@@ -739,6 +747,7 @@ def make_outline_mat(name: str = "InkOutline", color_hex: str = "#111622") -> bp
 
     mat = make_emission_mat(name=name, color_hex=color_hex, strength=1.0)
     mat.use_backface_culling = True
+    mat.use_fake_user = True
     return mat
 
 
@@ -751,7 +760,7 @@ def add_outline(obj: bpy.types.Object, thickness: float = 0.010) -> bpy.types.Mo
         obj.data.materials.append(make_toon_mat("DefaultToonFallback", "#E5E7EB", "#9CA3AF"))
     if len(obj.data.materials) == 1:
         obj.data.materials.append(outline_mat)
-    else:
+    elif obj.data.materials[1] is None:
         obj.data.materials[1] = outline_mat
 
     mod = obj.modifiers.get("InkOutlineSolidify")

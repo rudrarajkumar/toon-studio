@@ -92,11 +92,11 @@ def _rgba_out(mix_node):
 
 def enable_compositor_ink(
     scene: bpy.types.Scene,
-    edge_min: float = 0.42,
-    edge_max: float = 0.95,
-    ink_opacity: float = 0.56,
+    edge_min: float = 0.56,
+    edge_max: float = 1.18,
+    ink_opacity: float = 0.50,
 ) -> bool:
-    """Fast Blender 5.x Compositor Normal-Kirsch 2D comic line-art pass (remaps normals to [0,1] first)."""
+    """Fast Blender 5.x Compositor Normal-Kirsch 2D comic line-art pass (sharp edges only, clean on curves)."""
     try:
         view_layer = bpy.context.view_layer
         view_layer.use_pass_normal = True
@@ -129,7 +129,6 @@ def enable_compositor_ink(
         if normal_sock is None or image_sock is None:
             raise RuntimeError(f"Missing RenderLayers sockets: {[o.name for o in rl.outputs]}")
 
-        # Remap Normal from [-1, 1] into [0, 1] so negative-axis faces are never clipped before edge filtering
         remap = nodes.new("ShaderNodeVectorMath")
         remap.operation = "MULTIPLY_ADD"
         remap.location = (-260, -200)
@@ -164,7 +163,7 @@ def enable_compositor_ink(
         mix.blend_type = "MIX"
         mix.clamp_factor = True
         mix.location = (760, 20)
-        _rgba_in(mix, "B").default_value = (0.014, 0.018, 0.028, 1.0)
+        _rgba_in(mix, "B").default_value = (0.016, 0.020, 0.032, 1.0)
         fac_in = mix.inputs.get("Factor") or mix.inputs[0]
         links.new(mr.outputs["Result"], fac_in)
         links.new(image_sock, _rgba_in(mix, "A"))
@@ -197,7 +196,6 @@ def apply_render_preset(
     scene.view_settings.exposure = 0.0
     scene.view_settings.gamma = 1.0
 
-    # Keep contact_sheet stills razor sharp (no Frame-1 camera-dive smear); enable motion blur for animated renders
     use_mb = mode != "contact_sheet"
     scene.render.use_motion_blur = use_mb
     scene.render.motion_blur_shutter = float(shutter)

@@ -1,4 +1,4 @@
-"""Shot 05 (Look-Dev Pass E) — Detailed urban brick alley, shadowless front-fill lighting, unique-hair green-hoodie Hero, 42-fan diverse crowd + 3 verified close-up views."""
+"""Shot 05 (Look-Dev Pass F) — Single-sun crisp 2-band cel shadows, deep-green Hero with exact video V-tuft hair, 10 fitted crowd hairstyles, smooth sky-gradient glass & 3 turnaround close-ups."""
 
 from __future__ import annotations
 
@@ -28,11 +28,19 @@ from trailer30.core.toon_materials import (
     setup_toon_sky_world,
 )
 
+_MUSTACHE_ALLOWED_HAIR = {"short_crop", "side_part_bob", "elder_tufts", "buzz_cut", "curly_cap"}
+
 
 def _link(obj: bpy.types.Object, coll: bpy.types.Collection) -> None:
     for c in list(obj.users_collection):
         c.objects.unlink(obj)
     coll.objects.link(obj)
+
+
+def _smooth(obj: bpy.types.Object) -> None:
+    if obj.type == "MESH" and obj.data is not None:
+        for poly in obj.data.polygons:
+            poly.use_smooth = True
 
 
 def _set_instance_tint(anchor: bpy.types.Object, tint_hex: str) -> None:
@@ -118,77 +126,69 @@ def _setup_world_and_sun(scene: bpy.types.Scene, coll: bpy.types.Collection) -> 
         horizon_hex="#E6F5FF",
         zenith_hex="#55AEF7",
         camera_strength=0.96,
-        ambient_strength=0.14,
+        ambient_strength=0.13,
     )
 
-    # Primary diagonal sun: casts crisp shadow across left half of alley while bathing Hero & right wall in warm sun
+    # Single verified sun (NO flat fill light!):
+    # L = (-0.296, -0.474, +0.829) -> diagonal cast shadow across left alley to X=+0.33m,
+    # bathes Hero (+0.45m), right wall & crowd faces in warm sunlight with razor-sharp cel shadow crescents!
     sun_data = bpy.data.lights.new("S5_Sun", type="SUN")
-    sun_data.energy = 4.5
+    sun_data.energy = 4.6
     sun_data.color = hex_to_rgba("#FFF3DC")[:3]
-    sun_data.angle = math.radians(0.8)
+    sun_data.angle = math.radians(0.6)
     sun_obj = bpy.data.objects.new("S5_Sun", sun_data)
     coll.objects.link(sun_obj)
-    sun_obj.rotation_euler = (math.radians(21.0), 0.0, math.radians(-48.0))
-
-    # Shadowless horizontal front-fill sun: illuminates vertical -Y surfaces (Hero head/hoodie/logo & all 42 crowd faces)
-    # with zero distance falloff while keeping asphalt cast shadows crisp (ground dot = 0.27 -> 0.18 < 0.35 threshold!)
-    fill_data = bpy.data.lights.new("S5_FrontFillSun", type="SUN")
-    fill_data.energy = 1.25
-    fill_data.color = hex_to_rgba("#FFF9F0")[:3]
-    if hasattr(fill_data, "use_shadow"):
-        fill_data.use_shadow = False
-    fill_obj = bpy.data.objects.new("S5_FrontFillSun", fill_data)
-    coll.objects.link(fill_obj)
-    fill_obj.rotation_euler = (math.radians(74.0), 0.0, math.radians(-22.0))
+    sun_obj.rotation_euler = (math.radians(34.0), 0.0, math.radians(-32.0))
 
 
 def _build_alley_stage(coll: bpy.types.Collection) -> None:
     right_brick = make_brick_toon_mat("S5_RightBrick", "#E8C6A3", "#D8B28E", "#B49176", scale=1.45)
     left_brick = make_brick_toon_mat("S5_LeftBrick", "#CCB1A4", "#B99D90", "#90776E", scale=1.45)
-    trim_mat = make_toon_mat("S5_Trim", "#F0E6D6", "#C2B4A0", threshold=0.35, softness=0.10)
-    shutter_mat = make_toon_mat("S5_TealShutter", "#1E9C7B", "#116954", threshold=0.35, softness=0.10)
-    asphalt_mat = make_toon_mat("S5_Asphalt", "#75879E", "#4A5872", threshold=0.35, softness=0.10)
-    curb_mat = make_toon_mat("S5_Curb", "#EAE4DA", "#BCB5A8", threshold=0.35, softness=0.10)
-    box_mat = make_toon_mat("S5_Cardboard", "#C99667", "#966841", threshold=0.35, softness=0.10)
-    tape_mat = make_toon_mat("S5_Tape", "#EBD8BC", "#C2AA88", threshold=0.38, softness=0.10)
-    iron_mat = make_toon_mat("S5_RustIron", "#5E322C", "#361B18", threshold=0.38, softness=0.10)
-    pipe_mat = make_toon_mat("S5_WallPipe", "#64748B", "#3B4758", threshold=0.36, softness=0.10)
-    dumpster_mat = make_toon_mat("S5_Dumpster", "#4B6B4F", "#2D4532", threshold=0.35, softness=0.10)
-    dump_rib_mat = make_toon_mat("S5_DumpRib", "#3C5740", "#223426", threshold=0.36, softness=0.10)
-    win_glass = make_glass_toon_mat("S5_WinGlass", "#70B8F5", "#407EC0", "#E4F7FF", streak_scale=1.1)
-    ac_mat = make_toon_mat("S5_ACUnit", "#E8EDF4", "#A0AEC0", threshold=0.35, softness=0.10)
-    pot_mat = make_toon_mat("S5_TerracottaPot", "#D97742", "#9A4A22", threshold=0.36, softness=0.10)
-    leaf_mat = make_toon_mat("S5_BalconyPlant", "#4ADE80", "#16A34A", threshold=0.35, softness=0.10)
+    trim_mat = make_toon_mat("S5_Trim", "#F0E6D6", "#C0B29C", threshold=0.37, softness=0.02)
+    shutter_mat = make_toon_mat("S5_TealShutter", "#1E9C7B", "#116954", threshold=0.37, softness=0.02)
+    asphalt_mat = make_toon_mat("S5_Asphalt", "#75879E", "#4A5872", threshold=0.36, softness=0.02)
+    curb_mat = make_toon_mat("S5_Curb", "#EAE4DA", "#BCB5A8", threshold=0.37, softness=0.02)
+    box_mat = make_toon_mat("S5_Cardboard", "#C99667", "#94653E", threshold=0.37, softness=0.02)
+    tape_mat = make_toon_mat("S5_Tape", "#EBD8BC", "#C2AA88", threshold=0.38, softness=0.02)
+    iron_mat = make_toon_mat("S5_RustIron", "#5E322C", "#361B18", threshold=0.38, softness=0.02)
+    pipe_mat = make_toon_mat("S5_WallPipe", "#64748B", "#3B4758", threshold=0.37, softness=0.02)
+    dumpster_mat = make_toon_mat("S5_Dumpster", "#4B6B4F", "#2B4230", threshold=0.37, softness=0.02)
+    dump_rib_mat = make_toon_mat("S5_DumpRib", "#3C5740", "#223426", threshold=0.37, softness=0.02)
+    win_glass = make_glass_toon_mat("S5_WinGlass", "#69B2EE", "#3A72B0", "#D6F0FF")
+    ac_mat = make_toon_mat("S5_ACUnit", "#E8EDF4", "#A0AEC0", threshold=0.37, softness=0.02)
+    pot_mat = make_toon_mat("S5_TerracottaPot", "#D97742", "#9A4A22", threshold=0.37, softness=0.02)
+    leaf_mat = make_toon_mat("S5_BalconyPlant", "#4ADE80", "#16A34A", threshold=0.36, softness=0.02)
 
     _make_box("S5_Ground", (0.0, 28.0, -0.15), (90.0, 120.0, 0.3), asphalt_mat, coll, outline=0.0)
-    _make_box("S5_LeftCurb", (-2.68, 3.6, 0.05), (0.45, 13.5, 0.12), curb_mat, coll, outline=0.010)
-    _make_box("S5_RightCurb", (2.68, 3.6, 0.05), (0.45, 13.5, 0.12), curb_mat, coll, outline=0.010)
+    _make_box("S5_LeftCurb", (-2.68, 2.0, 0.05), (0.45, 16.5, 0.12), curb_mat, coll, outline=0.010)
+    _make_box("S5_RightCurb", (2.68, 2.0, 0.05), (0.45, 16.5, 0.12), curb_mat, coll, outline=0.010)
     _make_box("S5_FarSidewalk", (0.0, 10.6, 0.05), (36.0, 1.4, 0.12), curb_mat, coll, outline=0.010)
 
     _make_organic_puddle("S5_AlleyPuddle", (-0.92, 2.55, 0.010), coll)
 
-    _make_box("S5_RightWall", (3.65, 3.5, 4.3), (1.5, 13.0, 8.6), right_brick, coll, outline=0.018)
-    _make_box("S5_RightMolding", (2.92, 3.5, 8.4), (0.36, 13.2, 0.38), trim_mat, coll, outline=0.014)
-    _make_box("S5_LeftWall", (-3.65, 3.5, 4.3), (1.5, 13.0, 8.6), left_brick, coll, outline=0.018)
-    _make_box("S5_LeftMolding", (-2.92, 3.5, 8.4), (0.36, 13.2, 0.38), trim_mat, coll, outline=0.014)
+    _make_box("S5_RightWall", (3.65, 2.0, 4.3), (1.5, 16.0, 8.6), right_brick, coll, outline=0.018)
+    _make_box("S5_RightMolding", (2.92, 2.0, 8.4), (0.36, 16.2, 0.38), trim_mat, coll, outline=0.014)
+    _make_box("S5_LeftWall", (-3.65, 2.0, 4.3), (1.5, 16.0, 8.6), left_brick, coll, outline=0.018)
+    _make_box("S5_LeftMolding", (-2.92, 2.0, 8.4), (0.36, 16.2, 0.38), trim_mat, coll, outline=0.014)
 
     for wy in (1.2, 5.2, 8.2):
         for wz in (2.5, 5.1):
             for side_name, wx, inward in (("R", 2.90, -1.0), ("L", -2.90, 1.0)):
                 _make_box(f"S5_{side_name}WFrame_{wy}_{wz}", (wx, wy, wz), (0.14, 1.38, 1.66), trim_mat, coll, outline=0.010)
                 _make_box(f"S5_{side_name}WGlass_{wy}_{wz}", (wx + inward * 0.075, wy, wz), (0.03, 1.12, 1.40), win_glass, coll, outline=0.0)
-                _make_box(f"S5_{side_name}WMullH_{wy}_{wz}", (wx + inward * 0.095, wy, wz), (0.04, 1.18, 0.07), trim_mat, coll, outline=0.0)
-                _make_box(f"S5_{side_name}WMullV_{wy}_{wz}", (wx + inward * 0.095, wy, wz), (0.04, 0.07, 1.46), trim_mat, coll, outline=0.0)
+                _make_box(f"S5_{side_name}WMullH_{wy}_{wz}", (wx + inward * 0.095, wy, wz), (0.04, 1.18, 0.06), trim_mat, coll, outline=0.0)
+                _make_box(f"S5_{side_name}WMullV_{wy}_{wz}", (wx + inward * 0.095, wy, wz), (0.04, 0.06, 1.46), trim_mat, coll, outline=0.0)
                 _make_box(f"S5_{side_name}WSill_{wy}_{wz}", (wx + inward * 0.14, wy, wz - 0.86), (0.28, 1.56, 0.11), trim_mat, coll, outline=0.010)
                 for sy in (-0.90, 0.90):
                     _make_box(f"S5_{side_name}Shut_{wy}_{wz}_{sy}", (wx + inward * 0.09, wy + sy, wz), (0.06, 0.38, 1.62), shutter_mat, coll, outline=0.008)
 
     for pname, px, py in (("S5_PipeL", -2.84, 3.3), ("S5_PipeR", 2.84, 6.8)):
-        bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.06, depth=8.4, location=(px, py, 4.2))
+        bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.06, depth=8.4, location=(px, py, 4.2))
         p_obj = bpy.context.active_object
         p_obj.name = pname
         _link(p_obj, coll)
         p_obj.data.materials.append(pipe_mat)
+        _smooth(p_obj)
         add_outline(p_obj, thickness=0.008)
 
     for fz in (3.85, 6.45):
@@ -197,17 +197,19 @@ def _build_alley_stage(coll: bpy.types.Collection) -> None:
         for pi in range(7):
             py = 4.05 + pi * 0.38
             _make_box(f"S5_FEPost_{fz}_{pi}", (-1.95, py, fz + 0.32), (0.04, 0.04, 0.65), iron_mat, coll, outline=0.0)
-    bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.16, depth=0.26, location=(-2.25, 4.35, 4.04))
+    bpy.ops.mesh.primitive_cylinder_add(vertices=14, radius=0.16, depth=0.26, location=(-2.25, 4.35, 4.04))
     pot = bpy.context.active_object
     pot.name = "S5_BalcPot"
     _link(pot, coll)
     pot.data.materials.append(pot_mat)
+    _smooth(pot)
     add_outline(pot, thickness=0.008)
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.28, location=(-2.25, 4.35, 4.36))
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=18, ring_count=12, radius=0.28, location=(-2.25, 4.35, 4.36))
     bush = bpy.context.active_object
     bush.name = "S5_BalcPlant"
     _link(bush, coll)
     bush.data.materials.append(leaf_mat)
+    _smooth(bush)
     add_outline(bush, thickness=0.010)
 
     ladder = _make_box("S5_FireLadder", (-2.12, 3.35, 5.15), (0.07, 0.36, 3.0), iron_mat, coll, outline=0.008)
@@ -226,11 +228,12 @@ def _build_alley_stage(coll: bpy.types.Collection) -> None:
     lid.rotation_euler = (0.0, math.radians(-10.0), 0.0)
     for wx in (-2.42, -1.82):
         for wy in (4.55, 5.75):
-            bpy.ops.mesh.primitive_cylinder_add(vertices=10, radius=0.07, depth=0.06, location=(wx, wy, 0.07), rotation=(0.0, math.radians(90.0), 0.0))
+            bpy.ops.mesh.primitive_cylinder_add(vertices=12, radius=0.07, depth=0.06, location=(wx, wy, 0.07), rotation=(0.0, math.radians(90.0), 0.0))
             wh = bpy.context.active_object
             wh.name = f"S5_DumpWheel_{wx}_{wy}"
             _link(wh, coll)
             wh.data.materials.append(iron_mat)
+            _smooth(wh)
 
     flag_cols = ["#EF4444", "#FACC15", "#38BDF8", "#4ADE80", "#A855F7", "#FB923C", "#F472B6"]
     for row_i, (ly, lz) in enumerate(((4.2, 4.75), (6.5, 5.25), (8.8, 5.75))):
@@ -238,7 +241,7 @@ def _build_alley_stage(coll: bpy.types.Collection) -> None:
         for fi in range(5):
             fx = -1.8 + fi * 0.90
             sag = -0.24 * (1.0 - ((fx / 2.2) ** 2))
-            f_mat = make_toon_mat(f"S5_Cloth_{(fi + row_i * 2) % len(flag_cols)}", flag_cols[(fi + row_i * 2) % len(flag_cols)], "#334155", threshold=0.35, softness=0.10)
+            f_mat = make_toon_mat(f"S5_Cloth_{(fi + row_i * 2) % len(flag_cols)}", flag_cols[(fi + row_i * 2) % len(flag_cols)], "#334155", threshold=0.37, softness=0.02)
             kind = "shirt" if (fi + row_i) % 2 == 0 else "pants"
             _make_hanging_garment(f"S5_Garment_{row_i}_{fi}", (fx, ly, lz - 0.34 + sag), kind, f_mat, coll)
 
@@ -290,7 +293,7 @@ def _build_open_skyline_backdrop(coll: bpy.types.Collection, assets_dir: str) ->
 
 
 def _build_surging_alley_crowd(coll: bpy.types.Collection, cam_obj: bpy.types.Object) -> list[dict]:
-    """Build 42 expressive slender fans surging wall-to-wall with 12 distinct hairstyles, varied colors, glasses & mustaches."""
+    """Build 42 fast cached-bmesh fans cycling cleanly through all 10 fitted hairstyles & expressive comic faces."""
     rng = random.Random(505)
     shirt_palette = [
         "#EF4444", "#3B82F6", "#F59E0B", "#14B8A6", "#8B5CF6",
@@ -298,10 +301,11 @@ def _build_surging_alley_crowd(coll: bpy.types.Collection, cam_obj: bpy.types.Ob
     ]
     pants_palette = ["#2E4A7D", "#334155", "#3F3F46", "#1E3A5F", "#475569"]
     hair_palette = [
-        "#1A1A20", "#4A2E1B", "#7C4A26", "#C27829", "#E5E7EB",
+        "#1A1A20", "#4A2E1B", "#7C4A26", "#C27829", "#D1D5DB",
         "#2B2D42", "#9A3412", "#6B4423", "#D4A373", "#374151",
     ]
     shoe_palette = ["#334155", "#2563EB", "#D97706", "#0D9488", "#E11D48", "#6D28D9"]
+    expr_cycle = ("cheer", "happy", "shock", "cheer", "confident", "panic")
     staggered_levels = {1: "31", 4: "72", 7: "45", 10: "18"}
 
     crowd: list[dict] = []
@@ -320,10 +324,11 @@ def _build_surging_alley_crowd(coll: bpy.types.Collection, cam_obj: bpy.types.Ob
         for bx in xs:
             px = bx + rng.uniform(-0.14, 0.14)
             py = ry + rng.uniform(-0.18, 0.18)
-            h = rng.uniform(1.16, 1.33)
+            h = rng.uniform(1.16, 1.32)
             lvl = staggered_levels.get(idx, "")
             h_style = CROWD_HAIR_STYLES[idx % len(CROWD_HAIR_STYLES)]
-            h_color = hair_palette[(idx * 3 + 1) % len(hair_palette)]
+            h_color = "#D1D5DB" if h_style == "elder_tufts" else hair_palette[(idx * 3 + 1) % len(hair_palette)]
+            allow_stache = h_style in _MUSTACHE_ALLOWED_HAIR
             fan = create_character(
                 name=f"S5_Fan_{idx:02d}",
                 height=h,
@@ -332,14 +337,14 @@ def _build_surging_alley_crowd(coll: bpy.types.Collection, cam_obj: bpy.types.Ob
                 hair_hex=h_color,
                 level_text=lvl,
                 hair_style=h_style,
-                has_glasses=(idx % 4 == 1),
+                has_glasses=(idx % 4 == 1 or h_style == "elder_tufts"),
                 location=(px, py, 0.0),
                 camera_obj=cam_obj,
                 shoe_hex=shoe_palette[idx % len(shoe_palette)],
                 has_hoodie=(idx % 2 == 0),
-                single_expression=("cheer", "happy", "shock")[idx % 3],
+                single_expression=expr_cycle[idx % len(expr_cycle)],
                 hair_var=rng.uniform(-1.0, 1.0),
-                has_mustache=(idx % 7 == 3),
+                has_mustache=(h_style == "elder_tufts" or (allow_stache and idx % 6 == 0)),
                 square_glasses=(idx % 8 == 5),
             )
             fan["root"].rotation_euler.z = math.radians(rng.uniform(-16.0, 16.0))
@@ -362,9 +367,9 @@ def _build_surging_alley_crowd(coll: bpy.types.Collection, cam_obj: bpy.types.Ob
 
 
 def _build_hero_turnaround_stage(coll: bpy.types.Collection, logo_path) -> tuple[bpy.types.Object, bpy.types.Object]:
-    """Dedicated sunlit front-portrait & full-body turnaround mini-stage at X=48 for Panels 4 & 5."""
+    """Dedicated single-sun sunlit turnaround mini-stage at X=48 showing crisp cel shadows on Hero's face, V-tuft hair & deep-green hoodie."""
     sx = 48.0
-    floor_mat = make_toon_mat("S5_StageFloor", "#DCE4EE", "#B0BCCB", threshold=0.36, softness=0.10)
+    floor_mat = make_toon_mat("S5_StageFloor", "#DCE4EE", "#A6B5C8", threshold=0.37, softness=0.02)
     wall_mat = make_brick_toon_mat("S5_StageWall", "#EACAA6", "#D9B691", "#B59479", scale=1.45)
 
     _make_box("S5_TurnFloor", (sx, 0.0, -0.10), (8.0, 8.0, 0.2), floor_mat, coll, outline=0.0)
@@ -373,9 +378,9 @@ def _build_hero_turnaround_stage(coll: bpy.types.Collection, logo_path) -> tuple
     hero_front = create_character(
         name="S5_HeroTurnaround",
         height=1.28,
-        shirt_hex="#34D87A",
+        shirt_hex="#1E8A52",
         pants_hex="#35507A",
-        hair_hex="#1A1E2B",
+        hair_hex="#14161F",
         skin_hex="#FFFFFF",
         level_text="",
         has_red_bracelet=True,
@@ -393,26 +398,24 @@ def _build_hero_turnaround_stage(coll: bpy.types.Collection, logo_path) -> tuple
     hero_front["pivots"]["shoulder_r"].rotation_euler = (math.radians(8.0), 0.0, math.radians(12.0))
     hero_front["pivots"]["elbow_r"].rotation_euler = (math.radians(-22.0), 0.0, 0.0)
 
-    # Panel 4 Camera: Verified framing Z=0.58..1.46m (chest kei_logo.png cleanly up past full windswept hair crest at 1.41m!)
     t_face = bpy.data.objects.new("S5_FaceCamTarget", None)
     coll.objects.link(t_face)
-    t_face.location = (sx, 0.0, 1.02)
+    t_face.location = (sx, 0.0, 1.00)
     cd_face = bpy.data.cameras.new("S5_FaceCamData")
     cd_face.lens = 45.0
     cam_face = bpy.data.objects.new("S5_FaceCam", cd_face)
     coll.objects.link(cam_face)
-    cam_face.location = (sx - 0.22, -1.95, 1.06)
+    cam_face.location = (sx - 0.22, -1.95, 1.04)
     animate_camera_look_at(cam_face, t_face)
 
-    # Panel 5 Camera: Verified full-body framing Z=-0.18..1.58m (clean head-to-toe turnaround margins)
     t_full = bpy.data.objects.new("S5_FullCamTarget", None)
     coll.objects.link(t_full)
-    t_full.location = (sx, 0.0, 0.70)
+    t_full.location = (sx, 0.0, 0.68)
     cd_full = bpy.data.cameras.new("S5_FullCamData")
     cd_full.lens = 40.0
     cam_full = bpy.data.objects.new("S5_FullCam", cd_full)
     coll.objects.link(cam_full)
-    cam_full.location = (sx - 0.52, -3.45, 0.78)
+    cam_full.location = (sx - 0.52, -3.45, 0.76)
     animate_camera_look_at(cam_full, t_full)
 
     return cam_face, cam_full
@@ -423,7 +426,7 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     coll = bpy.data.collections.new("Shot05_AlleyJump")
     scene.collection.children.link(coll)
     scene.render.use_freestyle = False
-    enable_compositor_ink(scene, edge_min=0.42, edge_max=0.95, ink_opacity=0.52)
+    enable_compositor_ink(scene, edge_min=0.56, edge_max=1.18, ink_opacity=0.48)
 
     _setup_world_and_sun(scene, coll)
     _build_alley_stage(coll)
@@ -442,14 +445,14 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     hero = create_character(
         name="S5_Hero",
         height=1.28,
-        shirt_hex="#34D87A",
+        shirt_hex="#1E8A52",
         pants_hex="#35507A",
-        hair_hex="#1A1E2B",
+        hair_hex="#14161F",
         skin_hex="#FFFFFF",
         level_text="",
         has_red_bracelet=True,
         hair_style="hero_signature",
-        location=(0.42, 1.15, 0.0),
+        location=(0.45, 1.15, 0.0),
         camera_obj=cam_obj,
         shoe_hex="#2D3748",
         has_hoodie=True,
@@ -469,10 +472,9 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
     hero["pivots"]["knee_r"].rotation_euler = (math.radians(14.0), 0.0, 0.0)
     set_expression(hero, "confident", 565)
 
-    # Raised cleanly above windswept hair crest (crest peak ~1.41m -> badge at 1.66m)
     create_floating_level(
         "900",
-        location=(0.42, 1.15, 1.66),
+        location=(0.45, 1.15, 1.54),
         color_hex="#FFFFFF",
         scale=0.35,
         camera_obj=cam_obj,
@@ -480,9 +482,9 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
         collection=coll,
     )
 
-    hero["root"].location = (0.42, 0.35, 1.95)
+    hero["root"].location = (0.45, 0.35, 1.95)
     hero["root"].keyframe_insert(data_path="location", frame=565)
-    hero["root"].location = (0.42, 1.15, 0.0)
+    hero["root"].location = (0.45, 1.15, 0.0)
     hero["root"].keyframe_insert(data_path="location", frame=598)
     hero["root"].keyframe_insert(data_path="location", frame=648)
     set_key_interp(hero["root"], 565, interp="BEZIER", easing="EASE_OUT", data_path="location")
@@ -491,15 +493,14 @@ def build_shot(scene: bpy.types.Scene, shot_cfg: dict) -> dict:
 
     cam_face, cam_full = _build_hero_turnaround_stage(coll, logo_path)
 
-    # Panel 6: Tight Crowd Hair & Expression Variety Close-Up
     t_crowd = bpy.data.objects.new("S5_CrowdCamTarget", None)
     coll.objects.link(t_crowd)
-    t_crowd.location = (0.15, 7.2, 0.96)
+    t_crowd.location = (0.15, 7.2, 0.94)
     cd_crowd = bpy.data.cameras.new("S5_CrowdCamData")
     cd_crowd.lens = 36.0
     cam_crowd = bpy.data.objects.new("S5_CrowdCam", cd_crowd)
     coll.objects.link(cam_crowd)
-    cam_crowd.location = (0.10, 3.15, 1.15)
+    cam_crowd.location = (0.10, 3.25, 1.12)
     animate_camera_look_at(cam_crowd, t_crowd)
 
     cam_obj.location = (0.35, -2.4, 1.25)
