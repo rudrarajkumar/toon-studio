@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Toon Studio — Three.js Look-Dev A/B Benchmark</title>
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101420; }
+    canvas { display: block; width: 1280px; height: 720px; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/node_modules/three/build/three.module.js",
+        "three/addons/": "/node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <script type="module">
+    import * as THREE from 'three';
+    import { buildSkylineScene, buildAlleyScene } from './scenes.js';
+
+    const W = 1280;
+    const H = 720;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: false,
+      preserveDrawingBuffer: true,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(W, H, false);
+    renderer.setPixelRatio(1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const gl = renderer.getContext();
+    const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+    const webglVendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
+    const webglRenderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+
+    const scenes = {};
+    const viewRegistry = new Map();
+
+    async function initAll() {
+      const s1 = await buildSkylineScene();
+      const s5 = await buildAlleyScene();
+      scenes.skyline = s1;
+      scenes.alley = s5;
+      for (const v of s1.views) viewRegistry.set(v.id, { ...v, sceneObj: s1 });
+      for (const v of s5.views) viewRegistry.set(v.id, { ...v, sceneObj: s5 });
+      return {
+        webglVendor,
+        webglRenderer,
+        threeRevision: THREE.REVISION,
+        skylineBuildMs: s1.buildMs,
+        alleyBuildMs: s5.buildMs,
+        skylineGlbLoaded: s1.glbLoaded,
+        alleyGlbLoaded: s5.glbLoaded,
+        viewIds: Array.from(viewRegistry.keys()),
+      };
+    }
+
+    function renderView(viewId, frame = 0) {
+      const entry = viewRegistry.get(viewId);
+      if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
+      entry.sceneObj.seekToFrame(frame);
+      if (entry.beforeRender) entry.beforeRender();
+      renderer.render(entry.sceneObj.scene, entry.camera);
+    }
+
+    function captureViewPngBase64(viewId, frame = 0) {
+      const t0 = performance.now();
+      renderView(viewId, frame);
+      const renderMs = performance.now() - t0;
+      const dataUrl = renderer.domElement.toDataURL('image/png');
+      const totalMs = performance.now() - t0;
+      return {
+        base64: dataUrl.slice('data:image/png;base64,'.length),
+        renderMs,
+        totalMs,
+      };
+    }
+
+    function benchmarkAnimation(viewId = 'shot_05_alley_hero', frameCount = 120) {
+      const entry = viewRegistry.get(viewId);
+      if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
+      if (entry.beforeRender) entry.beforeRender();
+
+      // Warmup 2 frames so shaders & shadow maps are compiled
+      entry.sceneObj.seekToFrame(0);
+      renderer.render(entry.sceneObj.scene, entry.camera);
+      gl.finish();
+
+      // 1. Pure GPU/WebGL draw speed across 120 animated frames
+      const tDraw0 = performance.now();
+      for (let f = 0; f < frameCount; f++) {
+        entry.sceneObj.seekToFrame(f);
+        renderer.render(entry.sceneObj.scene, entry.camera);
+      }
+      gl.finish();
+      const pureDrawTotalMs = performance.now() - tDraw0;
+
+      // 2. Full frame export burst (WebGL draw + JPEG dataURL readback across 30 frames for accurate export estimate)
+      const exportFrames = Math.min(30, frameCount);
+      const tExp0 = performance.now();
+      let lastBytes = 0;
+      for (let f = 0; f < exportFrames; f++) {
+        entry.sceneObj.seekToFrame(f);
+        renderer.render(entry.sceneObj.scene, entry.camera);
+        const url = renderer.domElement.toDataURL('image/jpeg', 0.92);
+        lastBytes = url.length;
+      }
+      const exportBurstTotalMs = performance.now() - tExp0;
+
+      // Reset to hero pose frame 0
+      entry.sceneObj.seekToFrame(0);
+
+      return {
+        frameCount,
+        pureDrawTotalMs: Number(pureDrawTotalMs.toFixed(2)),
+        pureDrawMsPerFrame: Number((pureDrawTotalMs / frameCount).toFixed(2)),
+        exportSampleFrames: exportFrames,
+        exportMsPerFrame: Number((exportBurstTotalMs / exportFrames).toFixed(2)),
+        projected1MinPureSec: Number(((pureDrawTotalMs / frameCount) * 1440 / 1000).toFixed(2)),
+        projected1MinExportSec: Number(((exportBurstTotalMs / exportFrames) * 1440 / 1000).toFixed(2)),
+        sampleJpegDataUrlChars: lastBytes,
+      };
+    }
+
+    async function stitchContactSheet(base64List) {
+      const tileW = 960;
+      const tileH = 540;
+      const cols = 3;
+      const rows = 2;
+      const c = document.createElement('canvas');
+      c.width = tileW * cols;
+      c.height = tileH * rows;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0D0E14';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const loadImg = (b64) => new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = reject;
+        im.src = `data:image/png;base64,${b64}`;
+      });
+
+      const imgs = await Promise.all(base64List.slice(0, 6).map(loadImg));
+      imgs.forEach((im, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        ctx.drawImage(im, col * tileW, row * tileH, tileW, tileH);
+      });
+
+      // Compute basic RGB & magenta pixel audit on stitched grid
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      let sumR = 0, sumG = 0, sumB = 0, magentaPx = 0;
+      const totalPx = c.width * c.height;
+      for (let i = 0; i < px.length; i += 4) {
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        sumR += r; sumG += g; sumB += b;
+        if (r > 210 && b > 210 && g < 40) magentaPx++;
+      }
+
+      const dataUrl = c.toDataURL('image/png');
+      return {
+        base64: dataUrl.slice('data:image/png;base64,'.length),
+        width: c.width,
+        height: c.height,
+        meanRgb: [
+          Number((sumR / totalPx).toFixed(2)),
+          Number((sumG / totalPx).toFixed(2)),
+          Number((sumB / totalPx).toFixed(2)),
+        ],
+        magentaPx,
+      };
+    }
+
+    window.__APP__ = {
+      initAll,
+      renderView,
+      captureViewPngBase64,
+      benchmarkAnimation,
+      stitchContactSheet,
+    };
+
+    // If opened manually in Chrome with ?view=shot_05_hero_face, render immediately
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('view')) {
+      initAll().then(() => renderView(params.get('view') || 'shot_05_hero_face', 0));
+    }
+  </script>
+</body>
+</html>

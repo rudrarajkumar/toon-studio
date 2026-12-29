@@ -1,0 +1,62 @@
+name: Three.js Look-Dev (Free GitHub Actions)
+
+on:
+  workflow_dispatch:
+    inputs:
+      frames:
+        description: "Animation speed-benchmark frame count"
+        required: false
+        default: "120"
+
+permissions:
+  contents: read
+
+jobs:
+  threejs-lookdev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Download & extract clean Kenney GLB packs from assets-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/kenney_zips /tmp/kenney_assets
+          for pack in kenney_city_commercial.zip kenney_city_suburban.zip kenney_city_industrial.zip kenney_city_roads.zip kenney_car_kit.zip; do
+            gh release download assets-v1 -R "${{ github.repository }}" -p "$pack" -D /tmp/kenney_zips || true
+            if [ -f "/tmp/kenney_zips/$pack" ]; then
+              out="/tmp/kenney_assets/${pack%.zip}"
+              mkdir -p "$out"
+              unzip -qo "/tmp/kenney_zips/$pack" "*.glb" -d "$out" || true
+            fi
+          done
+          echo "Extracted GLB count: $(find /tmp/kenney_assets -name '*.glb' | wc -l)"
+
+      - name: Install Three.js PoC dependencies & Playwright Chromium
+        working-directory: threejs_poc
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install chromium --with-deps
+
+      - name: Capture 6-panel Three.js look-dev sheet + 120-frame benchmark
+        run: |
+          node threejs_poc/capture.mjs \
+            --assets-dir /tmp/kenney_assets \
+            --out /tmp/threejs_out \
+            --frames "${{ github.event.inputs.frames || '120' }}"
+          ls -lh /tmp/threejs_out
+          cat /tmp/threejs_out/threejs_metrics.json
+
+      - name: Upload threejs-lookdev-a artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: threejs-lookdev-a
+          path: /tmp/threejs_out
+          retention-days: 14
