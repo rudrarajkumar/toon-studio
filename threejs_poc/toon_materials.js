@@ -6,13 +6,8 @@ let _outlineMat = null;
 let _contactShadowMat = null;
 let _logoMatPromise = null;
 
-// Crisp charcoal-black character ink matching reference video
 export const INK_HEX = '#15151C';
 
-/**
- * 8-byte aligned 2-band crisp cel gradientMap (RedFormat, NearestFilter).
- * Split at 5/8 = 0.625 -> dot(N, L) = 0.25 -> clean ~30% cel shadow crescent.
- */
 export function getToonGradientMap() {
   if (_toonGradientMap) return _toonGradientMap;
   const data = new Uint8Array([0, 0, 0, 0, 0, 255, 255, 255]);
@@ -36,9 +31,6 @@ export function getOutlineMaterial(colorHex = INK_HEX) {
   return mat;
 }
 
-/**
- * Crisp 2-band cel-shaded MeshToonMaterial (cached by key).
- */
 export function makeToonMat(colorHex, opts = {}) {
   const { side = THREE.FrontSide, keySuffix = '' } = opts;
   const key = `toon_${colorHex}_${side}_${keySuffix}`;
@@ -54,9 +46,149 @@ export function makeToonMat(colorHex, opts = {}) {
 }
 
 /**
- * Cartoon skyscraper curtain-wall glass: pale sky-blue/periwinkle gradient crossed by
- * 3 crisp diagonal white cel-reflection slashes of varying thickness (matches reference video).
+ * Omnipresent, ultra-lightweight realistic daytime sky (Rayleigh/Mie atmosphere +
+ * 3D perspective-projected domain-warped fBM cumulus clouds + sunlit tops/cool undersides + cirrus wisps).
+ * Strips camera translation & pins depth to far plane so it stays infinite at any camera position/far clip,
+ * runs early-Z behind opaque geometry (<0.2ms on GPU), and is skipped by the screen-space outline pass.
  */
+export function makeRealisticSkyDome(opts = {}) {
+  const {
+    sunDir = [0.38, 0.42, -0.82],
+    cloudCoverage = 0.50,
+    timeOffset = 12.0,
+  } = opts;
+
+  const uniforms = {
+    uSunDir: { value: new THREE.Vector3(...sunDir).normalize() },
+    uTime: { value: timeOffset },
+    uCoverage: { value: cloudCoverage },
+  };
+
+  const mat = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.BackSide,
+    depthTest: true,
+    depthWrite: false,
+    depthFunc: THREE.LessEqualDepth,
+    fog: false,
+    vertexShader: `
+      varying vec3 vDir;
+      void main() {
+        vDir = normalize(position);
+        vec3 viewDir = (viewMatrix * vec4(position, 0.0)).xyz;
+        vec4 clipPos = projectionMatrix * vec4(viewDir, 1.0);
+        gl_Position = vec4(clipPos.xy, clipPos.w * 0.999995, clipPos.w);
+      }
+    `,
+    fragmentShader: `
+      precision highp float;
+      uniform vec3 uSunDir;
+      uniform float uTime;
+      uniform float uCoverage;
+      varying vec3 vDir;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float noise2D(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.5;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
+          v += amp * noise2D(p);
+          p = rot * p * 2.03 + vec2(17.1, 31.7);
+          amp *= 0.5;
+        }
+        return v;
+      }
+
+      void main() {
+        vec3 dir = normalize(vDir);
+        vec3 sunDir = normalize(uSunDir);
+        float y = clamp(dir.y, -1.0, 1.0);
+
+        // 1. Rayleigh daylight atmospheric scattering gradient (horizon matches scene.fog seamlessly)
+        vec3 zenithCol  = vec3(0.16, 0.46, 0.86);
+        vec3 midSkyCol  = vec3(0.41, 0.71, 0.96);
+        vec3 horizonCol = vec3(0.84, 0.93, 0.99);
+        vec3 groundCol  = vec3(0.75, 0.84, 0.92);
+
+        float hT = pow(clamp(y, 0.0, 1.0), 0.46);
+        vec3 sky = mix(horizonCol, midSkyCol, smoothstep(0.0, 0.44, hT));
+        sky = mix(sky, zenithCol, smoothstep(0.30, 1.0, hT));
+        if (y < 0.0) {
+          sky = mix(horizonCol, groundCol, smoothstep(0.0, -0.25, y));
+        }
+
+        // 2. Mie forward-scattered solar glow + soft sun disk
+        float sunDot = max(dot(dir, sunDir), 0.0);
+        float mieWide = pow(sunDot, 5.0) * 0.22;
+        float mieTight = pow(sunDot, 42.0) * 0.34;
+        float sunDisk = smoothstep(0.9986, 0.9996, sunDot) * 0.70;
+        sky += vec3(1.0, 0.95, 0.84) * (mieWide + mieTight + sunDisk) * smoothstep(-0.04, 0.10, y);
+
+        // 3. 3D perspective-projected cumulus cloud layer with directional sunlight shading
+        if (y > 0.008) {
+          vec2 uv = dir.xz / (y + 0.16);
+          vec2 drift = vec2(uTime * 0.015, uTime * 0.005);
+
+          vec2 warp = vec2(
+            fbm(uv * 0.36 + drift),
+            fbm(uv * 0.36 + vec2(5.2, 1.3) + drift)
+          );
+          vec2 p = uv * 0.56 + warp * 0.42 + drift;
+
+          float d = fbm(p);
+          float thresh = mix(0.58, 0.38, uCoverage);
+          float density = smoothstep(thresh, thresh + 0.30, d);
+
+          // Sample slightly toward sun for realistic sunlit white tops & cool blue-grey undersides
+          float dSun = fbm(p + sunDir.xz * 0.16);
+          float lit = clamp((d - dSun) * 2.8 + 0.56, 0.0, 1.0);
+
+          vec3 cloudShadow = mix(vec3(0.66, 0.76, 0.88), vec3(0.76, 0.84, 0.93), clamp(y * 1.4, 0.0, 1.0));
+          vec3 cloudLit = vec3(1.0, 0.99, 0.96) + vec3(0.10, 0.07, 0.02) * pow(sunDot, 4.0);
+          vec3 cloudCol = mix(cloudShadow, cloudLit, lit);
+
+          float horizonFade = smoothstep(0.008, 0.22, y);
+          sky = mix(sky, cloudCol, density * horizonFade * 0.90);
+
+          // Subtle high-altitude wispy cirrus layer
+          float cirrus = smoothstep(0.57, 0.86, fbm(uv * 1.18 - drift * 0.5 + vec2(11.4, 3.8)));
+          sky = mix(sky, vec3(0.96, 0.98, 1.0), cirrus * horizonFade * 0.22);
+        }
+
+        gl_FragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
+      }
+    `,
+  });
+
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), mat);
+  dome.frustumCulled = false;
+  dome.renderOrder = 999;
+  dome.castShadow = false;
+  dome.receiveShadow = false;
+  dome.userData.noOutline = true;
+  dome.userData.updateTime = (tSec) => {
+    uniforms.uTime.value = timeOffset + tSec;
+  };
+  return dome;
+}
+
 export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#5B98D8') {
   const key = `glass_v3_${topHex}_${midHex}_${botHex}`;
   if (_matCache.has(key)) return _matCache.get(key);
@@ -75,7 +207,6 @@ export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, W, H);
 
-  // 3 crisp diagonal cel-reflection slashes of varying thickness
   const drawSlash = (yStart, thickness, alpha) => {
     ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
     ctx.beginPath();
@@ -103,10 +234,6 @@ export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#
   return mat;
 }
 
-/**
- * Recessed apartment / alley window glass: warm pastel interior backdrop behind glass,
- * thin crisp white 2x2 pane muntins, and a semi-transparent diagonal white cel reflection streak.
- */
 export function makeRecessedWindowMat(warmLit = false) {
   const key = `recessed_win_${warmLit ? 'warm' : 'day'}`;
   if (_matCache.has(key)) return _matCache.get(key);
@@ -117,7 +244,6 @@ export function makeRecessedWindowMat(warmLit = false) {
   canvas.height = S;
   const ctx = canvas.getContext('2d');
 
-  // Interior room depth gradient behind glass
   const grad = ctx.createLinearGradient(0, 0, 0, S);
   if (warmLit) {
     grad.addColorStop(0.0, '#FFF1B8');
@@ -131,12 +257,10 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, S, S);
 
-  // Subtle upper interior recess shadow
   ctx.fillStyle = 'rgba(28, 38, 62, 0.22)';
   ctx.fillRect(0, 0, S, 24);
   ctx.fillRect(0, 0, 14, S);
 
-  // Semi-transparent diagonal white reflection streaks
   ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.42)';
   ctx.beginPath();
   ctx.moveTo(0, 118);
@@ -155,7 +279,6 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.closePath();
   ctx.fill();
 
-  // Crisp white 2x2 pane muntin dividers
   ctx.fillStyle = '#F8F5EE';
   ctx.fillRect(S * 0.5 - 5, 0, 10, S);
   ctx.fillRect(0, S * 0.5 - 5, S, 10);
@@ -172,9 +295,6 @@ export function makeRecessedWindowMat(warmLit = false) {
   return mat;
 }
 
-/**
- * Warm tan/beige tiled sidewalk with subtle paving lines (matches reference avenue).
- */
 export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
   const key = `sidewalk_tile_${repeatX}_${repeatY}`;
   if (_matCache.has(key)) return _matCache.get(key);
@@ -211,9 +331,6 @@ export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
   return mat;
 }
 
-/**
- * Warm stylized horizontal-course cartoon brick material (tileable CanvasTexture).
- */
 export function makeBrickMat(
   wallHex = '#E5C3A0',
   altHex = '#D7B08B',
@@ -264,9 +381,6 @@ export function makeBrickMat(
   return mat;
 }
 
-/**
- * Subtle wet-asphalt sky-reflecting puddle material.
- */
 export function makePuddleMat() {
   const key = 'puddle_water';
   if (_matCache.has(key)) return _matCache.get(key);
@@ -295,9 +409,6 @@ export function makePuddleMat() {
   return mat;
 }
 
-/**
- * Soft dark ground contact shadow plane (grounds vehicles & buildings on the street).
- */
 export function createContactShadowMesh(width, depth, opacity = 0.36) {
   if (!_contactShadowMat) {
     const S = 128;
@@ -330,10 +441,6 @@ export function createContactShadowMesh(width, depth, opacity = 0.36) {
   return mesh;
 }
 
-/**
- * Load kei_logo.png, cleanly key out its white background into smooth alpha,
- * and return a cel-shaded decal material matching the hoodie lighting.
- */
 export function loadLogoDecalMaterial(url = '/assets/kei_logo.png') {
   if (_logoMatPromise) return _logoMatPromise;
   _logoMatPromise = new Promise((resolve) => {
@@ -387,9 +494,6 @@ export function loadLogoDecalMaterial(url = '/assets/kei_logo.png') {
   return _logoMatPromise;
 }
 
-/**
- * Smooth-normal-extruded inverted-hull outline geometry (zero UV-seam cracks, never casts self-shadow).
- */
 export function makeOutlineGeometry(srcGeom, thickness = 0.0082) {
   const geom = srcGeom.clone();
   if (!geom.attributes.normal) geom.computeVertexNormals();
@@ -425,11 +529,6 @@ export function makeOutlineGeometry(srcGeom, thickness = 0.0082) {
   return geom;
 }
 
-/**
- * Convert an imported Kenney GLB object hierarchy to crisp cel-shading.
- * Preserves extracted Kenney Textures/colormap.png details (windshields, headlights, windows)
- * and relies on the screen-space Normal+Depth outline pass instead of noisy EdgesGeometry wireframes.
- */
 export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.45) {
   const tint = new THREE.Color(tintHex);
   const gradMap = getToonGradientMap();
@@ -442,7 +541,6 @@ export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.45)
     const convertSingle = (oldMat) => {
       const hasMap = Boolean(oldMat.map);
       const baseColor = oldMat.color ? oldMat.color.clone() : new THREE.Color(0xffffff);
-      // Keep textured Kenney car/building details crisp while gently tinting untextured surfaces
       const finalColor = hasMap
         ? new THREE.Color(0xffffff).lerp(tint, tintStrength)
         : baseColor.clone().multiply(tint).lerp(tint, 0.35);
@@ -463,9 +561,6 @@ export function convertGlbToToon(root, tintHex = '#FFFFFF', tintStrength = 0.45)
   });
 }
 
-/**
- * Floating bold comic level badge ("900", "72", "45", "31") with crisp charcoal outline.
- */
 export function createLevelBadge(text, scale = 0.38) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;

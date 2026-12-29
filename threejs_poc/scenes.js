@@ -11,6 +11,7 @@ import {
   makeGlassMat,
   makeOutlineGeometry,
   makePuddleMat,
+  makeRealisticSkyDome,
   makeRecessedWindowMat,
   makeSidewalkTileMat,
   makeToonMat,
@@ -18,7 +19,6 @@ import {
 import {
   CROWD_HAIR_STYLES,
   createCharacter,
-  prepareBaseballCapTemplate,
 } from './character_rig.js';
 
 const MUSTACHE_ALLOWED = new Set(['short_crop', 'side_part_bob', 'elder_tufts', 'buzz_cut', 'curly_cap']);
@@ -40,39 +40,6 @@ function makeBox(w, h, d, mat, pos, castShadow = true, receiveShadow = true) {
   mesh.castShadow = castShadow;
   mesh.receiveShadow = receiveShadow;
   return mesh;
-}
-
-function makeSkyDome(horizonHex = '#EAF6FF', zenithHex = '#58B0F5') {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0.0, zenithHex);
-  grad.addColorStop(0.45, '#9BD5FC');
-  grad.addColorStop(0.55, horizonHex);
-  grad.addColorStop(1.0, '#DCEAF8');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 256);
-
-  ctx.fillStyle = 'rgba(255, 253, 248, 0.66)';
-  const clouds = [
-    [70, 88, 48, 15], [104, 84, 34, 14], [210, 74, 58, 16], [248, 78, 36, 13],
-    [355, 92, 54, 15], [395, 86, 38, 14], [465, 76, 46, 13],
-  ];
-  for (const [cx, cy, rx, ry] of clouds) {
-    ctx.beginPath();
-    ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const mat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide, fog: false, depthWrite: false });
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(420, 24, 16), mat);
-  dome.renderOrder = -10;
-  return dome;
 }
 
 async function loadNormalizedGlb(loader, url, targetHeight) {
@@ -177,13 +144,14 @@ function makeSignTexture(text, bgHex = '#F59E0B') {
 }
 
 /**
- * SHOT 01: Sunlit Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2).
+ * SHOT 01: Sunlit Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2) with omnipresent realistic GLSL sky.
  */
 export async function buildSkylineScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#D8EEFF', 82, 270);
-  scene.add(makeSkyDome('#EAF6FF', '#5AB0F5'));
+  scene.fog = new THREE.Fog('#D6ECFC', 84, 275);
+  const skyDome = makeRealisticSkyDome({ sunDir: [0.34, 0.36, -0.87], cloudCoverage: 0.52, timeOffset: 10.0 });
+  scene.add(skyDome);
 
   const hemi = new THREE.HemisphereLight('#E0E6FC', '#C2C8E4', 2.05);
   scene.add(hemi);
@@ -444,18 +412,22 @@ export async function buildSkylineScene() {
       { id: 'shot_01_skyline_hero', camera: camHero },
       { id: 'shot_01_skyline_aerial', camera: camAerial },
     ],
-    seekToFrame: () => {},
+    seekToFrame: (f) => {
+      skyDome.userData.updateTime(f / 24.0);
+    },
   };
 }
 
 /**
- * SHOT 05: Sunlit Urban Brick Alley + Lime-Green LuckBloxx Hood-Up/Cap Hero + 42-Fan Rubber-Hose Crowd + Turnaround Stage.
+ * SHOT 05: Sunlit Urban Brick Alley + White Rubber-Hose Hero (Bold Black Brows & Mouth, Resting Hood, V-Crest Hair)
+ * + 42-Fan Rubber-Hose Crowd + Turnaround Stage + Omnipresent Realistic GLSL Sky.
  */
 export async function buildAlleyScene() {
   const t0 = performance.now();
   const scene = new THREE.Scene();
-  scene.fog = new THREE.Fog('#DCEFFF', 58, 195);
-  scene.add(makeSkyDome('#E6F5FF', '#55AEF7'));
+  scene.fog = new THREE.Fog('#D6ECFC', 58, 195);
+  const skyDome = makeRealisticSkyDome({ sunDir: [-0.28, 0.42, -0.86], cloudCoverage: 0.52, timeOffset: 24.0 });
+  scene.add(skyDome);
 
   const hemi = new THREE.HemisphereLight('#E0E6FC', '#C2C8E4', 2.05);
   scene.add(hemi);
@@ -648,33 +620,24 @@ export async function buildAlleyScene() {
     }
   });
 
-  // Load uploaded root baseball_cap.glb + hoodie logo decal
-  let capTemplate = null;
-  try {
-    const capGltf = await loader.loadAsync('/assets/baseball_cap.glb');
-    capTemplate = prepareBaseballCapTemplate(capGltf.scene, '#2B303C', '#322B4E');
-    console.log('[CAP] Loaded & auto-oriented /assets/baseball_cap.glb');
-  } catch (err) {
-    console.warn('[CAP] Failed to load /assets/baseball_cap.glb:', err.message);
-  }
   const logoMat = await loadLogoDecalMaterial('/assets/kei_logo.png');
 
-  // HERO: Lime-Green face & hands + Hood UP over baseball_cap.glb + LuckBloxx face + rubber-hose joints
+  // HERO: Clean white face & hands, resting back hood (no cap/hood-up), black 3-spike hair,
+  // bold black eyes + wider/broader black brows & mouth, seamless rubber-hose joints
   const heroOpts = {
     height: 1.28,
-    shirtHex: '#4E5664',
+    shirtHex: '#565E6C',
     pantsHex: '#324B74',
-    hairHex: '#2A1D1B',
-    skinHex: '#88EE38',
+    hairHex: '#14151D',
+    skinHex: '#FFFFFF',
     shoeHex: '#2D3440',
-    faceStyle: 'luckbloxx',
+    hairStyle: 'hero_signature',
+    faceStyle: 'hero_bold',
     expression: 'confident',
     hasHoodie: true,
-    hoodUp: true,
-    capTemplate,
     hasRedBracelet: true,
     logoMat,
-    inkHex: '#322B4E',
+    inkHex: INK_HEX,
   };
 
   const hero = createCharacter(heroOpts);
@@ -690,7 +653,7 @@ export async function buildAlleyScene() {
   scene.add(hero.root);
 
   const heroBadge = createLevelBadge('900', 0.36);
-  heroBadge.position.set(0.45, 1.62, -1.15);
+  heroBadge.position.set(0.45, 1.56, -1.15);
   scene.add(heroBadge);
 
   // 42-fan surging crowd — all with true seamless rubber-hose arms & legs
@@ -761,7 +724,7 @@ export async function buildAlleyScene() {
     }
   }
 
-  // Dedicated Turnaround Stage at X = +48 (Panels 4 & 5 — clearly showcases Hood-Up + Cap + LuckBloxx face + Rubber-Hose limbs)
+  // Turnaround Stage at X = +48 (Panels 4 & 5)
   const sx = 48.0;
   const stageFloorMat = makeToonMat('#DCE4EE');
   const stageWallMat = makeBrickMat('#EACAA6', '#D9B691', '#B59479', 3.5, 2.2);
@@ -772,7 +735,6 @@ export async function buildAlleyScene() {
   heroFront.root.position.set(sx, 0, 0);
   heroFront.root.rotation.y = THREE.MathUtils.degToRad(-20);
   heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(12);
-  // Dynamic natural rubber-hose pose so smooth elbow & knee bends are unmistakably visible in Panels 4 & 5
   heroFront.setArmPose('l', { swingX: -0.25, swingZ: 0.30, bend: 0.78, bendOut: 0.35 });
   heroFront.setArmPose('r', { swingX: -0.45, swingZ: -0.34, bend: 0.96, bendOut: 0.35 });
   heroFront.setLegPose('l', { swingX: -0.16, swingZ: 0.05, bend: 0.24 });
@@ -797,6 +759,7 @@ export async function buildAlleyScene() {
 
   const seekToFrame = (f) => {
     const t = f / 24.0;
+    skyDome.userData.updateTime(t);
     hero.pivots.hip.position.y = 0.470 + Math.sin(t * 4.0) * 0.014;
     hero.pivots.head.rotation.z = Math.sin(t * 2.5) * 0.035;
     for (let i = 0; i < crowd.length; i++) {
@@ -813,7 +776,7 @@ export async function buildAlleyScene() {
   return {
     scene,
     buildMs: Math.round(performance.now() - t0),
-    glbLoaded: { skyscrapers: skyTmpls.length, crowdCount: crowd.length, capLoaded: Boolean(capTemplate) },
+    glbLoaded: { skyscrapers: skyTmpls.length, crowdCount: crowd.length },
     views: [
       { id: 'shot_05_alley_hero', camera: camAlley, beforeRender: () => setAlleySun(0, -4) },
       { id: 'shot_05_hero_face', camera: camFace, beforeRender: () => setStageSun(sx, 0) },
