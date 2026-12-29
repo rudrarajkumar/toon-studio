@@ -7,20 +7,21 @@ import {
   createLevelBadge,
 } from './toon_materials.js';
 
-export const EXPRESSION_STATES = ['neutral', 'happy', 'cheer', 'awkward', 'panic', 'shock', 'confident'];
+export const EXPRESSION_STATES = ['neutral', 'happy', 'cheer', 'sad', 'sad_bearded', 'awkward', 'panic', 'shock', 'confident'];
 export const CROWD_HAIR_STYLES = [
-  'short_crop',
+  'luckbloxx_spiky',
+  'luckbloxx_parted',
   'side_part_bob',
-  'elder_tufts',
+  'curly_cap',
   'long_bob',
   'twin_buns',
   'high_ponytail',
-  'curly_cap',
+  'elder_tufts',
   'wavy_curtains',
-  'buzz_cut',
   'top_bun',
 ];
 
+// Exact LuckBloxx wide-marshmallow sphere ratio (1.07 : 1.00)
 const HEAD_RX = 0.214;
 const HEAD_RY = 0.200;
 const HEAD_RZ = 0.204;
@@ -92,6 +93,7 @@ function makeOutlinedPart(geomKey, geom, mat, outlineThickness = 0.0078, castSha
     const outMesh = new THREE.Mesh(outGeom, getOutlineMaterial(inkHex));
     outMesh.castShadow = false;
     outMesh.receiveShadow = false;
+    outMesh.userData.noOutline = true; // prevent FrontSide normal-pass double fringe
     mesh.add(outMesh);
   }
   return mesh;
@@ -180,8 +182,8 @@ function buildTorsoGeom() {
 }
 
 function buildCurvedFacePatchGeom() {
-  const nx = 14;
-  const ny = 14;
+  const nx = 16;
+  const ny = 16;
   const maxTheta = THREE.MathUtils.degToRad(50);
   const minPhi = THREE.MathUtils.degToRad(44);
   const maxPhi = THREE.MathUtils.degToRad(134);
@@ -258,9 +260,6 @@ function buildCurvedHoodieLogoGeom(size, xCenter, yCenter, isBack, offset = 0.00
   return g;
 }
 
-/**
- * Seamless Rubber-Hose Continuous Limb Builder (zero elbow/knee stick-kinks or outline seams).
- */
 const LIMB_BODY_RINGS = 14;
 const LIMB_RADIAL = 12;
 const LIMB_CAP_RINGS = 2;
@@ -309,6 +308,7 @@ function createRubberHoseLimb({ radiusTop, radiusBot, mat, outlineT, inkHex = IN
     const outMesh = new THREE.Mesh(outGeom, getOutlineMaterial(inkHex));
     outMesh.castShadow = false;
     outMesh.receiveShadow = false;
+    outMesh.userData.noOutline = true;
     group.add(outMesh);
   }
 
@@ -478,13 +478,13 @@ function buildBezierLockGeom(rootArr, tipArr, bendArr, baseR, segs = 10, rings =
   return g;
 }
 
-function buildFittedScalpGeom(phiFn, thickness = 0.015, segs = 28, rings = 7) {
+function buildFittedScalpGeom(phiFn, thickness = 0.016, segs = 32, rings = 8) {
   const positions = [];
   const indices = [];
 
   for (let r = 0; r <= rings; r++) {
     const frac = r / rings;
-    const rimT = r === rings ? thickness * 0.52 : thickness;
+    const rimT = r === rings ? thickness * 0.50 : thickness;
     for (let s = 0; s <= segs; s++) {
       const th = (s / segs) * Math.PI * 2;
       const phi = phiFn(th) * frac;
@@ -509,35 +509,33 @@ function buildFittedScalpGeom(phiFn, thickness = 0.015, segs = 28, rings = 7) {
 }
 
 /**
- * Clean signature Hero 3-spike V-crest hair fan (keeps back & sides of white head crisp & pure).
+ * Audited LuckBloxx wraparound beard + thick sculpted mustache:
+ * - Upper cheek seam tapers flush to 0.0 (zero floating gap)
+ * - Mustache sits cleanly at phi=115.5 deg (below eye bottom 111.7 deg, above sad_bearded mouth 123.2 deg)
  */
-function buildHeroHairGroup(hairMat, outlineT, inkHex = INK_HEX) {
+function buildFullBeardGroup(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
 
-  const vCapGeom = cachedGeom('hero_vcap_v3', () => {
-    const nu = 10;
+  const beardGeom = cachedGeom('luckbloxx_full_beard_v2', () => {
+    const nu = 28;
     const nv = 10;
-    const thick = 0.015;
     const positions = [];
     const indices = [];
     for (let iv = 0; iv <= nv; iv++) {
       const v = iv / nv;
-      const phiZ = THREE.MathUtils.degToRad(50 - 62 * v);
-      const halfX = THREE.MathUtils.degToRad(2.5 + 29 * (Math.sin(v * Math.PI) ** 0.72));
       for (let iu = 0; iu <= nu; iu++) {
-        const u = (iu / nu) * 2 - 1;
-        const angX = u * halfX;
-        const sx = Math.sin(angX);
-        const sz = Math.cos(angX) * Math.sin(phiZ);
-        const sy = Math.cos(angX) * Math.cos(phiZ);
-        const boost = 0.012 * (1 - u * u) * Math.sin(v * Math.PI);
-        const edge = (iu === 0 || iu === nu || iv === 0 || iv === nv) ? 0.35 : 1.0;
-        const t = (thick + boost) * edge;
-        positions.push(
-          (HEAD_RX + t) * sx,
-          HEAD_YC + (HEAD_RY + t) * sy,
-          (HEAD_RZ + t) * sz,
-        );
+        const u = iu / nu;
+        const theta = (u - 0.5) * Math.PI * 1.44;
+        const absTh = Math.abs(theta);
+        const frontMask = Math.exp(-((absTh / 0.84) ** 2.6));
+        const phiTop = THREE.MathUtils.degToRad(84 + 54 * frontMask);
+        const phiBot = THREE.MathUtils.degToRad(166);
+        const phi = phiTop + (phiBot - phiTop) * v;
+        const topTaper = iv === 0 ? 0.0 : Math.min(1.0, v * 3.0);
+        const sideTaper = (iu === 0 || iu === nu || iv === nv) ? 0.25 : 1.0;
+        const thick = (0.017 + 0.006 * Math.sin(v * Math.PI)) * topTaper * sideTaper;
+        const p = headPoint(theta, phi, thick);
+        positions.push(p.x, p.y, p.z);
       }
     }
     for (let iv = 0; iv < nv; iv++) {
@@ -546,7 +544,7 @@ function buildHeroHairGroup(hairMat, outlineT, inkHex = INK_HEX) {
         const b = a + 1;
         const c = a + (nu + 1);
         const d = c + 1;
-        indices.push(a, b, c, b, d, c);
+        indices.push(a, c, b, b, c, d);
       }
     }
     const g = new THREE.BufferGeometry();
@@ -555,28 +553,103 @@ function buildHeroHairGroup(hairMat, outlineT, inkHex = INK_HEX) {
     g.computeVertexNormals();
     return g;
   });
-  group.add(makeOutlinedPart('hero_vcap_v3', vCapGeom, hairMat, outlineT * 0.78, true, inkHex));
+  group.add(makeOutlinedPart('luckbloxx_full_beard_v2', beardGeom, hairMat, outlineT * 0.70, true, inkHex));
 
-  const topY = HEAD_YC + HEAD_RY;
-  const spikeCenter = cachedGeom('hero_fan_center_v3', () =>
-    buildBezierLockGeom([0.004, topY - 0.012, 0.044], [0.036, topY + 0.098, 0.012], [0.006, 0.022, 0.012], 0.046, 8, 6)
-  );
-  const spikeLeft = cachedGeom('hero_fan_left_v3', () =>
-    buildBezierLockGeom([-0.044, topY - 0.018, 0.028], [-0.078, topY + 0.072, 0.002], [-0.016, 0.016, 0.008], 0.039, 8, 6)
-  );
-  const spikeRight = cachedGeom('hero_fan_right_v3', () =>
-    buildBezierLockGeom([0.048, topY - 0.018, 0.016], [0.106, topY + 0.062, -0.014], [0.018, 0.014, 0.004], 0.037, 8, 6)
-  );
-  group.add(makeOutlinedPart('hero_fan_center_v3', spikeCenter, hairMat, outlineT * 0.80, true, inkHex));
-  group.add(makeOutlinedPart('hero_fan_left_v3', spikeLeft, hairMat, outlineT * 0.76, true, inkHex));
-  group.add(makeOutlinedPart('hero_fan_right_v3', spikeRight, hairMat, outlineT * 0.76, true, inkHex));
+  const stacheG = cachedGeom('luckbloxx_stache_v2', () => {
+    const pts = [
+      headPoint(THREE.MathUtils.degToRad(-24), THREE.MathUtils.degToRad(113), 0.010),
+      headPoint(THREE.MathUtils.degToRad(-12), THREE.MathUtils.degToRad(116.5), 0.012),
+      headPoint(THREE.MathUtils.degToRad(0), THREE.MathUtils.degToRad(115.5), 0.013),
+      headPoint(THREE.MathUtils.degToRad(12), THREE.MathUtils.degToRad(116.5), 0.012),
+      headPoint(THREE.MathUtils.degToRad(24), THREE.MathUtils.degToRad(113), 0.010),
+    ];
+    return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 18, 0.0145, 8, false);
+  });
+  group.add(makeOutlinedPart('luckbloxx_stache_v2', stacheG, hairMat, outlineT * 0.42, false, inkHex));
 
   return group;
 }
 
-function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
+function buildLuckBloxxSpikyHair(hairMat, outlineT, inkHex = INK_HEX) {
   const group = new THREE.Group();
 
+  const scalpGeom = cachedGeom('hair_luckbloxx_spiky_cap', () =>
+    buildFittedScalpGeom((th) => {
+      const front = Math.max(0, Math.cos(th));
+      const notch = Math.exp(-((th / 0.24) ** 2)) * 12;
+      return THREE.MathUtils.degToRad(94 - 38 * (front ** 1.3) - notch + 18 * Math.max(0, -Math.cos(th)));
+    }, 0.022)
+  );
+  group.add(makeOutlinedPart('hair_luckbloxx_spiky_cap', scalpGeom, hairMat, outlineT * 0.80, true, inkHex));
+
+  const tuftSpecs = [
+    ['lb_tuft_v2_0', [-0.14, HEAD_YC + 0.13, 0.02], [-0.23, HEAD_YC + 0.17, 0.00], [-0.02, 0.015, 0.00], 0.048],
+    ['lb_tuft_v2_1', [-0.08, HEAD_YC + 0.17, 0.03], [-0.12, HEAD_YC + 0.24, 0.01], [-0.015, 0.018, 0.00], 0.052],
+    ['lb_tuft_v2_2', [0.00, HEAD_YC + 0.18, 0.02], [0.015, HEAD_YC + 0.245, 0.00], [0.01, 0.018, 0.00], 0.054],
+    ['lb_tuft_v2_3', [0.09, HEAD_YC + 0.17, 0.03], [0.13, HEAD_YC + 0.235, 0.01], [0.015, 0.018, 0.00], 0.050],
+    ['lb_tuft_v2_4', [0.14, HEAD_YC + 0.13, 0.02], [0.23, HEAD_YC + 0.17, 0.00], [0.02, 0.015, 0.00], 0.048],
+    ['lb_tuft_v2_5', [-0.16, HEAD_YC + 0.07, -0.02], [-0.235, HEAD_YC + 0.085, -0.04], [-0.015, 0.01, 0.00], 0.046],
+    ['lb_tuft_v2_6', [0.16, HEAD_YC + 0.07, -0.02], [0.235, HEAD_YC + 0.085, -0.04], [0.015, 0.01, 0.00], 0.046],
+  ];
+  for (const [key, r, t, b, rad] of tuftSpecs) {
+    const g = cachedGeom(key, () => buildBezierLockGeom(r, t, b, rad, 8, 5));
+    group.add(makeOutlinedPart(key, g, hairMat, outlineT * 0.72, true, inkHex));
+  }
+  return group;
+}
+
+function buildLuckBloxxPartedHair(hairMat, outlineT, inkHex = INK_HEX) {
+  const group = new THREE.Group();
+
+  const capGeom = cachedGeom('hair_luckbloxx_parted_cap', () =>
+    buildFittedScalpGeom((th) => {
+      const front = Math.max(0, Math.cos(th));
+      const partNotch = Math.exp(-((th / 0.22) ** 2)) * 18;
+      return THREE.MathUtils.degToRad(84 - 28 * (front ** 1.3) - partNotch + 16 * Math.max(0, -Math.cos(th)));
+    }, 0.018)
+  );
+  group.add(makeOutlinedPart('hair_luckbloxx_parted_cap', capGeom, hairMat, outlineT * 0.80, true, inkHex));
+
+  const buildHugBang = (sign) => {
+    const p0 = headPoint(THREE.MathUtils.degToRad(sign * 4), THREE.MathUtils.degToRad(40), 0.015);
+    const p1 = headPoint(THREE.MathUtils.degToRad(sign * 19), THREE.MathUtils.degToRad(50), 0.018);
+    const p2 = headPoint(THREE.MathUtils.degToRad(sign * 34), THREE.MathUtils.degToRad(62), 0.014);
+    const bend = p1.clone().sub(p0.clone().add(p2).multiplyScalar(0.5));
+    return buildBezierLockGeom([p0.x, p0.y, p0.z], [p2.x, p2.y, p2.z], [bend.x, bend.y, bend.z], 0.032, 8, 6);
+  };
+
+  const bangL = cachedGeom('lb_bang_v2_l', () => buildHugBang(-1));
+  const bangR = cachedGeom('lb_bang_v2_r', () => buildHugBang(1));
+  group.add(makeOutlinedPart('lb_bang_v2_l', bangL, hairMat, outlineT * 0.62, false, inkHex));
+  group.add(makeOutlinedPart('lb_bang_v2_r', bangR, hairMat, outlineT * 0.62, false, inkHex));
+  return group;
+}
+
+/**
+ * LuckBloxx-native Hero hair: sleek parted forehead bangs hugging the brow line +
+ * subtle chunky crown tufts (replaces mismatched tall anime V-crest spikes).
+ */
+function buildHeroHairGroup(hairMat, outlineT, inkHex = INK_HEX) {
+  const group = buildLuckBloxxPartedHair(hairMat, outlineT, inkHex);
+
+  const topY = HEAD_YC + HEAD_RY;
+  const crownTufts = [
+    ['hero_lb_crown_0', [-0.04, topY - 0.008, 0.025], [-0.075, topY + 0.052, 0.005], [-0.012, 0.012, 0.006], 0.042],
+    ['hero_lb_crown_1', [0.015, topY - 0.006, 0.020], [0.050, topY + 0.058, 0.000], [0.012, 0.014, 0.006], 0.046],
+    ['hero_lb_crown_2', [0.075, topY - 0.014, 0.005], [0.125, topY + 0.042, -0.012], [0.014, 0.010, 0.004], 0.040],
+  ];
+  for (const [key, r, t, b, rad] of crownTufts) {
+    const g = cachedGeom(key, () => buildBezierLockGeom(r, t, b, rad, 8, 5));
+    group.add(makeOutlinedPart(key, g, hairMat, outlineT * 0.72, true, inkHex));
+  }
+  return group;
+}
+
+function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
+  if (style === 'luckbloxx_spiky') return buildLuckBloxxSpikyHair(hairMat, outlineT, inkHex);
+  if (style === 'luckbloxx_parted') return buildLuckBloxxPartedHair(hairMat, outlineT, inkHex);
+
+  const group = new THREE.Group();
   if (style === 'elder_tufts') {
     const puffG = cachedGeom('hair_elder_puff', () => new THREE.SphereGeometry(0.054, 12, 8));
     for (const sx of [-1, 1]) {
@@ -589,28 +662,25 @@ function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
   }
 
   const phiMap = {
-    short_crop: (th) => THREE.MathUtils.degToRad(74 - 24 * Math.max(0, Math.cos(th)) + 15 * Math.max(0, -Math.cos(th))),
     side_part_bob: (th) => {
       const front = Math.max(0, Math.cos(th));
       const asym = 0.5 + 0.5 * Math.sin(th + 0.6);
-      return THREE.MathUtils.degToRad(82 - 26 * front + 10 * front * asym + 18 * Math.max(0, -Math.cos(th)));
+      return THREE.MathUtils.degToRad(84 - 28 * front + 10 * front * asym + 18 * Math.max(0, -Math.cos(th)));
     },
-    long_bob: (th) => THREE.MathUtils.degToRad(108 - 52 * (Math.max(0, Math.cos(th)) ** 1.4) + 12 * Math.max(0, -Math.cos(th))),
-    twin_buns: (th) => THREE.MathUtils.degToRad(78 - 26 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
-    high_ponytail: (th) => THREE.MathUtils.degToRad(76 - 24 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
-    curly_cap: (th) => THREE.MathUtils.degToRad(72 - 22 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
+    long_bob: (th) => THREE.MathUtils.degToRad(110 - 54 * (Math.max(0, Math.cos(th)) ** 1.4) + 12 * Math.max(0, -Math.cos(th))),
+    twin_buns: (th) => THREE.MathUtils.degToRad(80 - 28 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
+    high_ponytail: (th) => THREE.MathUtils.degToRad(78 - 26 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
+    curly_cap: (th) => THREE.MathUtils.degToRad(74 - 24 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
     wavy_curtains: (th) => {
       const front = Math.max(0, Math.cos(th));
-      return THREE.MathUtils.degToRad(88 - 24 * front - 14 * (front ** 4) + 14 * Math.max(0, -Math.cos(th)));
+      return THREE.MathUtils.degToRad(88 - 26 * front - 14 * (front ** 4) + 14 * Math.max(0, -Math.cos(th)));
     },
-    buzz_cut: (th) => THREE.MathUtils.degToRad(64 - 18 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
-    top_bun: (th) => THREE.MathUtils.degToRad(74 - 22 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
+    top_bun: (th) => THREE.MathUtils.degToRad(76 - 24 * Math.max(0, Math.cos(th)) + 14 * Math.max(0, -Math.cos(th))),
   };
 
-  const fn = phiMap[style] || phiMap.short_crop;
-  const thick = style === 'buzz_cut' ? 0.010 : 0.016;
-  const capGeom = cachedGeom(`hair_cap_v2_${style}`, () => buildFittedScalpGeom(fn, thick));
-  group.add(makeOutlinedPart(`hair_cap_v2_${style}`, capGeom, hairMat, outlineT * 0.80, true, inkHex));
+  const fn = phiMap[style] || phiMap.side_part_bob;
+  const capGeom = cachedGeom(`hair_cap_v3_${style}`, () => buildFittedScalpGeom(fn, 0.017));
+  group.add(makeOutlinedPart(`hair_cap_v3_${style}`, capGeom, hairMat, outlineT * 0.80, true, inkHex));
 
   if (style === 'twin_buns') {
     const bunG = cachedGeom('hair_bun', () => new THREE.SphereGeometry(0.062, 12, 10));
@@ -631,19 +701,19 @@ function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
     );
     group.add(makeOutlinedPart('hair_ponytail_v2', ponyG, hairMat, outlineT * 0.78, true, inkHex));
   } else if (style === 'curly_cap') {
-    const curlG = cachedGeom('hair_curl_puff', () => new THREE.SphereGeometry(0.052, 10, 8));
+    const curlG = cachedGeom('hair_curl_puff', () => new THREE.SphereGeometry(0.058, 10, 8));
     const coords = [
-      [-0.125, HEAD_YC + 0.148, 0.05],
-      [0.0, HEAD_YC + 0.174, 0.08],
-      [0.125, HEAD_YC + 0.148, 0.05],
-      [-0.115, HEAD_YC + 0.164, -0.07],
-      [0.115, HEAD_YC + 0.164, -0.07],
-      [0.0, HEAD_YC + 0.198, -0.01],
+      [-0.135, HEAD_YC + 0.148, 0.04],
+      [0.0, HEAD_YC + 0.178, 0.07],
+      [0.135, HEAD_YC + 0.148, 0.04],
+      [-0.125, HEAD_YC + 0.164, -0.07],
+      [0.125, HEAD_YC + 0.164, -0.07],
+      [0.0, HEAD_YC + 0.202, -0.01],
     ];
     for (const [cx, cy, cz] of coords) {
       const m = makeOutlinedPart('hair_curl_puff', curlG, hairMat, outlineT * 0.70, true, inkHex);
       m.position.set(cx, cy, cz);
-      m.scale.set(1.05, 0.88, 1.05);
+      m.scale.set(1.08, 0.92, 1.08);
       group.add(m);
     }
   }
@@ -736,6 +806,7 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT, inkHex = INK_HEX) 
     lace.rotation.z = Math.PI * 0.5;
     lace.position.set(0, 0.004 - i * 0.007, 0.044 + i * 0.015);
     lace.castShadow = false;
+    lace.userData.noOutline = true;
     g.add(lace);
   }
 
@@ -743,13 +814,13 @@ function buildCartoonSneakerGroup(shoeMat, soleMat, outlineT, inkHex = INK_HEX) 
 }
 
 /**
- * Pure deep-black (#14141B) expressive comic faces:
- * - 'hero_bold': oversized glossy black vertical oval eyes with dual white catchlights,
- *   WIDER & BROADER bold black eyebrows, and WIDER & BROADER expressive black mouths.
- * - 'standard': cohesive crowd comic faces with wider/broader black brows, mouths & expression-driven peach blush.
+ * Audited Exact LuckBloxx Face System (Hero + entire 42-fan crowd):
+ * - Oversized tall vertical oval eyes (~26.6% of head height) with dual white highlights
+ * - Broad pill-rounded charcoal-black brows hugging closely above each eye
+ * - Mouth tucked cleanly between/below eye bottoms (or directly below mustache for bearded faces)
  */
-function getFaceMaterial(state, faceStyle = 'standard') {
-  const key = `${faceStyle}_v5_${state}`;
+function getFaceMaterial(state) {
+  const key = `luckbloxx_exact_v7_${state}`;
   if (_faceMatCache.has(key)) return _faceMatCache.get(key);
 
   const S = 512;
@@ -759,253 +830,139 @@ function getFaceMaterial(state, faceStyle = 'standard') {
   const ctx = canvas.getContext('2d');
   ctx.clearRect(0, 0, S, S);
 
-  const ink = '#14141B'; // Crisp pure black (zero purple/violet)
+  const ink = '#1E1C28';
+  const lx = S * 0.29;
+  const rx = S * 0.71;
+  const ey = S * 0.58;
+  const my = S * 0.79;
+  const ERX = 55;
+  const ERY = 88;
+
   ctx.strokeStyle = ink;
   ctx.fillStyle = ink;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const drawPeachBlush = (lx, rx, ey, alpha = 0.52) => {
-    ctx.fillStyle = `rgba(246, 165, 152, ${alpha})`;
-    ctx.beginPath();
-    ctx.ellipse(lx - 44, ey + 66, 36, 19, -0.08, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(rx + 44, ey + 66, 36, 19, 0.08, 0, Math.PI * 2);
-    ctx.fill();
-  };
-
-  if (faceStyle === 'hero_bold' || faceStyle === 'luckbloxx') {
-    const lx = S * 0.30;
-    const rx = S * 0.70;
-    const ey = S * 0.53;
-    const my = S * 0.76;
-
-    const drawGlossyBlackEye = (cx, cy, erx = 46, ery = 68) => {
-      ctx.fillStyle = ink;
-      ctx.beginPath();
-      ctx.ellipse(cx, cy, erx, ery, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Large upper-right white specular oval
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.ellipse(cx + erx * 0.24, cy - ery * 0.28, erx * 0.32, ery * 0.24, -0.22, 0, Math.PI * 2);
-      ctx.fill();
-      // Small lower-left catchlight dot
-      ctx.beginPath();
-      ctx.ellipse(cx - erx * 0.26, cy + ery * 0.34, erx * 0.14, ery * 0.11, 0.2, 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    const drawBroadBrow = (x1, y1, cx, cy, x2, y2, width = 25) => {
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.quadraticCurveTo(cx, cy, x2, y2);
-      ctx.stroke();
-    };
-
-    if (state === 'shock' || state === 'panic') {
-      drawGlossyBlackEye(lx, ey, 46, 70);
-      drawGlossyBlackEye(rx, ey, 46, 70);
-      drawBroadBrow(lx - 60, ey - 96, lx + 2, ey - 122, lx + 56, ey - 98, 24);
-      drawBroadBrow(rx - 56, ey - 98, rx - 2, ey - 122, rx + 60, ey - 96, 24);
-      ctx.fillStyle = '#5E1420';
-      ctx.beginPath();
-      ctx.ellipse(S * 0.50, my + 2, 42, 50, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.lineWidth = 14;
-      ctx.strokeStyle = ink;
-      ctx.stroke();
-    } else if (state === 'happy' || state === 'cheer') {
-      drawPeachBlush(lx, rx, ey, 0.48);
-      drawGlossyBlackEye(lx, ey, 45, 65);
-      drawGlossyBlackEye(rx, ey, 45, 65);
-      drawBroadBrow(lx - 60, ey - 94, lx, ey - 118, lx + 54, ey - 94, 24);
-      drawBroadBrow(rx - 54, ey - 94, rx, ey - 118, rx + 60, ey - 94, 24);
-      // Wide bold open D-mouth
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(S * 0.30, my - 22);
-      ctx.quadraticCurveTo(S * 0.50, my - 12, S * 0.70, my - 22);
-      ctx.bezierCurveTo(S * 0.71, my + 56, S * 0.29, my + 56, S * 0.30, my - 22);
-      ctx.closePath();
-      ctx.fillStyle = '#5E1420';
-      ctx.fill();
-      ctx.clip();
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(S * 0.26, my - 26, S * 0.48, 20);
-      ctx.fillStyle = '#F06E7E';
-      ctx.beginPath();
-      ctx.ellipse(S * 0.50, my + 34, 58, 26, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 14;
-      ctx.beginPath();
-      ctx.moveTo(S * 0.30, my - 22);
-      ctx.quadraticCurveTo(S * 0.50, my - 12, S * 0.70, my - 22);
-      ctx.bezierCurveTo(S * 0.71, my + 56, S * 0.29, my + 56, S * 0.30, my - 22);
-      ctx.closePath();
-      ctx.stroke();
-    } else {
-      // 'confident' / 'neutral': big glossy black eyes, WIDER & BROADER black brows, WIDER & BROADER black smile
-      drawGlossyBlackEye(lx, ey, 46, 68);
-      drawGlossyBlackEye(rx, ey, 46, 68);
-      drawBroadBrow(lx - 62, ey - 94, lx + 4, ey - 118, lx + 56, ey - 86, 25);
-      drawBroadBrow(rx - 56, ey - 86, rx - 4, ey - 118, rx + 62, ey - 94, 25);
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 21;
-      ctx.beginPath();
-      ctx.moveTo(S * 0.33, my - 10);
-      ctx.quadraticCurveTo(S * 0.51, my + 34, S * 0.68, my - 16);
-      ctx.stroke();
-    }
-
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
-    const mat = new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    });
-    _faceMatCache.set(key, mat);
-    return mat;
-  }
-
-  // Standard crowd faces (broader black brows & wider mouths + expression-driven peach blush)
-  const lx = S * 0.32;
-  const rx = S * 0.68;
-  const ey = S * 0.52;
-  const my = S * 0.72;
-
-  const drawGlossyEye = (cx, cy, erx = 38, ery = 50) => {
+  const drawExactEye = (cx, cy, erx = ERX, ery = ERY) => {
     ctx.fillStyle = ink;
     ctx.beginPath();
     ctx.ellipse(cx, cy, erx, ery, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(cx + erx * 0.24, cy - ery * 0.28, erx * 0.28, ery * 0.23, -0.25, 0, Math.PI * 2);
+    ctx.ellipse(cx + erx * 0.26, cy - ery * 0.27, erx * 0.34, ery * 0.26, -0.20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(cx - erx * 0.22, cy + ery * 0.36, erx * 0.14, ery * 0.11, 0.28, 0, Math.PI * 2);
     ctx.fill();
   };
 
-  const drawBrushBrow = (xInner, yInner, xOuter, yOuter, archLift = -16, innerThick = 14.5, outerThick = 6.5) => {
-    const mx = (xInner + xOuter) * 0.5;
-    const myB = (yInner + yOuter) * 0.5 + archLift;
+  const drawPillBrow = (x1, y1, cx, cy, x2, y2, width = 21) => {
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cx, cy, x2, y2);
+    ctx.stroke();
+  };
+
+  const drawPeachBlush = (alpha = 0.48) => {
+    ctx.fillStyle = `rgba(246, 165, 152, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(lx - 54, ey + 72, 34, 18, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(rx + 54, ey + 72, 34, 18, 0.06, 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  if (state === 'shock' || state === 'panic') {
+    drawExactEye(lx, ey, ERX, ERY);
+    drawExactEye(rx, ey, ERX, ERY);
+    drawPillBrow(lx - 56, ey - ERY - 6, lx, ey - ERY - 36, lx + 52, ey - ERY - 12, 20);
+    drawPillBrow(rx - 52, ey - ERY - 12, rx, ey - ERY - 36, rx + 56, ey - ERY - 6, 20);
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.moveTo(xInner, yInner - innerThick);
-    ctx.quadraticCurveTo(mx, myB - (innerThick + outerThick) * 0.5, xOuter, yOuter - outerThick);
-    ctx.quadraticCurveTo(xOuter + (xOuter > xInner ? 6 : -6), yOuter, xOuter, yOuter + outerThick);
-    ctx.quadraticCurveTo(mx, myB + (innerThick + outerThick) * 0.45, xInner, yInner + innerThick);
-    ctx.quadraticCurveTo(xInner + (xInner > xOuter ? 8 : -8), yInner, xInner, yInner - innerThick);
-    ctx.closePath();
+    ctx.ellipse(S * 0.50, my, 26, 34, 0, 0, Math.PI * 2);
     ctx.fill();
-  };
-
-  if (state === 'neutral') {
-    drawGlossyEye(lx, ey, 38, 50);
-    drawGlossyEye(rx, ey, 38, 50);
-    drawBrushBrow(lx + 42, ey - 78, lx - 50, ey - 74, -14, 14, 6);
-    drawBrushBrow(rx - 42, ey - 78, rx + 50, ey - 74, -14, 14, 6);
+  } else if (state === 'sad' || state === 'sad_bearded') {
+    const mY = state === 'sad_bearded' ? S * 0.88 : my;
+    drawExactEye(lx, ey, ERX, ERY - 4);
+    drawExactEye(rx, ey, ERX, ERY - 4);
+    drawPillBrow(lx - 56, ey - ERY + 4, lx - 2, ey - ERY - 14, lx + 52, ey - ERY - 26, 20);
+    drawPillBrow(rx - 52, ey - ERY - 26, rx + 2, ey - ERY - 14, rx + 56, ey - ERY + 4, 20);
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 15;
-    ctx.beginPath(); ctx.moveTo(S * 0.37, my - 4); ctx.quadraticCurveTo(S * 0.50, my + 22, S * 0.63, my - 4); ctx.stroke();
-  } else if (state === 'confident') {
-    drawGlossyEye(lx, ey, 40, 52);
-    drawGlossyEye(rx, ey, 40, 52);
-    drawBrushBrow(lx + 44, ey - 72, lx - 52, ey - 88, -14, 15, 6.5);
-    drawBrushBrow(rx - 44, ey - 72, rx + 52, ey - 88, -14, 15, 6.5);
-    ctx.lineWidth = 16;
-    ctx.beginPath(); ctx.moveTo(S * 0.35, my - 6); ctx.quadraticCurveTo(S * 0.51, my + 28, S * 0.66, my - 16); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.41, mY + 10);
+    ctx.quadraticCurveTo(S * 0.50, mY - 12, S * 0.59, mY + 10);
+    ctx.stroke();
   } else if (state === 'happy') {
-    drawPeachBlush(lx, rx, ey, 0.55);
+    drawPeachBlush(0.48);
+    drawExactEye(lx, ey, ERX - 2, ERY - 4);
+    drawExactEye(rx, ey, ERX - 2, ERY - 4);
+    drawPillBrow(lx - 56, ey - ERY - 8, lx, ey - ERY - 34, lx + 52, ey - ERY - 10, 20);
+    drawPillBrow(rx - 52, ey - ERY - 10, rx, ey - ERY - 34, rx + 56, ey - ERY - 8, 20);
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 16;
-    ctx.beginPath(); ctx.arc(lx, ey + 14, 36, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ey + 14, 36, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
-    drawBrushBrow(lx + 40, ey - 68, lx - 48, ey - 64, -16, 13.5, 6);
-    drawBrushBrow(rx - 40, ey - 68, rx + 48, ey - 64, -16, 13.5, 6);
-    ctx.lineWidth = 16;
-    ctx.beginPath(); ctx.moveTo(S * 0.34, my - 10); ctx.quadraticCurveTo(S * 0.50, my + 34, S * 0.66, my - 10); ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(S * 0.39, my - 6);
+    ctx.quadraticCurveTo(S * 0.50, my + 26, S * 0.61, my - 6);
+    ctx.stroke();
   } else if (state === 'cheer') {
-    drawPeachBlush(lx, rx, ey, 0.50);
-    ctx.lineWidth = 16;
-    ctx.beginPath(); ctx.arc(lx, ey + 10, 35, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
-    ctx.beginPath(); ctx.arc(rx, ey + 10, 35, Math.PI * 1.14, Math.PI * 1.86); ctx.stroke();
-    drawBrushBrow(lx + 40, ey - 74, lx - 48, ey - 60, -12, 14, 6);
-    drawBrushBrow(rx - 40, ey - 74, rx + 48, ey - 60, -12, 14, 6);
-
+    drawPeachBlush(0.46);
+    drawExactEye(lx, ey, ERX - 2, ERY - 4);
+    drawExactEye(rx, ey, ERX - 2, ERY - 4);
+    drawPillBrow(lx - 56, ey - ERY - 6, lx, ey - ERY - 36, lx + 52, ey - ERY - 12, 20);
+    drawPillBrow(rx - 52, ey - ERY - 12, rx, ey - ERY - 36, rx + 56, ey - ERY - 6, 20);
     ctx.save();
     ctx.beginPath();
-    ctx.moveTo(S * 0.31, my - 24);
-    ctx.quadraticCurveTo(S * 0.50, my - 14, S * 0.69, my - 24);
-    ctx.bezierCurveTo(S * 0.70, my + 60, S * 0.30, my + 60, S * 0.31, my - 24);
+    ctx.moveTo(S * 0.36, my - 16);
+    ctx.quadraticCurveTo(S * 0.50, my - 10, S * 0.64, my - 16);
+    ctx.bezierCurveTo(S * 0.64, my + 40, S * 0.36, my + 40, S * 0.36, my - 16);
     ctx.closePath();
-    ctx.fillStyle = '#5E1420';
+    ctx.fillStyle = '#5E1824';
     ctx.fill();
     ctx.clip();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(S * 0.27, my - 28, S * 0.46, 22);
     ctx.fillStyle = '#F06E7E';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 36, 58, 28, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(S * 0.50, my + 26, 44, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
+    ctx.strokeStyle = ink;
     ctx.lineWidth = 12;
     ctx.beginPath();
-    ctx.moveTo(S * 0.31, my - 24);
-    ctx.quadraticCurveTo(S * 0.50, my - 14, S * 0.69, my - 24);
-    ctx.bezierCurveTo(S * 0.70, my + 60, S * 0.30, my + 60, S * 0.31, my - 24);
+    ctx.moveTo(S * 0.36, my - 16);
+    ctx.quadraticCurveTo(S * 0.50, my - 10, S * 0.64, my - 16);
+    ctx.bezierCurveTo(S * 0.64, my + 40, S * 0.36, my + 40, S * 0.36, my - 16);
     ctx.closePath();
     ctx.stroke();
-  } else if (state === 'shock') {
-    for (const cx of [lx, rx]) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.ellipse(cx, ey, 44, 52, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.lineWidth = 10;
-      ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.beginPath(); ctx.ellipse(cx, ey, 16, 20, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    drawBrushBrow(lx + 42, ey - 86, lx - 50, ey - 74, -14, 14, 6);
-    drawBrushBrow(rx - 42, ey - 86, rx + 50, ey - 74, -14, 14, 6);
-    ctx.fillStyle = '#5E1420';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 10, 40, 48, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 11;
-    ctx.stroke();
-  } else if (state === 'panic') {
-    for (const cx of [lx, rx]) {
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath(); ctx.ellipse(cx, ey, 46, 54, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.lineWidth = 10.5;
-      ctx.stroke();
-      ctx.fillStyle = ink;
-      ctx.beginPath(); ctx.ellipse(cx, ey, 12, 14, 0, 0, Math.PI * 2); ctx.fill();
-    }
-    drawBrushBrow(lx + 42, ey - 90, lx - 52, ey - 68, -8, 14.5, 6);
-    drawBrushBrow(rx - 42, ey - 90, rx + 52, ey - 68, -8, 14.5, 6);
-    ctx.fillStyle = '#5E1420';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 12, 54, 48, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#F06E7E';
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 30, 38, 24, 0, 0, Math.PI * 2); ctx.fill();
-    ctx.lineWidth = 11;
-    ctx.beginPath(); ctx.ellipse(S * 0.50, my + 12, 54, 48, 0, 0, Math.PI * 2); ctx.stroke();
-  } else { // awkward
-    drawPeachBlush(lx, rx, ey, 0.45);
-    drawGlossyEye(lx, ey + 6, 36, 44);
-    drawGlossyEye(rx, ey + 6, 36, 44);
-    ctx.fillStyle = '#FFFFFF';
-    ctx.fillRect(lx - 46, ey - 44, 92, 30);
-    ctx.fillRect(rx - 46, ey - 44, 92, 30);
+  } else if (state === 'awkward') {
+    drawPeachBlush(0.42);
+    drawExactEye(lx, ey + 4, ERX - 2, ERY - 8);
+    drawExactEye(rx, ey + 4, ERX - 2, ERY - 8);
+    ctx.save();
+    ctx.globalCompositeOperation = 'destination-out';
+    ctx.fillRect(lx - 64, ey - ERY - 4, 128, 52);
+    ctx.fillRect(rx - 64, ey - ERY - 4, 128, 52);
+    ctx.restore();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 16;
+    ctx.beginPath(); ctx.moveTo(lx - 58, ey - ERY + 48); ctx.lineTo(lx + 58, ey - ERY + 48); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(rx - 58, ey - ERY + 48); ctx.lineTo(rx + 58, ey - ERY + 48); ctx.stroke();
     ctx.lineWidth = 14;
-    ctx.beginPath(); ctx.moveTo(lx - 44, ey - 12); ctx.lineTo(lx + 44, ey - 12); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(rx - 44, ey - 12); ctx.lineTo(rx + 44, ey - 12); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(S * 0.36, my); ctx.quadraticCurveTo(S * 0.50, my - 12, S * 0.64, my + 8); ctx.stroke();
-    ctx.fillStyle = '#58C4FF';
-    ctx.beginPath(); ctx.ellipse(S * 0.85, S * 0.28, 12, 22, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(S * 0.41, my + 2); ctx.quadraticCurveTo(S * 0.50, my - 10, S * 0.59, my + 6); ctx.stroke();
+  } else {
+    drawExactEye(lx, ey, ERX, ERY);
+    drawExactEye(rx, ey, ERX, ERY);
+    drawPillBrow(lx - 58, ey - ERY - 12, lx + 2, ey - ERY - 36, lx + 54, ey - ERY - 6, 21);
+    drawPillBrow(rx - 54, ey - ERY - 6, rx - 2, ey - ERY - 36, rx + 58, ey - ERY - 12, 21);
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 17;
+    ctx.beginPath();
+    ctx.moveTo(S * 0.39, my - 6);
+    ctx.quadraticCurveTo(S * 0.51, my + 26, S * 0.63, my - 12);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -1028,21 +985,23 @@ function buildGlassesGroup(square = false) {
   const g = new THREE.Group();
   const mat = getOutlineMaterial(INK_HEX);
   const gz = HEAD_RZ + 0.010;
-  const gy = HEAD_YC + 0.002;
-  const rimG = cachedGeom(square ? 'glass_rim_sq' : 'glass_rim_rd', () =>
-    new THREE.TorusGeometry(square ? 0.056 : 0.050, 0.0062, 8, square ? 4 : 20)
+  const gy = HEAD_YC - 0.022;
+  const rimG = cachedGeom(square ? 'glass_rim_sq_v2' : 'glass_rim_rd_v2', () =>
+    new THREE.TorusGeometry(square ? 0.064 : 0.058, 0.0062, 8, square ? 4 : 20)
   );
   for (const sx of [-1, 1]) {
     const rim = new THREE.Mesh(rimG, mat);
-    rim.position.set(sx * 0.070, gy, gz);
+    rim.position.set(sx * 0.078, gy, gz);
     if (square) rim.rotation.z = Math.PI * 0.25;
     rim.castShadow = false;
+    rim.userData.noOutline = true;
     g.add(rim);
   }
-  const brG = cachedGeom('glass_bridge', () => new THREE.BoxGeometry(0.048, 0.0085, 0.0085));
+  const brG = cachedGeom('glass_bridge', () => new THREE.BoxGeometry(0.044, 0.0085, 0.0085));
   const br = new THREE.Mesh(brG, mat);
   br.position.set(0, gy, gz);
   br.castShadow = false;
+  br.userData.noOutline = true;
   g.add(br);
   return g;
 }
@@ -1052,17 +1011,16 @@ export function createCharacter(opts = {}) {
     height = 1.25,
     shirtHex = '#565E6C',
     pantsHex = '#324B74',
-    hairHex = '#14151D',
+    hairHex = '#2A1D1B',
     skinHex = '#FFFFFF',
     shoeHex = '#2D3440',
     hairStyle = 'hero_signature',
-    faceStyle = 'standard',
     expression = 'confident',
     hasHoodie = true,
+    hasFullBeard = false,
     hasRedBracelet = false,
     hasGlasses = false,
     squareGlasses = false,
-    hasMustache = false,
     logoMat = null,
     levelText = '',
     hairVar = 0,
@@ -1072,7 +1030,9 @@ export function createCharacter(opts = {}) {
   const s = height / 1.25;
   const outlineT = 0.0078;
 
-  const skinMat = makeToonMat(skinHex);
+  // Calibrated 0.08 emissive on white heads: preserves crisp cel cheek shadow while blooming lit faces softly
+  const isLightSkin = skinHex.toUpperCase() === '#FFFFFF';
+  const skinMat = makeToonMat(skinHex, isLightSkin ? { emissiveHex: '#FFFDF8', emissiveIntensity: 0.08 } : {});
   const shirtMat = makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.84).getStyle();
   const pocketMat = makeToonMat(pocketColor);
@@ -1143,6 +1103,7 @@ export function createCharacter(opts = {}) {
     const frontLogo = new THREE.Mesh(frontLogoGeom, logoMat);
     frontLogo.castShadow = false;
     frontLogo.receiveShadow = true;
+    frontLogo.userData.noOutline = true;
     hip.add(frontLogo);
 
     const backLogoGeom = cachedGeom('char_back_logo', () =>
@@ -1151,6 +1112,7 @@ export function createCharacter(opts = {}) {
     const backLogo = new THREE.Mesh(backLogoGeom, logoMat);
     backLogo.castShadow = false;
     backLogo.receiveShadow = true;
+    backLogo.userData.noOutline = true;
     hip.add(backLogo);
   }
 
@@ -1162,10 +1124,12 @@ export function createCharacter(opts = {}) {
   const headMesh = makeOutlinedPart('char_head_v2', headGeom, skinMat, outlineT, true, inkHex);
   headPivot.add(headMesh);
 
-  const faceGeom = cachedGeom('char_face_patch_v3', buildCurvedFacePatchGeom);
-  const faceMesh = new THREE.Mesh(faceGeom, getFaceMaterial(expression, faceStyle));
+  const resolvedExpr = hasFullBeard ? 'sad_bearded' : expression;
+  const faceGeom = cachedGeom('char_face_patch_v4', buildCurvedFacePatchGeom);
+  const faceMesh = new THREE.Mesh(faceGeom, getFaceMaterial(resolvedExpr));
   faceMesh.castShadow = false;
   faceMesh.receiveShadow = false;
+  faceMesh.userData.noOutline = true;
   headPivot.add(faceMesh);
 
   if (hairStyle === 'hero_signature') {
@@ -1177,17 +1141,12 @@ export function createCharacter(opts = {}) {
     headPivot.add(hairGroup);
   }
 
+  if (hasFullBeard) {
+    headPivot.add(buildFullBeardGroup(hairMat, outlineT, inkHex));
+  }
+
   if (hasGlasses) {
     headPivot.add(buildGlassesGroup(squareGlasses));
-  }
-  if (hasMustache) {
-    const stG = cachedGeom('char_stache', () => new THREE.SphereGeometry(0.021, 10, 8));
-    for (const sx of [-1, 1]) {
-      const m = makeOutlinedPart('char_stache', stG, hairMat, outlineT * 0.42, false, inkHex);
-      m.position.set(sx * 0.030, HEAD_YC - 0.044, HEAD_RZ + 0.008);
-      m.scale.set(1.80, 0.70, 0.65);
-      headPivot.add(m);
-    }
   }
 
   // Rubber-hose continuous arms (Hero + entire crowd)

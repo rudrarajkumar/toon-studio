@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <title>Toon Studio — Three.js Pass C + Screen-Space Normal/Depth Ink</title>
+  <title>Toon Studio — Three.js LuckBloxx + MSAA Bloom + Realistic Sky</title>
   <style>
     html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #101420; }
     canvas { display: block; width: 1280px; height: 720px; }
@@ -19,6 +19,11 @@
 <body>
   <script type="module">
     import * as THREE from 'three';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
     import { buildSkylineScene, buildAlleyScene } from './scenes.js';
 
     const W = 1280;
@@ -43,52 +48,77 @@
     const webglVendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
     const webglRenderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
 
-    // Screen-space Normal + Depth outline pass (crisp Blender-like corner/silhouette ink, zero wireframe noise)
+    // Normal buffer for crisp Blender-like screen-space corner/silhouette ink
     const normalRT = new THREE.WebGLRenderTarget(W, H, {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
     });
     const normalMat = new THREE.MeshNormalMaterial();
-    const outlineScene = new THREE.Scene();
-    const outlineCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-    const outlineUniforms = {
-      tNormal: { value: normalRT.texture },
-      uTexel: { value: new THREE.Vector2(1 / W, 1 / H) },
-      uInkColor: { value: new THREE.Color('#181A24') },
-      uStrength: { value: 0.58 },
-    };
-    const outlineQuad = new THREE.Mesh(
-      new THREE.PlaneGeometry(2, 2),
-      new THREE.ShaderMaterial({
-        uniforms: outlineUniforms,
-        depthTest: false,
-        depthWrite: false,
-        transparent: true,
-        vertexShader: `
-          varying vec2 vUv;
-          void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }
-        `,
-        fragmentShader: `
-          uniform sampler2D tNormal;
-          uniform vec2 uTexel;
-          uniform vec3 uInkColor;
-          uniform float uStrength;
-          varying vec2 vUv;
-          void main() {
-            vec3 nC = texture2D(tNormal, vUv).xyz * 2.0 - 1.0;
-            vec3 nL = texture2D(tNormal, vUv + vec2(-uTexel.x, 0.0)).xyz * 2.0 - 1.0;
-            vec3 nR = texture2D(tNormal, vUv + vec2( uTexel.x, 0.0)).xyz * 2.0 - 1.0;
-            vec3 nU = texture2D(tNormal, vUv + vec2(0.0,  uTexel.y)).xyz * 2.0 - 1.0;
-            vec3 nD = texture2D(tNormal, vUv + vec2(0.0, -uTexel.y)).xyz * 2.0 - 1.0;
-            float edge = length(nC - nL) + length(nC - nR) + length(nC - nU) + length(nC - nD);
-            float ink = smoothstep(0.52, 1.18, edge) * uStrength;
-            gl_FragColor = vec4(uInkColor, ink);
-          }
-        `,
-      }),
+
+    // MSAA HalfFloat HDR render target for EffectComposer (preserves smooth antialiased edges + HDR bloom)
+    const isWebGL2 = renderer.capabilities.isWebGL2;
+    const canHalfFloat = isWebGL2 && Boolean(
+      gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
     );
-    outlineScene.add(outlineQuad);
+    const msaaSamples = isWebGL2 ? Math.min(4, gl.getParameter(gl.MAX_SAMPLES) || 0) : 0;
+    const composerRT = new THREE.WebGLRenderTarget(W, H, {
+      type: canHalfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType,
+      samples: msaaSamples,
+    });
+
+    const composer = new EffectComposer(renderer, composerRT);
+    composer.setSize(W, H);
+
+    const dummyScene = new THREE.Scene();
+    const dummyCam = new THREE.PerspectiveCamera(45, W / H, 0.1, 10);
+    const renderPass = new RenderPass(dummyScene, dummyCam);
+    composer.addPass(renderPass);
+
+    const outlinePass = new ShaderPass({
+      uniforms: {
+        tDiffuse: { value: null },
+        tNormal: { value: normalRT.texture },
+        uTexel: { value: new THREE.Vector2(1 / W, 1 / H) },
+        uInkColor: { value: new THREE.Color('#1E1C28') },
+        uStrength: { value: 0.56 },
+      },
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform sampler2D tDiffuse;
+        uniform sampler2D tNormal;
+        uniform vec2 uTexel;
+        uniform vec3 uInkColor;
+        uniform float uStrength;
+        varying vec2 vUv;
+        void main() {
+          vec4 base = texture2D(tDiffuse, vUv);
+          vec3 nC = texture2D(tNormal, vUv).xyz * 2.0 - 1.0;
+          vec3 nL = texture2D(tNormal, vUv + vec2(-uTexel.x, 0.0)).xyz * 2.0 - 1.0;
+          vec3 nR = texture2D(tNormal, vUv + vec2( uTexel.x, 0.0)).xyz * 2.0 - 1.0;
+          vec3 nU = texture2D(tNormal, vUv + vec2(0.0,  uTexel.y)).xyz * 2.0 - 1.0;
+          vec3 nD = texture2D(tNormal, vUv + vec2(0.0, -uTexel.y)).xyz * 2.0 - 1.0;
+          float edge = length(nC - nL) + length(nC - nR) + length(nC - nU) + length(nC - nD);
+          float ink = smoothstep(0.54, 1.20, edge) * uStrength;
+          vec3 col = mix(base.rgb, uInkColor, ink);
+          gl_FragColor = vec4(col, base.a);
+        }
+      `,
+    });
+    composer.addPass(outlinePass);
+
+    // Calibrated HDR Bloom (threshold=1.12): only lit white heads, glowing windows, streetlamps & sun disk bloom
+    const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.30, 0.62, 1.12);
+    composer.addPass(bloomPass);
+
+    const outputPass = new OutputPass();
+    composer.addPass(outputPass);
 
     const scenes = {};
     const viewRegistry = new Map();
@@ -97,35 +127,19 @@
     let readCtx = null;
 
     function getGpuInfo() {
-      return { webglVendor, webglRenderer, threeRevision: THREE.REVISION, width: W, height: H };
-    }
-
-    async function initAll() {
-      const s1 = await buildSkylineScene();
-      const s5 = await buildAlleyScene();
-      scenes.skyline = s1;
-      scenes.alley = s5;
-      for (const v of s1.views) viewRegistry.set(v.id, { ...v, sceneObj: s1 });
-      for (const v of s5.views) viewRegistry.set(v.id, { ...v, sceneObj: s5 });
       return {
         webglVendor,
         webglRenderer,
         threeRevision: THREE.REVISION,
-        skylineBuildMs: s1.buildMs,
-        alleyBuildMs: s5.buildMs,
-        skylineGlbLoaded: s1.glbLoaded,
-        alleyGlbLoaded: s5.glbLoaded,
-        viewIds: Array.from(viewRegistry.keys()),
+        width: W,
+        height: H,
+        msaaSamples,
+        halfFloatComposer: canHalfFloat,
       };
     }
 
     function renderViewWithInk(scene, camera) {
-      // 1. Main cel-shaded pass
-      renderer.setRenderTarget(null);
-      renderer.autoClear = true;
-      renderer.render(scene, camera);
-
-      // 2. Normal edge-detection pass (skips sprites/noOutline meshes)
+      // 1. Render normal buffer for screen-space architectural edges (skips sky, sprites, decals & BackSide outline hulls)
       const hidden = [];
       scene.traverse((obj) => {
         if (obj.isSprite || obj.userData?.noOutline) {
@@ -134,17 +148,19 @@
       });
       const prevOverride = scene.overrideMaterial;
       scene.overrideMaterial = normalMat;
+      renderer.setClearColor(0x000000, 0);
       renderer.setRenderTarget(normalRT);
       renderer.clear();
       renderer.render(scene, camera);
       scene.overrideMaterial = prevOverride;
       for (const obj of hidden) obj.visible = true;
-
-      // 3. Composite thin screen-space ink overlay
       renderer.setRenderTarget(null);
-      renderer.autoClear = false;
-      renderer.render(outlineScene, outlineCam);
-      renderer.autoClear = true;
+      renderer.setClearColor(0x000000, 1);
+
+      // 2. Full MSAA HDR composer pass: cel shading -> normal ink -> soft LuckBloxx bloom -> sRGB output
+      renderPass.scene = scene;
+      renderPass.camera = camera;
+      composer.render();
     }
 
     function renderView(viewId, frame = 0) {
@@ -155,13 +171,44 @@
       renderViewWithInk(entry.sceneObj.scene, entry.camera);
     }
 
+    async function initAll() {
+      const s1 = await buildSkylineScene();
+      const s5 = await buildAlleyScene();
+      scenes.skyline = s1;
+      scenes.alley = s5;
+      for (const v of s1.views) viewRegistry.set(v.id, { ...v, sceneObj: s1 });
+      for (const v of s5.views) viewRegistry.set(v.id, { ...v, sceneObj: s5 });
+
+      // 2-frame async compositor warmup BEFORE first still/video capture (prevents Vulkan blank Frame 0)
+      const firstId = s1.views[0]?.id;
+      if (firstId) {
+        for (let w = 0; w < 2; w++) {
+          renderView(firstId, 0);
+          gl.finish();
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+      }
+
+      return {
+        webglVendor,
+        webglRenderer,
+        threeRevision: THREE.REVISION,
+        msaaSamples,
+        halfFloatComposer: canHalfFloat,
+        skylineBuildMs: s1.buildMs,
+        alleyBuildMs: s5.buildMs,
+        skylineGlbLoaded: s1.glbLoaded,
+        alleyGlbLoaded: s5.glbLoaded,
+        viewIds: Array.from(viewRegistry.keys()),
+      };
+    }
+
     async function captureViewPngBase64(viewId, frame = 0) {
       const t0 = performance.now();
       renderView(viewId, frame);
       gl.finish();
-      await new Promise((r) => requestAnimationFrame(r));
 
-      // Vulkan-safe readPixels capture (avoids blank canvas.toDataURL under --disable-vulkan-surface)
+      // Immediate synchronous readPixels right after gl.finish() (safe under Vulkan offscreen & SwiftShader)
       gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, readPixelsBuf);
       if (!readCanvas) {
         readCanvas = document.createElement('canvas');
@@ -191,13 +238,13 @@
       if (!entry) throw new Error(`Unknown viewId: ${viewId}`);
 
       const rgbaBuf = new Uint8Array(W * H * 4);
-      for (let w = 0; w < 3; w++) {
+      for (let w = 0; w < 2; w++) {
         entry.sceneObj.seekToFrame(0);
         if (entry.beforeRender) entry.beforeRender();
         renderViewWithInk(entry.sceneObj.scene, entry.camera);
         gl.finish();
+        await new Promise((r) => requestAnimationFrame(r));
       }
-      await new Promise((r) => requestAnimationFrame(r));
 
       let renderReadMs = 0;
       let postPipeMs = 0;

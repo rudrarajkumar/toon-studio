@@ -9,6 +9,7 @@ import {
   loadLogoDecalMaterial,
   makeBrickMat,
   makeGlassMat,
+  makeGlowMat,
   makeOutlineGeometry,
   makePuddleMat,
   makeRealisticSkyDome,
@@ -21,7 +22,7 @@ import {
   createCharacter,
 } from './character_rig.js';
 
-const MUSTACHE_ALLOWED = new Set(['short_crop', 'side_part_bob', 'elder_tufts', 'buzz_cut', 'curly_cap']);
+const BEARD_ALLOWED = new Set(['luckbloxx_spiky', 'luckbloxx_parted', 'side_part_bob', 'curly_cap', 'elder_tufts']);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -88,6 +89,7 @@ function makeLushTree(x, z, trunkMat, leafMat) {
   const trunkOut = new THREE.Mesh(makeOutlineGeometry(trunkGeom, 0.032), getOutlineMaterial(INK_HEX));
   trunkOut.castShadow = false;
   trunkOut.receiveShadow = false;
+  trunkOut.userData.noOutline = true;
   trunk.add(trunkOut);
   g.add(trunk);
 
@@ -113,6 +115,7 @@ function makeLushTree(x, z, trunkMat, leafMat) {
     const out = new THREE.Mesh(_treePuffOutCache, outlineMat);
     out.castShadow = false;
     out.receiveShadow = false;
+    out.userData.noOutline = true;
     lf.add(out);
     g.add(lf);
   }
@@ -144,7 +147,7 @@ function makeSignTexture(text, bgHex = '#F59E0B') {
 }
 
 /**
- * SHOT 01: Sunlit Coastal Metropolis Avenue + Aerial Dive (Panels 1 & 2) with omnipresent realistic GLSL sky.
+ * SHOT 01: Sunlit Coastal Metropolis Avenue + Aerial Dive with Omnipresent Realistic Sky & Soft Bloom.
  */
 export async function buildSkylineScene() {
   const t0 = performance.now();
@@ -174,25 +177,25 @@ export async function buildSkylineScene() {
   const groundMat = makeToonMat('#B5C0CE');
   const roadMat = makeToonMat('#5E6B7D');
   const walkMat = makeSidewalkTileMat(2, 54);
-  const stripeMat = new THREE.MeshBasicMaterial({ color: '#F8FAFC' });
+  const stripeMat = new THREE.MeshBasicMaterial({ color: '#F0F4F8' });
   const oceanMat = makeToonMat('#87CEFA');
   const hillMat = makeToonMat('#A8D5BA');
   const trunkMat = makeToonMat('#8B5A3C');
   const leafGreen = makeToonMat('#4ADE80');
   const leafPink = makeToonMat('#F9A8D4');
   const poleMat = makeToonMat('#334155');
-  const lampGlow = new THREE.MeshBasicMaterial({ color: '#FEF3C7' });
+  const lampGlow = makeGlowMat('#FFF2B8', 2.0);
   const brickOrange = makeToonMat('#E88B5A');
   const brickCream = makeToonMat('#F2CFA5');
   const glassTower = makeGlassMat('#D6F0FF', '#89C5F4', '#5897D8');
   const winDay = makeRecessedWindowMat(false);
   const winWarm = makeRecessedWindowMat(true);
-  const trimWhite = makeToonMat('#F4EFE6');
+  const trimWhite = makeToonMat('#EBE4D8');
   const darkSteel = makeToonMat('#33475E');
-  const roofSlab = makeToonMat('#D8CFC2');
+  const roofSlab = makeToonMat('#D4CBBF');
   const awnRed = makeToonMat('#EF4444');
   const awnBlue = makeToonMat('#3B82F6');
-  const awnWht = makeToonMat('#F8FAFC');
+  const awnWht = makeToonMat('#ECEFF4');
   const bridgeRed = makeToonMat('#DC2626');
   const bridgeDeck = makeToonMat('#475569');
 
@@ -319,7 +322,9 @@ export async function buildSkylineScene() {
       for (const [sx, x] of [[-1, -8.5], [1, 8.5]]) {
         scene.add(makeBox(0.14, 5.6, 0.14, poleMat, [x, 2.8, tz - 6.5]));
         scene.add(makeBox(1.3, 0.12, 0.12, poleMat, [x - sx * 0.65, 5.45, tz - 6.5]));
-        scene.add(makeBox(0.45, 0.14, 0.28, lampGlow, [x - sx * 1.25, 5.32, tz - 6.5], false, false));
+        const bulb = makeBox(0.45, 0.16, 0.30, lampGlow, [x - sx * 1.25, 5.32, tz - 6.5], false, false);
+        bulb.userData.noOutline = true;
+        scene.add(bulb);
       }
     }
     idx++;
@@ -419,8 +424,8 @@ export async function buildSkylineScene() {
 }
 
 /**
- * SHOT 05: Sunlit Urban Brick Alley + White Rubber-Hose Hero (Bold Black Brows & Mouth, Resting Hood, V-Crest Hair)
- * + 42-Fan Rubber-Hose Crowd + Turnaround Stage + Omnipresent Realistic GLSL Sky.
+ * SHOT 05: Sunlit Urban Brick Alley + Exact LuckBloxx White Hero & 42-Fan Crowd
+ * (Rubber-Hose Limbs, Wraparound Beards, Spiky/Parted Hair, Soft Bloom Glow, Realistic Sky).
  */
 export async function buildAlleyScene() {
   const t0 = performance.now();
@@ -458,21 +463,21 @@ export async function buildAlleyScene() {
   };
   setAlleySun(0, -4);
 
-  const rightBrick = makeBrickMat('#E8C6A3', '#D9B38E', '#B49176', 5.5, 3.6);
-  const leftBrick = makeBrickMat('#CCB1A4', '#BA9E90', '#90776E', 5.5, 3.6);
-  const trimMat = makeToonMat('#F0E6D6');
+  const rightBrick = makeBrickMat('#E4C19D', '#D5AE88', '#B08C71', 5.5, 3.6);
+  const leftBrick = makeBrickMat('#C8ACA0', '#B69A8C', '#8C746A', 5.5, 3.6);
+  const trimMat = makeToonMat('#EAE0D0');
   const shutterMat = makeToonMat('#1E9C7B');
   const asphaltMat = makeToonMat('#75879E');
-  const curbMat = makeToonMat('#EAE4DA');
+  const curbMat = makeToonMat('#E4DED4');
   const boxMat = makeToonMat('#C99667');
-  const tapeMat = makeToonMat('#EBD8BC');
+  const tapeMat = makeToonMat('#E5D2B6');
   const ironMat = makeToonMat('#5E322C');
   const pipeMat = makeToonMat('#64748B');
   const dumpMat = makeToonMat('#4B6B4F');
   const dumpRibMat = makeToonMat('#3C5740');
   const winDay = makeRecessedWindowMat(false);
   const winWarm = makeRecessedWindowMat(true);
-  const acMat = makeToonMat('#E8EDF4');
+  const acMat = makeToonMat('#E2E8F0');
   const potMat = makeToonMat('#D97742');
   const leafMat = makeToonMat('#4ADE80');
 
@@ -515,6 +520,13 @@ export async function buildAlleyScene() {
     }
   }
 
+  // Warm glowing wall sconce lamp in alley
+  const alleyLamp = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), makeGlowMat('#FFE8A0', 2.0));
+  alleyLamp.position.set(2.74, 3.15, -3.45);
+  alleyLamp.userData.noOutline = true;
+  scene.add(alleyLamp);
+  scene.add(makeBox(0.22, 0.08, 0.12, ironMat, [2.84, 3.26, -3.45], false, false));
+
   for (const [px, pz] of [[-2.84, -3.3], [2.84, -6.8]]) {
     const pGeom = new THREE.CylinderGeometry(0.06, 0.06, 8.2, 12);
     const pipe = new THREE.Mesh(pGeom, pipeMat);
@@ -522,6 +534,7 @@ export async function buildAlleyScene() {
     pipe.castShadow = true;
     const pOut = new THREE.Mesh(makeOutlineGeometry(pGeom, 0.010), getOutlineMaterial(INK_HEX));
     pOut.castShadow = false;
+    pOut.userData.noOutline = true;
     pipe.add(pOut);
     scene.add(pipe);
   }
@@ -542,6 +555,7 @@ export async function buildAlleyScene() {
   bush.position.set(-2.25, 4.36, -4.35);
   const bushOut = new THREE.Mesh(makeOutlineGeometry(bushG, 0.016), getOutlineMaterial(INK_HEX));
   bushOut.castShadow = false;
+  bushOut.userData.noOutline = true;
   bush.add(bushOut);
   scene.add(bush);
   const ladder = makeBox(0.07, 3.0, 0.36, ironMat, [-2.12, 5.15, -3.35]);
@@ -622,17 +636,15 @@ export async function buildAlleyScene() {
 
   const logoMat = await loadLogoDecalMaterial('/assets/kei_logo.png');
 
-  // HERO: Clean white face & hands, resting back hood (no cap/hood-up), black 3-spike hair,
-  // bold black eyes + wider/broader black brows & mouth, seamless rubber-hose joints
+  // HERO: Exact LuckBloxx face ratios (charcoal-black eyes/brows/mouth), white skin, resting hood, rubber-hose limbs
   const heroOpts = {
     height: 1.28,
     shirtHex: '#565E6C',
     pantsHex: '#324B74',
-    hairHex: '#14151D',
+    hairHex: '#1E1C28',
     skinHex: '#FFFFFF',
     shoeHex: '#2D3440',
     hairStyle: 'hero_signature',
-    faceStyle: 'hero_bold',
     expression: 'confident',
     hasHoodie: true,
     hasRedBracelet: true,
@@ -656,13 +668,13 @@ export async function buildAlleyScene() {
   heroBadge.position.set(0.45, 1.56, -1.15);
   scene.add(heroBadge);
 
-  // 42-fan surging crowd — all with true seamless rubber-hose arms & legs
+  // 42-fan surging crowd — all using exact LuckBloxx face ratios, wraparound beards, spiky/parted hair & rubber-hose limbs
   const rng = mulberry32(505);
   const shirtPalette = ['#EF4444', '#3B82F6', '#F59E0B', '#14B8A6', '#8B5CF6', '#F97316', '#EC4899', '#22C55E', '#6366F1', '#EAB308', '#0EA5E9'];
   const pantsPalette = ['#2E4A7D', '#334155', '#3F3F46', '#1E3A5F', '#475569'];
-  const hairPalette = ['#1A1A20', '#4A2E1B', '#7C4A26', '#C27829', '#5C2E1F', '#2B2D42', '#9A3412', '#6B4423', '#D4A373', '#374151'];
+  const hairPalette = ['#4A2E1B', '#2A1D1B', '#6B3E26', '#8C5228', '#3B2820', '#232430', '#9A441A', '#5C3A21', '#B07D48', '#374151'];
   const shoePalette = ['#334155', '#2563EB', '#D97706', '#0D9488', '#E11D48', '#6D28D9'];
-  const exprCycle = ['cheer', 'happy', 'shock', 'cheer', 'confident', 'panic'];
+  const exprCycle = ['sad', 'shock', 'happy', 'cheer', 'confident', 'shock'];
   const staggeredLevels = { 1: '31', 4: '72', 7: '45', 10: '18' };
 
   const rows = [
@@ -683,8 +695,9 @@ export async function buildAlleyScene() {
       const pz = rz + (rng() * 0.36 - 0.18);
       const h = 1.16 + rng() * 0.16;
       const hStyle = CROWD_HAIR_STYLES[idx % CROWD_HAIR_STYLES.length];
-      const hColor = hStyle === 'elder_tufts' ? '#B8C0CC' : hairPalette[(idx * 3 + 1) % hairPalette.length];
-      const allowStache = MUSTACHE_ALLOWED.has(hStyle);
+      const hColor = hStyle === 'elder_tufts' ? '#B8C0CC' : hairPalette[(idx * 3) % hairPalette.length];
+      const canBeard = BEARD_ALLOWED.has(hStyle);
+      const hasFullBeard = idx === 0 || (canBeard && (hStyle === 'elder_tufts' || idx % 5 === 0));
       const fan = createCharacter({
         height: h,
         shirtHex: shirtPalette[idx % shirtPalette.length],
@@ -692,12 +705,11 @@ export async function buildAlleyScene() {
         hairHex: hColor,
         shoeHex: shoePalette[idx % shoePalette.length],
         hairStyle: hStyle,
-        faceStyle: 'standard',
         expression: exprCycle[idx % exprCycle.length],
         hasHoodie: idx % 2 === 0,
-        hasGlasses: idx % 4 === 1 || hStyle === 'elder_tufts',
-        squareGlasses: idx % 8 === 5,
-        hasMustache: hStyle === 'elder_tufts' || (allowStache && idx % 6 === 0),
+        hasFullBeard,
+        hasGlasses: idx % 5 === 2 || hStyle === 'elder_tufts',
+        squareGlasses: idx % 10 === 7,
         levelText: staggeredLevels[idx] || '',
         hairVar: rng() * 2 - 1,
       });
@@ -724,10 +736,10 @@ export async function buildAlleyScene() {
     }
   }
 
-  // Turnaround Stage at X = +48 (Panels 4 & 5)
+  // Dedicated Turnaround Stage at X = +48 (Panels 4 & 5)
   const sx = 48.0;
-  const stageFloorMat = makeToonMat('#DCE4EE');
-  const stageWallMat = makeBrickMat('#EACAA6', '#D9B691', '#B59479', 3.5, 2.2);
+  const stageFloorMat = makeToonMat('#D2DCE8');
+  const stageWallMat = makeBrickMat('#E2C19E', '#D3AF8A', '#AE8C71', 3.5, 2.2);
   scene.add(makeBox(8, 0.2, 8, stageFloorMat, [sx, -0.1, 0], false, true));
   scene.add(makeBox(8, 4.4, 0.3, stageWallMat, [sx, 2.2, -2.4], false, true));
 

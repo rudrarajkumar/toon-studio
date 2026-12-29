@@ -6,7 +6,7 @@ let _outlineMat = null;
 let _contactShadowMat = null;
 let _logoMatPromise = null;
 
-export const INK_HEX = '#15151C';
+export const INK_HEX = '#1E1C28';
 
 export function getToonGradientMap() {
   if (_toonGradientMap) return _toonGradientMap;
@@ -32,24 +32,39 @@ export function getOutlineMaterial(colorHex = INK_HEX) {
 }
 
 export function makeToonMat(colorHex, opts = {}) {
-  const { side = THREE.FrontSide, keySuffix = '' } = opts;
-  const key = `toon_${colorHex}_${side}_${keySuffix}`;
+  const { side = THREE.FrontSide, emissiveHex = null, emissiveIntensity = 0.0, keySuffix = '' } = opts;
+  const key = `toon_${colorHex}_${side}_${emissiveHex || ''}_${emissiveIntensity}_${keySuffix}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
-  const mat = new THREE.MeshToonMaterial({
+  const cfg = {
     color: new THREE.Color(colorHex),
     gradientMap: getToonGradientMap(),
     side,
-  });
+  };
+  if (emissiveHex && emissiveIntensity > 0) {
+    cfg.emissive = new THREE.Color(emissiveHex);
+    cfg.emissiveIntensity = emissiveIntensity;
+  }
+  const mat = new THREE.MeshToonMaterial(cfg);
   _matCache.set(key, mat);
   return mat;
 }
 
 /**
- * Omnipresent, ultra-lightweight realistic daytime sky (Rayleigh/Mie atmosphere +
- * 3D perspective-projected domain-warped fBM cumulus clouds + sunlit tops/cool undersides + cirrus wisps).
- * Strips camera translation & pins depth to far plane so it stays infinite at any camera position/far clip,
- * runs early-Z behind opaque geometry (<0.2ms on GPU), and is skipped by the screen-space outline pass.
+ * HDR glowing material for lamps & bulbs (exceeds UnrealBloomPass threshold=1.12 for soft glow).
+ */
+export function makeGlowMat(colorHex = '#FFF4C8', intensity = 2.0) {
+  const key = `glow_${colorHex}_${intensity}`;
+  if (_matCache.has(key)) return _matCache.get(key);
+  const col = new THREE.Color(colorHex).multiplyScalar(intensity);
+  const mat = new THREE.MeshBasicMaterial({ color: col });
+  _matCache.set(key, mat);
+  return mat;
+}
+
+/**
+ * Omnipresent realistic daytime GLSL sky (Rayleigh/Mie atmosphere + 3D perspective fBM cumulus clouds).
+ * Outputs true Linear HDR colors for EffectComposer + UnrealBloomPass + OutputPass.
  */
 export function makeRealisticSkyDome(opts = {}) {
   const {
@@ -121,9 +136,8 @@ export function makeRealisticSkyDome(opts = {}) {
         vec3 sunDir = normalize(uSunDir);
         float y = clamp(dir.y, -1.0, 1.0);
 
-        // 1. Rayleigh daylight atmospheric scattering gradient (horizon matches scene.fog seamlessly)
-        vec3 zenithCol  = vec3(0.16, 0.46, 0.86);
-        vec3 midSkyCol  = vec3(0.41, 0.71, 0.96);
+        vec3 zenithCol  = vec3(0.18, 0.48, 0.88);
+        vec3 midSkyCol  = vec3(0.42, 0.72, 0.97);
         vec3 horizonCol = vec3(0.84, 0.93, 0.99);
         vec3 groundCol  = vec3(0.75, 0.84, 0.92);
 
@@ -134,45 +148,40 @@ export function makeRealisticSkyDome(opts = {}) {
           sky = mix(horizonCol, groundCol, smoothstep(0.0, -0.25, y));
         }
 
-        // 2. Mie forward-scattered solar glow + soft sun disk
         float sunDot = max(dot(dir, sunDir), 0.0);
-        float mieWide = pow(sunDot, 5.0) * 0.22;
-        float mieTight = pow(sunDot, 42.0) * 0.34;
-        float sunDisk = smoothstep(0.9986, 0.9996, sunDot) * 0.70;
-        sky += vec3(1.0, 0.95, 0.84) * (mieWide + mieTight + sunDisk) * smoothstep(-0.04, 0.10, y);
+        float mieWide = pow(sunDot, 5.0) * 0.16;
+        float mieTight = pow(sunDot, 40.0) * 0.34;
+        float sunDisk = smoothstep(0.9985, 0.9995, sunDot) * 0.95;
+        vec3 sunAdd = vec3(1.0, 0.96, 0.86) * (mieWide + mieTight + sunDisk) * smoothstep(-0.04, 0.10, y);
 
-        // 3. 3D perspective-projected cumulus cloud layer with directional sunlight shading
         if (y > 0.008) {
           vec2 uv = dir.xz / (y + 0.16);
           vec2 drift = vec2(uTime * 0.015, uTime * 0.005);
-
           vec2 warp = vec2(
             fbm(uv * 0.36 + drift),
             fbm(uv * 0.36 + vec2(5.2, 1.3) + drift)
           );
           vec2 p = uv * 0.56 + warp * 0.42 + drift;
-
           float d = fbm(p);
           float thresh = mix(0.58, 0.38, uCoverage);
           float density = smoothstep(thresh, thresh + 0.30, d);
 
-          // Sample slightly toward sun for realistic sunlit white tops & cool blue-grey undersides
           float dSun = fbm(p + sunDir.xz * 0.16);
           float lit = clamp((d - dSun) * 2.8 + 0.56, 0.0, 1.0);
-
           vec3 cloudShadow = mix(vec3(0.66, 0.76, 0.88), vec3(0.76, 0.84, 0.93), clamp(y * 1.4, 0.0, 1.0));
-          vec3 cloudLit = vec3(1.0, 0.99, 0.96) + vec3(0.10, 0.07, 0.02) * pow(sunDot, 4.0);
+          vec3 cloudLit = vec3(0.98, 0.98, 0.96) + vec3(0.06, 0.04, 0.01) * pow(sunDot, 4.0);
           vec3 cloudCol = mix(cloudShadow, cloudLit, lit);
 
           float horizonFade = smoothstep(0.008, 0.22, y);
           sky = mix(sky, cloudCol, density * horizonFade * 0.90);
 
-          // Subtle high-altitude wispy cirrus layer
           float cirrus = smoothstep(0.57, 0.86, fbm(uv * 1.18 - drift * 0.5 + vec2(11.4, 3.8)));
-          sky = mix(sky, vec3(0.96, 0.98, 1.0), cirrus * horizonFade * 0.22);
+          sky = mix(sky, vec3(0.95, 0.97, 0.99), cirrus * horizonFade * 0.22);
         }
 
-        gl_FragColor = vec4(clamp(sky, 0.0, 1.0), 1.0);
+        // Convert sRGB palette to true linear space; sky stays <= 0.96 so only sunDisk blooms above 1.12
+        vec3 linearSky = pow(clamp(sky, 0.0, 0.98), vec3(2.2)) + sunAdd * 0.65;
+        gl_FragColor = vec4(linearSky, 1.0);
       }
     `,
   });
@@ -235,7 +244,7 @@ export function makeGlassMat(topHex = '#CFE9FF', midHex = '#8AC4F4', botHex = '#
 }
 
 export function makeRecessedWindowMat(warmLit = false) {
-  const key = `recessed_win_${warmLit ? 'warm' : 'day'}`;
+  const key = `recessed_win_v3_${warmLit ? 'warm' : 'day'}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
   const S = 256;
@@ -246,9 +255,9 @@ export function makeRecessedWindowMat(warmLit = false) {
 
   const grad = ctx.createLinearGradient(0, 0, 0, S);
   if (warmLit) {
-    grad.addColorStop(0.0, '#FFF1B8');
-    grad.addColorStop(0.65, '#F8D47C');
-    grad.addColorStop(1.0, '#D9A754');
+    grad.addColorStop(0.0, '#FFF6C4');
+    grad.addColorStop(0.65, '#FFE084');
+    grad.addColorStop(1.0, '#F0B85A');
   } else {
     grad.addColorStop(0.0, '#78B6E8');
     grad.addColorStop(0.55, '#9BD0F5');
@@ -261,7 +270,7 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.fillRect(0, 0, S, 24);
   ctx.fillRect(0, 0, 14, S);
 
-  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.42)';
+  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.30)' : 'rgba(255, 255, 255, 0.44)';
   ctx.beginPath();
   ctx.moveTo(0, 118);
   ctx.lineTo(138, 0);
@@ -270,7 +279,7 @@ export function makeRecessedWindowMat(warmLit = false) {
   ctx.closePath();
   ctx.fill();
 
-  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.18)' : 'rgba(255, 255, 255, 0.30)';
+  ctx.fillStyle = warmLit ? 'rgba(255, 255, 255, 0.20)' : 'rgba(255, 255, 255, 0.32)';
   ctx.beginPath();
   ctx.moveTo(0, 176);
   ctx.lineTo(205, 0);
@@ -290,6 +299,9 @@ export function makeRecessedWindowMat(warmLit = false) {
   const mat = new THREE.MeshToonMaterial({
     map: tex,
     gradientMap: getToonGradientMap(),
+    emissive: warmLit ? new THREE.Color('#FFE494') : new THREE.Color('#000000'),
+    emissiveMap: warmLit ? tex : null,
+    emissiveIntensity: warmLit ? 0.85 : 0.0,
   });
   _matCache.set(key, mat);
   return mat;
@@ -305,9 +317,9 @@ export function makeSidewalkTileMat(repeatX = 2, repeatY = 54) {
   canvas.height = S;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#EFE5D4';
+  ctx.fillStyle = '#E8DEC9';
   ctx.fillRect(0, 0, S, S);
-  ctx.strokeStyle = '#C9BCA6';
+  ctx.strokeStyle = '#C5B8A0';
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, S - 4, S - 4);
   ctx.beginPath();
