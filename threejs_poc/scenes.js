@@ -6,6 +6,7 @@ import {
   createContactShadowMesh,
   createLevelBadge,
   getOutlineMaterial,
+  loadBaseballCapPrototype,
   loadLogoDecalMaterial,
   makeBrickMat,
   makeGlassMat,
@@ -649,7 +650,10 @@ export async function buildAlleyScene() {
     }
   });
 
-  const logoMat = await loadLogoDecalMaterial('/assets/kei_logo.png');
+  const [logoMat, baseballCapProto] = await Promise.all([
+    loadLogoDecalMaterial('/assets/kei_logo.png'),
+    loadBaseballCapPrototype('/assets/baseball_cap.glb'),
+  ]);
 
   const hero = createCharacter({
     height: 1.28,
@@ -661,6 +665,8 @@ export async function buildAlleyScene() {
     hairStyle: 'hero_signature',
     expression: 'confident',
     hasHoodie: true,
+    hoodUp: true,
+    baseballCapProto,
     hasRedBracelet: true,
     logoMat,
   });
@@ -669,18 +675,19 @@ export async function buildAlleyScene() {
   hero.pivots.hip.position.y -= 0.025;
   hero.pivots.hip.rotation.x = THREE.MathUtils.degToRad(8);
   hero.pivots.head.rotation.set(THREE.MathUtils.degToRad(-6), THREE.MathUtils.degToRad(14), 0);
-  hero.pivots.shoulder_l.rotation.set(THREE.MathUtils.degToRad(-22), 0, THREE.MathUtils.degToRad(16));
-  hero.pivots.elbow_l.rotation.x = THREE.MathUtils.degToRad(-30);
-  hero.pivots.shoulder_r.rotation.set(THREE.MathUtils.degToRad(16), 0, THREE.MathUtils.degToRad(-18));
-  hero.pivots.elbow_r.rotation.x = THREE.MathUtils.degToRad(-26);
+  hero.pivots.shoulder_l.rotation.set(THREE.MathUtils.degToRad(-22), 0, THREE.MathUtils.degToRad(18));
+  hero.pivots.elbow_l.rotation.set(THREE.MathUtils.degToRad(-38), 0, THREE.MathUtils.degToRad(-12));
+  hero.pivots.shoulder_r.rotation.set(THREE.MathUtils.degToRad(16), 0, THREE.MathUtils.degToRad(-20));
+  hero.pivots.elbow_r.rotation.set(THREE.MathUtils.degToRad(-34), 0, THREE.MathUtils.degToRad(12));
   hero.pivots.hip_l.rotation.x = THREE.MathUtils.degToRad(-16);
-  hero.pivots.knee_l.rotation.x = THREE.MathUtils.degToRad(16);
+  hero.pivots.knee_l.rotation.x = THREE.MathUtils.degToRad(24);
   hero.pivots.hip_r.rotation.x = THREE.MathUtils.degToRad(14);
-  hero.pivots.knee_r.rotation.x = THREE.MathUtils.degToRad(14);
+  hero.pivots.knee_r.rotation.x = THREE.MathUtils.degToRad(20);
+  hero.updateLimbs();
   scene.add(hero.root);
 
   const heroBadge = createLevelBadge('900', 0.36);
-  heroBadge.position.set(0.45, 1.56, -1.15);
+  heroBadge.position.set(0.45, 1.64, -1.15);
   scene.add(heroBadge);
 
   const rng = mulberry32(505);
@@ -731,15 +738,16 @@ export async function buildAlleyScene() {
       fan.pivots.hip.rotation.x = THREE.MathUtils.degToRad(7 + rng() * 6);
       const armL = THREE.MathUtils.degToRad(-(105 + rng() * 45));
       const armR = THREE.MathUtils.degToRad(-(85 + rng() * 60));
-      fan.pivots.shoulder_l.rotation.set(armL, 0, THREE.MathUtils.degToRad(16));
-      fan.pivots.shoulder_r.rotation.set(armR, 0, THREE.MathUtils.degToRad(-16));
-      fan.pivots.elbow_l.rotation.x = THREE.MathUtils.degToRad(-24);
-      fan.pivots.elbow_r.rotation.x = THREE.MathUtils.degToRad(-24);
+      fan.pivots.shoulder_l.rotation.set(armL, 0, THREE.MathUtils.degToRad(18));
+      fan.pivots.shoulder_r.rotation.set(armR, 0, THREE.MathUtils.degToRad(-18));
+      fan.pivots.elbow_l.rotation.set(THREE.MathUtils.degToRad(-38), 0, THREE.MathUtils.degToRad(-14));
+      fan.pivots.elbow_r.rotation.set(THREE.MathUtils.degToRad(-36), 0, THREE.MathUtils.degToRad(14));
       const stride = THREE.MathUtils.degToRad(rng() * 56 - 28);
       fan.pivots.hip_l.rotation.x = stride;
       fan.pivots.hip_r.rotation.x = -stride;
-      fan.pivots.knee_l.rotation.x = Math.max(0, -stride * 0.75);
-      fan.pivots.knee_r.rotation.x = Math.max(0, stride * 0.75);
+      fan.pivots.knee_l.rotation.x = Math.max(0.18, -stride * 0.9);
+      fan.pivots.knee_r.rotation.x = Math.max(0.18, stride * 0.9);
+      fan.updateLimbs();
       fan.baseArmL = armL;
       fan.baseArmR = armR;
       fan.phase = rng() * Math.PI * 2;
@@ -765,16 +773,23 @@ export async function buildAlleyScene() {
     hairStyle: 'hero_signature',
     expression: 'confident',
     hasHoodie: true,
+    hoodUp: true,
+    baseballCapProto,
     hasRedBracelet: true,
     logoMat,
   });
   heroFront.root.position.set(sx, 0, 0);
-  heroFront.root.rotation.y = THREE.MathUtils.degToRad(-16);
-  heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(10);
-  heroFront.pivots.shoulder_l.rotation.set(THREE.MathUtils.degToRad(-10), 0, THREE.MathUtils.degToRad(10));
-  heroFront.pivots.elbow_l.rotation.x = THREE.MathUtils.degToRad(-18);
-  heroFront.pivots.shoulder_r.rotation.set(THREE.MathUtils.degToRad(8), 0, THREE.MathUtils.degToRad(-12));
-  heroFront.pivots.elbow_r.rotation.x = THREE.MathUtils.degToRad(-22);
+  heroFront.root.rotation.y = THREE.MathUtils.degToRad(-24);
+  heroFront.pivots.head.rotation.y = THREE.MathUtils.degToRad(8);
+  heroFront.pivots.shoulder_l.rotation.set(THREE.MathUtils.degToRad(-12), 0, THREE.MathUtils.degToRad(24));
+  heroFront.pivots.elbow_l.rotation.set(THREE.MathUtils.degToRad(-46), 0, THREE.MathUtils.degToRad(-18));
+  heroFront.pivots.shoulder_r.rotation.set(THREE.MathUtils.degToRad(6), 0, THREE.MathUtils.degToRad(-22));
+  heroFront.pivots.elbow_r.rotation.set(THREE.MathUtils.degToRad(-42), 0, THREE.MathUtils.degToRad(16));
+  heroFront.pivots.hip_l.rotation.x = THREE.MathUtils.degToRad(-8);
+  heroFront.pivots.knee_l.rotation.x = THREE.MathUtils.degToRad(16);
+  heroFront.pivots.hip_r.rotation.x = THREE.MathUtils.degToRad(6);
+  heroFront.pivots.knee_r.rotation.x = THREE.MathUtils.degToRad(10);
+  heroFront.updateLimbs();
   scene.add(heroFront.root);
 
   const camAlley = new THREE.PerspectiveCamera(46, 16 / 9, 0.1, 450);

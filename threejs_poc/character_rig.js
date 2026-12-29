@@ -792,6 +792,245 @@ function buildGlassesGroup(square = false) {
   return g;
 }
 
+/**
+ * Single continuous smooth curved rubber-hose tube with hemispherical end caps
+ * and parallel-transport frames (zero twisting, zero stick-joint seam).
+ */
+function buildRubberTubeGeom(curve, radius, tubularSegs = 18, radialSegs = 12, capRings = 3) {
+  const positions = [];
+  const indices = [];
+
+  const points = curve.getPoints(tubularSegs);
+  const tangents = [];
+  for (let i = 0; i <= tubularSegs; i++) {
+    const t = i / tubularSegs;
+    const tan = curve.getTangent(t).normalize();
+    tangents.push(tan);
+  }
+
+  // Parallel-transport initial frame
+  let ref = Math.abs(tangents[0].z) < 0.85
+    ? new THREE.Vector3(0, 0, 1)
+    : new THREE.Vector3(1, 0, 0);
+  let normal = new THREE.Vector3().crossVectors(tangents[0], ref).normalize();
+  let binorm = new THREE.Vector3().crossVectors(tangents[0], normal).normalize();
+
+  const rings = [];
+  const addRing = (center, nVec, bVec, r) => {
+    const base = positions.length / 3;
+    for (let j = 0; j <= radialSegs; j++) {
+      const ang = (j / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      positions.push(
+        center.x + (nVec.x * ca + bVec.x * sa) * r,
+        center.y + (nVec.y * ca + bVec.y * sa) * r,
+        center.z + (nVec.z * ca + bVec.z * sa) * r,
+      );
+    }
+    rings.push(base);
+  };
+
+  // Start hemispherical cap (from pole outward to t=0 ring)
+  for (let c = capRings; c >= 1; c--) {
+    const phi = (c / capRings) * (Math.PI * 0.5);
+    const center = points[0].clone().addScaledVector(tangents[0], -Math.sin(phi) * radius);
+    const r = Math.max(0.002, Math.cos(phi) * radius);
+    addRing(center, normal, binorm, r);
+  }
+
+  // Body rings along curve with parallel transport
+  const q = new THREE.Quaternion();
+  for (let i = 0; i <= tubularSegs; i++) {
+    if (i > 0) {
+      q.setFromUnitVectors(tangents[i - 1], tangents[i]);
+      normal.applyQuaternion(q).normalize();
+      binorm.crossVectors(tangents[i], normal).normalize();
+      normal.crossVectors(binorm, tangents[i]).normalize();
+    }
+    addRing(points[i], normal, binorm, radius);
+  }
+
+  // End hemispherical cap (from t=1 ring to pole)
+  const lastP = points[tubularSegs];
+  const lastT = tangents[tubularSegs];
+  for (let c = 1; c <= capRings; c++) {
+    const phi = (c / capRings) * (Math.PI * 0.5);
+    const center = lastP.clone().addScaledVector(lastT, Math.sin(phi) * radius);
+    const r = Math.max(0.002, Math.cos(phi) * radius);
+    addRing(center, normal, binorm, r);
+  }
+
+  for (let r = 0; r < rings.length - 1; r++) {
+    const a0 = rings[r];
+    const b0 = rings[r + 1];
+    for (let j = 0; j < radialSegs; j++) {
+      const a = a0 + j;
+      const b = a + 1;
+      const c = b0 + j;
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setIndex(indices);
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * Create a single continuous rubber-hose limb mesh + outline + end pivot.
+ * Calling update(bendEuler) smoothly curves the elbow/knee like rubber with zero seam.
+ */
+function createRubberLimb(mat, tipObj, outlineT, L1, L2, radius) {
+  const root = new THREE.Group();
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  root.add(mesh);
+
+  const outMesh = new THREE.Mesh(new THREE.BufferGeometry(), getOutlineMaterial(INK_HEX));
+  outMesh.castShadow = false;
+  outMesh.receiveShadow = false;
+  root.add(outMesh);
+
+  const tipPivot = new THREE.Group();
+  tipPivot.add(tipObj);
+  root.add(tipPivot);
+
+  const upQuat = new THREE.Quaternion();
+  const downDir = new THREE.Vector3(0, -1, 0);
+  let lastKey = '';
+
+  const update = (bendX = 0, bendY = 0, bendZ = 0, bowOutX = 0) => {
+    const key = `${bendX.toFixed(3)},${bendY.toFixed(3)},${bendZ.toFixed(3)},${bowOutX.toFixed(3)}`;
+    if (key === lastKey) return;
+    lastKey = key;
+
+    const p0 = new THREE.Vector3(0, 0, 0);
+    const p1 = new THREE.Vector3(bowOutX, -L1, 0);
+    const lowerVec = new THREE.Vector3(0, -L2, 0).applyEuler(new THREE.Euler(bendX, bendY, bendZ, 'XYZ'));
+    const p2 = p1.clone().add(lowerVec);
+
+    const curve = new THREE.QuadraticBezierCurve3(p0, p1, p2);
+    const newGeom = buildRubberTubeGeom(curve, radius, 16, 12, 3);
+    const newOutGeom = makeOutlineGeometry(newGeom, outlineT);
+
+    if (mesh.geometry) mesh.geometry.dispose();
+    if (outMesh.geometry) outMesh.geometry.dispose();
+    mesh.geometry = newGeom;
+    outMesh.geometry = newOutGeom;
+
+    tipPivot.position.copy(p2);
+    const endTan = curve.getTangent(1).normalize();
+    upQuat.setFromUnitVectors(downDir, endTan);
+    tipPivot.quaternion.copy(upQuat);
+  };
+
+  update(0, 0, 0, 0);
+  return { root, mesh, outMesh, tipPivot, update };
+}
+
+/**
+ * Cozy sculpted sweatshirt hood pulled UP over the head and baseball_cap.glb crown
+ * (matches the hooded man + baseball cap reference photo).
+ */
+function buildHoodUpGroup(hoodMat, innerMat, outlineT) {
+  const group = new THREE.Group();
+
+  const uSegs = 32;
+  const vSegs = 18;
+  const positions = [];
+  const indices = [];
+  const rimPts = [];
+
+  // Wrap smoothly from top-front arch over the cap, around cheeks, down to back collar
+  for (let iv = 0; iv <= vSegs; iv++) {
+    const v = iv / vSegs; // 0 = front opening edge, 1 = rear back/collar
+    for (let iu = 0; iu <= uSegs; iu++) {
+      const u = iu / uSegs; // 0 = bottom-left cheek/collar, 0.5 = top crown, 1 = bottom-right cheek/collar
+      const s = (u - 0.5) * 2; // -1 .. +1
+      const absS = Math.abs(s);
+
+      // Front opening curve: arches over the baseball cap crown (above brow) & hugs cheeks down to collar
+      const frontY = HEAD_YC + 0.145 * Math.cos(absS * Math.PI * 0.5) - 0.135 * (absS ** 1.35);
+      const frontX = Math.sin(s * Math.PI * 0.52) * (HEAD_RX + 0.044);
+      const frontZ = (0.145 * Math.cos(absS * Math.PI * 0.45) - 0.025 * (absS ** 1.6)) * (HEAD_RZ + 0.056) / 0.20;
+
+      if (iv === 0) {
+        rimPts.push(new THREE.Vector3(frontX, frontY, frontZ));
+      }
+
+      // Sweep backwards & softly fuller over the crown and down to the back neck/collar
+      const backTheta = s * Math.PI;
+      const rearPull = v;
+      const swell = Math.sin(v * Math.PI) * 0.036 + 0.024 * (1 - absS);
+
+      const backY = THREE.MathUtils.lerp(
+        HEAD_YC + 0.095 - 0.15 * absS,
+        -0.025 + 0.20 * (1 - absS * 0.4),
+        Math.min(1, v * 1.15),
+      );
+      const crownLift = Math.sin(v * Math.PI * 0.85) * 0.048 * Math.max(0, 1 - absS * 1.25);
+
+      const px = THREE.MathUtils.lerp(frontX, Math.sin(backTheta) * (HEAD_RX + 0.040 + swell) * (1 - 0.28 * v * v), rearPull);
+      const py = THREE.MathUtils.lerp(frontY, Math.max(-0.045, backY * (1 - v) + (HEAD_YC + 0.205 * (1 - absS * 0.65)) * v * 0.25), rearPull * 0.72) + crownLift;
+      const pz = THREE.MathUtils.lerp(frontZ, -(HEAD_RZ + 0.072 + swell * 0.65), Math.sin(v * Math.PI * 0.5));
+
+      positions.push(px, py, pz);
+    }
+  }
+
+  for (let iv = 0; iv < vSegs; iv++) {
+    for (let iu = 0; iu < uSegs; iu++) {
+      const a = iv * (uSegs + 1) + iu;
+      const b = a + 1;
+      const c = a + (uSegs + 1);
+      const d = c + 1;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const hoodGeom = new THREE.BufferGeometry();
+  hoodGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  hoodGeom.setIndex(indices);
+  hoodGeom.computeVertexNormals();
+
+  // Outer cloth shell (DoubleSide so no thin gaps) + crisp outer ink outline
+  const outerShell = new THREE.Mesh(hoodGeom, hoodMat);
+  outerShell.castShadow = true;
+  outerShell.receiveShadow = true;
+  group.add(outerShell);
+
+  const hoodOut = new THREE.Mesh(makeOutlineGeometry(hoodGeom, outlineT * 0.92), getOutlineMaterial(INK_HEX));
+  hoodOut.castShadow = false;
+  hoodOut.receiveShadow = false;
+  group.add(hoodOut);
+
+  // Dark inner shadow lining visible inside the hood framing the cap & marshmallow face
+  const innerGeom = makeOutlineGeometry(hoodGeom, -0.008);
+  const innerMesh = new THREE.Mesh(innerGeom, innerMat);
+  innerMesh.castShadow = false;
+  innerMesh.receiveShadow = false;
+  group.add(innerMesh);
+
+  // Thick cozy rolled sweatshirt hem along the front face opening
+  const rimCurve = new THREE.CatmullRomCurve3(rimPts);
+  const rimGeom = new THREE.TubeGeometry(rimCurve, 32, 0.024, 10, false);
+  const rimMesh = new THREE.Mesh(rimGeom, hoodMat);
+  rimMesh.castShadow = true;
+  rimMesh.receiveShadow = true;
+  const rimOut = new THREE.Mesh(makeOutlineGeometry(rimGeom, outlineT * 0.78), getOutlineMaterial(INK_HEX));
+  rimOut.castShadow = false;
+  rimOut.receiveShadow = false;
+  rimMesh.add(rimOut);
+  group.add(rimMesh);
+
+  return group;
+}
+
 export function createCharacter(opts = {}) {
   const {
     height = 1.25,
@@ -803,6 +1042,8 @@ export function createCharacter(opts = {}) {
     hairStyle = 'hero_signature',
     expression = 'confident',
     hasHoodie = true,
+    hoodUp = false,
+    baseballCapProto = null,
     hasRedBracelet = false,
     hasGlasses = false,
     squareGlasses = false,
@@ -819,6 +1060,12 @@ export function createCharacter(opts = {}) {
   const shirtMat = makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.86).getStyle();
   const pocketMat = makeToonMat(pocketColor);
+  const innerHoodColor = new THREE.Color(shirtHex).multiplyScalar(0.36).getStyle();
+  const innerHoodMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(innerHoodColor),
+    side: THREE.BackSide,
+  });
+  const hoodOuterMat = makeToonMat(shirtHex, { side: THREE.DoubleSide, keySuffix: 'hood_up' });
   const pantsMat = makeToonMat(pantsHex);
   const hairMat = makeToonMat(hairHex);
   const shoeMat = makeToonMat(shoeHex);
@@ -851,18 +1098,20 @@ export function createCharacter(opts = {}) {
     pocket.position.set(0, 0.086, 0.082);
     hip.add(pocket);
 
-    const hoodGeom = cachedGeom('char_hood', () => {
-      const g = new THREE.SphereGeometry(0.115, 16, 12);
-      g.scale(1.02, 0.52, 0.58);
-      return g;
-    });
-    const hood = makeOutlinedPart('char_hood', hoodGeom, shirtMat, outlineT * 0.78);
-    hood.position.set(0, 0.348, -0.078);
-    hood.rotation.x = THREE.MathUtils.degToRad(16);
-    hip.add(hood);
+    if (!hoodUp) {
+      const hoodGeom = cachedGeom('char_hood', () => {
+        const g = new THREE.SphereGeometry(0.115, 16, 12);
+        g.scale(1.02, 0.52, 0.58);
+        return g;
+      });
+      const hood = makeOutlinedPart('char_hood', hoodGeom, shirtMat, outlineT * 0.78);
+      hood.position.set(0, 0.348, -0.078);
+      hood.rotation.x = THREE.MathUtils.degToRad(16);
+      hip.add(hood);
+    }
 
     const collarGeom = cachedGeom('char_collar', () => {
-      const g = new THREE.TorusGeometry(0.082, 0.024, 10, 20);
+      const g = new THREE.TorusGeometry(0.086, 0.026, 10, 20);
       g.rotateX(Math.PI * 0.5);
       return g;
     });
@@ -871,10 +1120,10 @@ export function createCharacter(opts = {}) {
     collar.rotation.x = THREE.MathUtils.degToRad(-10);
     hip.add(collar);
 
-    const strGeom = cachedGeom('char_string', () => new THREE.CapsuleGeometry(0.0044, 0.060, 4, 8));
+    const strGeom = cachedGeom('char_string', () => new THREE.CapsuleGeometry(0.0044, hoodUp ? 0.075 : 0.060, 4, 8));
     for (const sx of [-1, 1]) {
       const st = makeOutlinedPart('char_string', strGeom, stringMat, 0.0020);
-      st.position.set(sx * 0.025, 0.332, 0.091);
+      st.position.set(sx * 0.028, hoodUp ? 0.320 : 0.332, 0.094);
       hip.add(st);
     }
   }
@@ -911,14 +1160,27 @@ export function createCharacter(opts = {}) {
   faceMesh.receiveShadow = false;
   headPivot.add(faceMesh);
 
-  const hairGroup = hairStyle === 'hero_signature'
-    ? buildHeroHairGroup(hairMat, outlineT)
-    : buildCrowdHairGroup(hairStyle, hairMat, outlineT);
-  if (hairStyle !== 'hero_signature') {
-    hairGroup.scale.set(1 + 0.025 * hairVar, 1 + 0.025 * Math.abs(hairVar), 1);
-    hairGroup.rotation.y = THREE.MathUtils.degToRad(5 * hairVar);
+  if (hoodUp) {
+    // Hood UP + uploaded baseball_cap.glb combo (visor poking cleanly out front above eyebrows)
+    if (baseballCapProto) {
+      const cap = baseballCapProto.clone(true);
+      cap.scale.set(0.049, 0.047, 0.049);
+      cap.position.set(0, HEAD_YC + 0.056, 0.004);
+      cap.rotation.x = THREE.MathUtils.degToRad(-6);
+      headPivot.add(cap);
+    }
+    const hoodUpGrp = buildHoodUpGroup(hoodOuterMat, innerHoodMat, outlineT);
+    headPivot.add(hoodUpGrp);
+  } else {
+    const hairGroup = hairStyle === 'hero_signature'
+      ? buildHeroHairGroup(hairMat, outlineT)
+      : buildCrowdHairGroup(hairStyle, hairMat, outlineT);
+    if (hairStyle !== 'hero_signature') {
+      hairGroup.scale.set(1 + 0.025 * hairVar, 1 + 0.025 * Math.abs(hairVar), 1);
+      hairGroup.rotation.y = THREE.MathUtils.degToRad(5 * hairVar);
+    }
+    headPivot.add(hairGroup);
   }
-  headPivot.add(hairGroup);
 
   if (hasGlasses) {
     headPivot.add(buildGlassesGroup(squareGlasses));
@@ -934,74 +1196,70 @@ export function createCharacter(opts = {}) {
   }
 
   const pivots = { root, hip, head: headPivot };
-  const upArmG = cachedGeom('char_up_arm', () => new THREE.CapsuleGeometry(0.038, 0.125, 6, 14));
-  const loArmG = cachedGeom('char_lo_arm', () => new THREE.CapsuleGeometry(0.033, 0.116, 6, 14));
-  const braceG = cachedGeom('char_brace', () => new THREE.CylinderGeometry(0.039, 0.039, 0.026, 14));
+  const rubberLimbs = {};
+  const braceG = cachedGeom('char_brace', () => new THREE.CylinderGeometry(0.040, 0.040, 0.028, 14));
 
+  // Continuous curved rubber-hose ARMS (zero elbow stick seam!)
   for (const [side, sx] of [['l', 1], ['r', -1]]) {
     const sh = new THREE.Group();
     sh.position.set(sx * 0.156, 0.330, 0);
     hip.add(sh);
 
-    const ua = makeOutlinedPart('char_up_arm', upArmG, shirtMat, outlineT * 0.78);
-    ua.position.set(0, -0.078, 0);
-    sh.add(ua);
-
-    const el = new THREE.Group();
-    el.position.set(0, -0.155, 0);
-    sh.add(el);
-
-    const la = makeOutlinedPart('char_lo_arm', loArmG, shirtMat, outlineT * 0.78);
-    la.position.set(0, -0.070, 0);
-    el.add(la);
-
+    const el = new THREE.Group(); // logical elbow rotation container read by updateLimbs()
+    const tipHolder = new THREE.Group();
     const handGrp = buildCartoonHandGroup(sx, skinMat, outlineT);
-    handGrp.position.set(0, -0.144, 0);
-    el.add(handGrp);
+    handGrp.position.set(0, 0, 0);
+    tipHolder.add(handGrp);
 
     if (hasRedBracelet && side === 'r') {
       const br = makeOutlinedPart('char_brace', braceG, makeToonMat('#EF4444'), outlineT * 0.42);
-      br.position.set(0, -0.120, 0);
-      el.add(br);
+      br.position.set(0, 0.028, 0);
+      tipHolder.add(br);
     }
+
+    const armLimb = createRubberLimb(shirtMat, tipHolder, outlineT * 0.80, 0.155, 0.144, 0.038);
+    sh.add(armLimb.root);
 
     pivots[`shoulder_${side}`] = sh;
     pivots[`elbow_${side}`] = el;
+    rubberLimbs[`arm_${side}`] = { limb: armLimb, bendPivot: el, bowX: sx * 0.028 };
   }
 
-  const upLegG = cachedGeom('char_up_leg', () => new THREE.CapsuleGeometry(0.044, 0.185, 6, 14));
-  const loLegG = cachedGeom('char_lo_leg', () => new THREE.CapsuleGeometry(0.039, 0.172, 6, 14));
-
+  // Continuous curved rubber-hose LEGS (zero knee stick seam!)
   for (const [side, sx] of [['l', 1], ['r', -1]]) {
     const leg = new THREE.Group();
     leg.position.set(sx * 0.066, 0.015, 0);
     hip.add(leg);
 
-    const ul = makeOutlinedPart('char_up_leg', upLegG, pantsMat, outlineT * 0.80);
-    ul.position.set(0, -0.115, 0);
-    leg.add(ul);
-
-    const kn = new THREE.Group();
-    kn.position.set(0, -0.225, 0);
-    leg.add(kn);
-
-    const ll = makeOutlinedPart('char_lo_leg', loLegG, pantsMat, outlineT * 0.80);
-    ll.position.set(0, -0.102, 0);
-    kn.add(ll);
-
+    const kn = new THREE.Group(); // logical knee rotation container read by updateLimbs()
+    const sneakerHolder = new THREE.Group();
     const sneaker = buildCartoonSneakerGroup(shoeMat, soleMat, outlineT);
-    kn.add(sneaker);
+    sneaker.position.set(0, 0.225, 0); // aligns sole bottom cleanly with ground Y=0
+    sneakerHolder.add(sneaker);
+
+    const legLimb = createRubberLimb(pantsMat, sneakerHolder, outlineT * 0.82, 0.225, 0.225, 0.044);
+    leg.add(legLimb.root);
 
     pivots[`hip_${side}`] = leg;
     pivots[`knee_${side}`] = kn;
+    rubberLimbs[`leg_${side}`] = { limb: legLimb, bendPivot: kn, bowX: sx * 0.008 };
   }
+
+  const updateLimbs = () => {
+    for (const [k, entry] of Object.entries(rubberLimbs)) {
+      const r = entry.bendPivot.rotation;
+      entry.limb.update(r.x, r.y, r.z, entry.bowX);
+    }
+  };
+  updateLimbs();
 
   let levelBadge = null;
   if (levelText) {
     levelBadge = createLevelBadge(levelText, 0.30);
-    levelBadge.position.set(0, 0.54, 0);
+    levelBadge.position.set(0, hoodUp ? 0.60 : 0.54, 0);
     headPivot.add(levelBadge);
   }
 
-  return { root, pivots, headMesh, faceMesh, levelBadge };
+  return { root, pivots, headMesh, faceMesh, levelBadge, updateLimbs };
 }
+
