@@ -412,13 +412,20 @@ export async function buildSkylineScene() {
   }
 
   const pedSpecs = [
-    [-8.9, -22, '#EF4444', 'luckbloxx_spiky', 'confident', 0],
-    [-8.6, -34, '#3B82F6', 'side_part_bob', 'happy', 0],
-    [8.8, -25, '#F59E0B', 'luckbloxx_parted', 'confident', Math.PI],
-    [9.1, -38, '#22C55E', 'long_bob', 'happy', Math.PI],
+    [-8.9, -22, '#EF4444', 'toi_dome_parted', 'confident', 0],
+    [-8.6, -34, '#3B82F6', 'toi_curly_afro', 'happy', 0],
+    [8.8, -25, '#F59E0B', 'toi_wavy_fringe', 'confident', Math.PI],
+    [9.1, -38, '#22C55E', 'toi_swept_bun', 'happy', Math.PI],
   ];
   for (const [px, pz, shirt, hs, expr, ry] of pedSpecs) {
-    const ped = createCharacter({ height: 1.72, shirtHex: shirt, hairStyle: hs, expression: expr, hasHoodie: true });
+    const ped = createCharacter({
+      height: 1.72,
+      shirtHex: shirt,
+      skinHex: '#FFFFFF',
+      hairStyle: hs,
+      expression: expr,
+      hasHoodie: true,
+    });
     ped.root.position.set(px, 0.20, pz);
     ped.root.rotation.y = ry;
     ped.setArmPose('l', { swingX: 0.22, swingZ: 0.16, bend: 0.35 });
@@ -813,10 +820,10 @@ export async function buildAlleyScene() {
     height: 1.74,
     shirtHex: '#565E6C',
     pantsHex: '#324B74',
-    hairHex: '#181620',
-    skinHex: '#FFF6EE',
+    hairHex: '#1D1E26',
+    skinHex: '#FFFFFF',
     shoeHex: '#2D3440',
-    hairStyle: 'hero_slick_tendrils',
+    hairStyle: 'hero_crown_tuft',
     expression: 'confident',
     hasHoodie: true,
     hasRedBracelet: true,
@@ -843,7 +850,7 @@ export async function buildAlleyScene() {
   const rng = mulberry32(505);
   const shirtPalette = ['#EF4444', '#3B82F6', '#F59E0B', '#14B8A6', '#8B5CF6', '#F97316', '#EC4899', '#22C55E', '#6366F1', '#EAB308', '#0EA5E9'];
   const pantsPalette = ['#2E4A7D', '#334155', '#3F3F46', '#1E3A5F', '#475569'];
-  const hairPalette = ['#4A2E1B', '#2A1D1B', '#6B3E26', '#8C5228', '#3B2820', '#232430', '#9A441A', '#5C3A21', '#B07D48', '#374151'];
+  const hairPalette = ['#5C3A21', '#7A4B2A', '#262530', '#C46D3B', '#3E2B22'];
   const shoePalette = ['#334155', '#2563EB', '#D97706', '#0D9488', '#E11D48', '#6D28D9'];
   const exprCycle = ['sad', 'confident', 'happy', 'cheer', 'confident', 'shock'];
   const staggeredLevels = { 1: '31', 4: '72', 7: '45', 10: '18' };
@@ -866,21 +873,22 @@ export async function buildAlleyScene() {
       const pz = rz + (rng() * 0.30 - 0.15);
       const h = 1.62 + rng() * 0.22;
       const hStyle = CROWD_HAIR_STYLES[idx % CROWD_HAIR_STYLES.length];
-      const hColor = hStyle === 'elder_tufts' ? '#B8C0CC' : hairPalette[(idx * 3) % hairPalette.length];
-      const canBeard = BEARD_ALLOWED.has(hStyle);
-      const hasFullBeard = idx === 0 || (canBeard && (hStyle === 'elder_tufts' || idx % 5 === 0));
+      const hColor = hStyle === 'toi_swept_bun' && idx % 12 === 3
+        ? '#A8A4B8'
+        : hairPalette[idx % hairPalette.length];
+      const hasFullBeard = false;
       const fan = createCharacter({
         height: h,
         shirtHex: shirtPalette[idx % shirtPalette.length],
         pantsHex: pantsPalette[idx % pantsPalette.length],
         hairHex: hColor,
-        skinHex: '#FFF6EE',
+        skinHex: '#FFFFFF',
         shoeHex: shoePalette[idx % shoePalette.length],
         hairStyle: hStyle,
         expression: exprCycle[idx % exprCycle.length],
         hasHoodie: idx % 2 === 0,
         hasFullBeard,
-        hasGlasses: idx % 5 === 2 || hStyle === 'elder_tufts',
+        hasGlasses: idx % 5 === 2 || (hStyle === 'toi_swept_bun' && idx % 12 === 3),
         squareGlasses: idx % 10 === 7,
         levelText: staggeredLevels[idx] || '',
         hairVar: rng() * 2 - 1,
@@ -1034,12 +1042,12 @@ export async function buildAlleyScene() {
 
   const setRoomSun = () => {
     scene.fog = null;
-    hemi.intensity = 0.48;
+    hemi.intensity = 0.64;
     hemi.color.set('#FFF2DE');
-    hemi.groundColor.set('#AD9278');
+    hemi.groundColor.set('#BCA48C');
     sun.intensity = 2.45;
     sun.color.set('#FFD080');
-    roomBounce.intensity = 2.6;
+    roomBounce.intensity = 0.0;
     sun.position.set(
       wx - roomRayDir.x * 12.0,
       1.55 - roomRayDir.y * 12.0,

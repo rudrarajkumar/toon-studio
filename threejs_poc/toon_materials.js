@@ -51,162 +51,62 @@ export function makeToonMat(colorHex, opts = {}) {
   return mat;
 }
 
+let _hairMatteGradMap = null;
+function getHairMatteGradientMap() {
+  if (_hairMatteGradMap) return _hairMatteGradMap;
+  const data = new Uint8Array([115, 115, 115, 115, 255, 255, 255, 255]);
+  const tex = new THREE.DataTexture(data, 8, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  _hairMatteGradMap = tex;
+  return tex;
+}
+
 /**
- * Procedural 3D Sculpted-Clay Strand Hair Material (512x512):
- * Matches ZBrush/Blender sculpted clay locks: crisp V-grooves between plump rounded ridges,
- * fine longitudinal combed micro-strands, cavity AO darkening inside valleys, root occlusion,
- * and silky anisotropic-like sheen (MeshPhysicalMaterial) so dark obsidian hair shows every wave.
+ * Clean flat 2-band matte cel-shaded hair material (zero normalMap, zero procedural stripes).
  */
-export function makeHairToonMat(colorHex = '#1F1D26') {
-  const key = `hair_clay_v2_${colorHex}`;
+export function makeHairToonMat(colorHex = '#1D1E26') {
+  const key = `hair_matte_toon_v1_${colorHex}`;
   if (_matCache.has(key)) return _matCache.get(key);
 
-  const W = 512;
-  const H = 512;
-  const heights = new Float32Array(W * H);
-  const aoMap = new Float32Array(W * H);
+  const mat = new THREE.MeshToonMaterial({
+    color: new THREE.Color(colorHex),
+    gradientMap: getHairMatteGradientMap(),
+  });
+  _matCache.set(key, mat);
+  return mat;
+}
 
-  for (let y = 0; y < H; y++) {
-    const v = y / (H - 1); // 0 = root -> 1 = tip
-    // Gentle organic S-wave bundling along lock length
-    const drift = Math.sin(v * Math.PI * 1.6 + 0.3) * 0.08 + Math.sin(v * Math.PI * 3.2 - 0.6) * 0.025;
-    const tipSoft = 1.0 - 0.18 * (v ** 3.0);
-    const rootAO = 0.78 + 0.22 * Math.min(1.0, v / 0.16);
+let _whiteSkinGradMap = null;
+function getWhiteSkinGradientMap() {
+  if (_whiteSkinGradMap) return _whiteSkinGradMap;
+  const data = new Uint8Array([148, 148, 148, 148, 255, 255, 255, 255]);
+  const tex = new THREE.DataTexture(data, 8, 1, THREE.RedFormat, THREE.UnsignedByteType);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.unpackAlignment = 1;
+  tex.needsUpdate = true;
+  _whiteSkinGradMap = tex;
+  return tex;
+}
 
-    for (let x = 0; x < W; x++) {
-      const u = x / W;
-      // One plump sculpted rounded clay lock per ribbon + soft combed fine strand grooves (matches ZBrush reference!)
-      const lockBody = Math.pow(Math.sin(Math.min(1.0, Math.max(0.0, u)) * Math.PI), 0.34);
-      const sub1 = Math.pow(Math.abs(Math.sin((u * 3.0 + drift * 0.25) * Math.PI)), 0.56);
-      const sub2 = Math.pow(Math.abs(Math.sin((u * 7.0 - drift * 0.18 + 0.22) * Math.PI)), 0.68);
-      const micro = 0.5 + 0.5 * Math.sin((u * 16.0 + drift * 0.4) * Math.PI * 2.0);
+/**
+ * Pure snow-white character skin with cool periwinkle-lavender cel shadows.
+ * Counters warm post-grade without triggering bloom (threshold 1.04).
+ */
+export function makeWhiteSkinMat() {
+  const key = 'white_skin_toi_v1';
+  if (_matCache.has(key)) return _matCache.get(key);
 
-      const h = lockBody * (0.48 + 0.30 * sub1 + 0.15 * sub2 + 0.07 * micro) * tipSoft;
-      heights[y * W + x] = h;
-
-      // Crisp dark separation right at the lock's outer beveled edge + gentle valleys between sub-strands
-      const innerGroove = 0.72 + 0.28 * (sub1 * 0.6 + sub2 * 0.4);
-      const edgeAO = 0.56 + 0.44 * Math.pow(Math.sin(Math.min(1.0, Math.max(0.0, u)) * Math.PI), 0.28);
-      aoMap[y * W + x] = Math.min(1.0, innerGroove * edgeAO * rootAO);
-    }
-  }
-
-  // Pack smooth velvety tangent-space normalMap
-  const nCanvas = document.createElement('canvas');
-  nCanvas.width = W;
-  nCanvas.height = H;
-  const nCtx = nCanvas.getContext('2d');
-  const nImg = nCtx.createImageData(W, H);
-  const strength = 3.2;
-
-  for (let y = 0; y < H; y++) {
-    const yU = Math.max(0, y - 1);
-    const yD = Math.min(H - 1, y + 1);
-    for (let x = 0; x < W; x++) {
-      const xL = Math.max(0, x - 1);
-      const xR = Math.min(W - 1, x + 1);
-      const dx = (heights[y * W + xR] - heights[y * W + xL]) * strength;
-      const dy = (heights[yD * W + x] - heights[yU * W + x]) * strength * 0.35;
-      const nx = -dx;
-      const ny = dy;
-      const nz = 1.0;
-      const len = Math.hypot(nx, ny, nz) || 1.0;
-      const i = (y * W + x) * 4;
-      nImg.data[i] = Math.round(((nx / len) * 0.5 + 0.5) * 255);
-      nImg.data[i + 1] = Math.round(((ny / len) * 0.5 + 0.5) * 255);
-      nImg.data[i + 2] = Math.round(((nz / len) * 0.5 + 0.5) * 255);
-      nImg.data[i + 3] = 255;
-    }
-  }
-  nCtx.putImageData(nImg, 0, 0);
-  const normalTex = new THREE.CanvasTexture(nCanvas);
-  normalTex.wrapS = THREE.ClampToEdgeWrapping;
-  normalTex.wrapT = THREE.ClampToEdgeWrapping;
-  normalTex.anisotropy = 4;
-
-  // Baked cavity-AO + sheen-lifted albedo (keeps very dark hair sculpted instead of crushed pure black)
-  const baseCol = new THREE.Color(colorHex);
-  const srgb = { r: 0, g: 0, b: 0 };
-  baseCol.getRGB(srgb, THREE.SRGBColorSpace);
-  const lum = 0.2126 * srgb.r + 0.7152 * srgb.g + 0.0722 * srgb.b;
-  const darkBoost = Math.max(0, Math.min(1, (0.30 - lum) / 0.25));
-
-  const cCanvas = document.createElement('canvas');
-  cCanvas.width = W;
-  cCanvas.height = H;
-  const cCtx = cCanvas.getContext('2d');
-  const cImg = cCtx.createImageData(W, H);
-
-  for (let y = 0; y < H; y++) {
-    const v = y / (H - 1);
-    const tipLift = 1.0 + 0.05 * Math.sin(v * Math.PI);
-    for (let x = 0; x < W; x++) {
-      const h = heights[y * W + x];
-      const ao = aoMap[y * W + x];
-      const crest = Math.pow(h, 1.45);
-      const liftR = darkBoost * (0.042 + crest * 0.145);
-      const liftG = darkBoost * (0.040 + crest * 0.140);
-      const liftB = darkBoost * (0.055 + crest * 0.172);
-      const shade = ao * tipLift;
-
-      const rr = Math.min(1.0, Math.max(0.0, srgb.r * shade + liftR));
-      const gg = Math.min(1.0, Math.max(0.0, srgb.g * shade + liftG));
-      const bb = Math.min(1.0, Math.max(0.0, srgb.b * shade + liftB));
-
-      const i = (y * W + x) * 4;
-      cImg.data[i] = Math.round(rr * 255);
-      cImg.data[i + 1] = Math.round(gg * 255);
-      cImg.data[i + 2] = Math.round(bb * 255);
-      cImg.data[i + 3] = 255;
-    }
-  }
-  cCtx.putImageData(cImg, 0, 0);
-  const colorTex = new THREE.CanvasTexture(cCanvas);
-  colorTex.colorSpace = THREE.SRGBColorSpace;
-  colorTex.wrapS = THREE.ClampToEdgeWrapping;
-  colorTex.wrapT = THREE.ClampToEdgeWrapping;
-  colorTex.anisotropy = 4;
-
-  const rCanvas = document.createElement('canvas');
-  rCanvas.width = W;
-  rCanvas.height = H;
-  const rCtx = rCanvas.getContext('2d');
-  const rImg = rCtx.createImageData(W, H);
-  for (let i = 0; i < W * H; i++) {
-    const h = heights[i];
-    const rough = Math.round((0.70 - h * 0.36) * 255);
-    const p = i * 4;
-    rImg.data[p] = rough;
-    rImg.data[p + 1] = rough;
-    rImg.data[p + 2] = rough;
-    rImg.data[p + 3] = 255;
-  }
-  rCtx.putImageData(rImg, 0, 0);
-  const roughTex = new THREE.CanvasTexture(rCanvas);
-  roughTex.wrapS = THREE.ClampToEdgeWrapping;
-  roughTex.wrapT = THREE.ClampToEdgeWrapping;
-  roughTex.anisotropy = 4;
-
-  const sheenColor = new THREE.Color().setRGB(
-    Math.min(1, srgb.r * 0.85 + 0.28),
-    Math.min(1, srgb.g * 0.85 + 0.25),
-    Math.min(1, srgb.b * 0.85 + 0.28),
-    THREE.SRGBColorSpace,
-  );
-
-  const mat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color('#FFFFFF'),
-    map: colorTex,
-    normalMap: normalTex,
-    normalScale: new THREE.Vector2(1.05, 0.72),
-    roughness: 1.0,
-    roughnessMap: roughTex,
-    metalness: 0.03,
-    sheen: 0.72,
-    sheenRoughness: 0.34,
-    sheenColor,
-    clearcoat: 0.14,
-    clearcoatRoughness: 0.40,
+  const mat = new THREE.MeshToonMaterial({
+    color: new THREE.Color('#F5F8FF'),
+    gradientMap: getWhiteSkinGradientMap(),
+    emissive: new THREE.Color('#B8C4E6'),
+    emissiveIntensity: 0.13,
   });
   _matCache.set(key, mat);
   return mat;

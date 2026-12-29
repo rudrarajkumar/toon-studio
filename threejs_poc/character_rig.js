@@ -5,26 +5,18 @@ import {
   makeHairToonMat,
   makeOutlineGeometry,
   makeToonMat,
+  makeWhiteSkinMat,
   createLevelBadge,
 } from './toon_materials.js';
 
 export const EXPRESSION_STATES = ['neutral', 'confident', 'happy', 'cheer', 'joy', 'sad', 'sad_bearded', 'shock', 'panic', 'awkward'];
 export const CROWD_HAIR_STYLES = [
-  'classic_side_part',
-  'layered_fringe',
-  'bowl_layers',
-  'midpart_wave',
-  'swept_side_wave',
-  'textured_crop',
-  'curtain_middle',
-  'spiky_quiff',
-  'pompadour_part',
-  'flowing_long_wave',
-  'curly_afro',
-  'twin_buns',
-  'high_ponytail',
-  'top_bun',
-  'elder_waves',
+  'toi_dome_parted',
+  'toi_curly_afro',
+  'toi_wavy_fringe',
+  'toi_swept_bun',
+  'toi_slick_cap',
+  'toi_bald',
 ];
 
 const HEAD_RX = 0.214;
@@ -1386,368 +1378,219 @@ function addBackShingles(addLockPts, count, phiTop, phiBot, dropY, lift, opts = 
 }
 
 /**
- * Shared Sculpted Clay Hair Library — builds all 15 distinct crowd hairstyles
- * using the exact same sculpted ribbon locks + Verlet wind/motion physics engine as Hero!
+ * Hero Hair — TOI-style mostly bald white head with a compact dark-charcoal (#1D1E26)
+ * crown patch dipping into a sharp V-peak at the front forehead + 4 bold spiky crest ridges.
+ */
+function buildHeroCrownTuftHair(hairMat, outlineT, inkHex = INK_HEX) {
+  const group = new THREE.Group();
+
+  // 1. Compact crown patch: phi ~34° on sides/back (leaving sides, temples, and full back bald!),
+  // dipping smoothly to a sharp triangular V-peak (~52°) centered at front forehead (th = 0).
+  const patchGeom = cachedGeom('hero_crown_patch_v1', () =>
+    buildFittedScalpGeom((th) => {
+      const a = Math.abs(Math.atan2(Math.sin(th), Math.cos(th))); // 0..PI
+      const vPeak = Math.max(0, 1.0 - a / THREE.MathUtils.degToRad(34));
+      const deg = 34 + (vPeak ** 1.15) * 18;
+      return THREE.MathUtils.degToRad(deg);
+    }, 0.014, 48, 12)
+  );
+  group.add(makeOutlinedPart('hero_crown_patch_v1', patchGeom, hairMat, outlineT * 0.72, true, inkHex));
+
+  // 2. 4 bold spiky crest ridges perched directly on top of crown patch sweeping upward & backward (y > 0.18)
+  const spikeSpecs = [
+    { key: 'hero_tuft_s0', r: 0.044, h: 0.135, pos: [0.000, HEAD_YC + 0.192, 0.056], rot: [-0.42, 0.00, 0.00], sx: 0.72, sz: 1.08 },
+    { key: 'hero_tuft_s1', r: 0.048, h: 0.155, pos: [-0.030, HEAD_YC + 0.205, 0.008], rot: [-0.62, 0.06, 0.22], sx: 0.70, sz: 1.12 },
+    { key: 'hero_tuft_s2', r: 0.046, h: 0.145, pos: [0.034, HEAD_YC + 0.200, 0.002], rot: [-0.66, -0.06, -0.24], sx: 0.70, sz: 1.10 },
+    { key: 'hero_tuft_s3', r: 0.038, h: 0.118, pos: [0.004, HEAD_YC + 0.188, -0.052], rot: [-0.95, 0.00, 0.04], sx: 0.72, sz: 1.05 },
+  ];
+  for (const sp of spikeSpecs) {
+    const geom = cachedGeom(sp.key, () => {
+      const g = new THREE.ConeGeometry(sp.r, sp.h, 12, 1);
+      g.scale(sp.sx, 1.0, sp.sz);
+      g.translate(0, sp.h * 0.34, 0);
+      return g;
+    });
+    const m = makeOutlinedPart(sp.key, geom, hairMat, outlineT * 0.72, true, inkHex);
+    m.position.set(sp.pos[0], sp.pos[1], sp.pos[2]);
+    m.rotation.set(sp.rot[0], sp.rot[1], sp.rot[2]);
+    group.add(m);
+  }
+
+  group.userData.hairLocks = [];
+  return group;
+}
+
+/**
+ * Clean geometric TOI-style toon crowd hair library (6 bold matte designs).
  */
 function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
   const aliases = {
-    luckbloxx_spiky: 'spiky_quiff',
-    luckbloxx_parted: 'midpart_wave',
-    side_part_bob: 'classic_side_part',
-    curly_cap: 'curly_afro',
-    long_bob: 'flowing_long_wave',
-    wavy_curtains: 'curtain_middle',
-    elder_tufts: 'elder_waves',
+    hero_slick_tendrils: 'hero_crown_tuft',
+    luckbloxx_spiky: 'toi_wavy_fringe',
+    luckbloxx_parted: 'toi_dome_parted',
+    side_part_bob: 'toi_dome_parted',
+    classic_side_part: 'toi_dome_parted',
+    layered_fringe: 'toi_wavy_fringe',
+    bowl_layers: 'toi_wavy_fringe',
+    midpart_wave: 'toi_dome_parted',
+    swept_side_wave: 'toi_swept_bun',
+    textured_crop: 'toi_slick_cap',
+    curtain_middle: 'toi_dome_parted',
+    spiky_quiff: 'toi_wavy_fringe',
+    pompadour_part: 'toi_slick_cap',
+    flowing_long_wave: 'toi_swept_bun',
+    long_bob: 'toi_swept_bun',
+    wavy_curtains: 'toi_dome_parted',
+    curly_cap: 'toi_curly_afro',
+    curly_afro: 'toi_curly_afro',
+    twin_buns: 'toi_swept_bun',
+    high_ponytail: 'toi_swept_bun',
+    top_bun: 'toi_swept_bun',
+    elder_tufts: 'toi_swept_bun',
+    elder_waves: 'toi_swept_bun',
   };
   const resolved = aliases[style] || style;
-  if (resolved === 'hero_slick_tendrils') return buildSlickBackTendrilHair(hairMat, outlineT, inkHex);
+  if (resolved === 'hero_crown_tuft') return buildHeroCrownTuftHair(hairMat, outlineT, inkHex);
 
   const group = new THREE.Group();
-  const locks = [];
-  const addLockPts = (controlPts, opts) => {
-    const built = createDynamicSculptedLock({ controlPts, ...opts }, hairMat);
-    group.add(built.mesh);
-    locks.push(built);
-  };
+  group.userData.hairLocks = [];
 
-  if (resolved === 'elder_waves') {
-    // Distinguished receding crown (skin shows on top; lush silver sculpted waves wrap temples & back!)
-    for (const sign of [-1, 1]) {
-      for (let r = 0; r < 5; r++) {
-        const f = r / 4;
-        const pts = [
-          headPoint(THREE.MathUtils.degToRad(sign * (56 + f * 14)), THREE.MathUtils.degToRad(58 + f * 24), 0.005),
-          headPoint(THREE.MathUtils.degToRad(sign * 96), THREE.MathUtils.degToRad(62 + f * 26), 0.018),
-          headPoint(THREE.MathUtils.degToRad(sign * 136), THREE.MathUtils.degToRad(84 + f * 22), 0.018),
-          headPoint(THREE.MathUtils.degToRad(sign * 168), THREE.MathUtils.degToRad(108 + f * 14), 0.012),
-        ];
-        addLockPts(pts, {
-          wRoot: 0.048, wMid: 0.064, wTip: 0.012, tRoot: 0.011, tMid: 0.018, tTip: 0.005,
-          flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.56, mobility: 0.48, phase: r * 0.5 + sign, collidePad: 0.008,
-        });
-      }
-    }
-    addBackShingles(addLockPts, 9, 64, 122, 0.014, 0.016, { wRoot: 0.072, wMid: 0.078, spreadDeg: 68 });
-    group.userData.hairLocks = locks;
+  if (resolved === 'toi_bald' || resolved === 'none') {
     return group;
   }
 
-  // Helper for sleek hugging temple side locks (eliminates bare smooth cap sides!)
-  const addSideSweeps = (rows = 3, phiStartBase = 56, lift = 0.011, mob = 0.44) => {
-    for (const sign of [-1, 1]) {
-      for (let r = 0; r < rows; r++) {
-        const f = rows === 1 ? 0 : r / (rows - 1);
-        const pts = [
-          headPoint(THREE.MathUtils.degToRad(sign * (56 + f * 14)), THREE.MathUtils.degToRad(phiStartBase + f * 26), 0.004),
-          headPoint(THREE.MathUtils.degToRad(sign * (86 + f * 8)), THREE.MathUtils.degToRad(phiStartBase + 6 + f * 26), lift),
-          headPoint(THREE.MathUtils.degToRad(sign * 124), THREE.MathUtils.degToRad(phiStartBase + 20 + f * 24), lift),
-          headPoint(THREE.MathUtils.degToRad(sign * 162), THREE.MathUtils.degToRad(phiStartBase + 46 + f * 14), 0.008),
-        ];
-        addLockPts(pts, {
-          wRoot: 0.048, wMid: 0.060, wTip: 0.010, tRoot: 0.009, tMid: 0.014, tTip: 0.004,
-          flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.56, mobility: mob, phase: r * 0.5 + sign, collidePad: 0.008,
-        });
-      }
-    }
-  };
-
-  // Common full-head inner base cap (tailored per style so forehead part stays clean skin!)
-  const capHairline = (th) => {
-    const front = Math.max(0, Math.cos(th));
-    const back = Math.max(0, -Math.cos(th));
-    if (resolved === 'spiky_quiff' || resolved === 'pompadour_part') {
-      return THREE.MathUtils.degToRad(72 - 20 * (front ** 1.2) + 56 * (back ** 1.25));
-    }
-    if (resolved === 'midpart_wave' || resolved === 'curtain_middle') {
-      // Gentle low forehead hairline notch beneath tightly-parted S-wave curtains
-      const notch = Math.exp(-((th / 0.28) ** 2)) * 8;
-      return THREE.MathUtils.degToRad(72 - 14 * (front ** 1.2) - notch + 58 * (back ** 1.25));
-    }
-    return THREE.MathUtils.degToRad(74 - 16 * (front ** 1.2) + 58 * (back ** 1.25));
-  };
-  addBaseCap(group, `hair_base_v7_${resolved}`, capHairline, hairMat, outlineT, inkHex);
-
-  if (resolved === 'classic_side_part' || resolved === 'swept_side_wave' || resolved === 'pompadour_part') {
-    const partX = resolved === 'pompadour_part' ? -0.44 : -0.34;
-    const isPomp = resolved === 'pompadour_part';
-    const isSweep = resolved === 'swept_side_wave';
-    const lanes = 11;
-    for (let i = 0; i < lanes; i++) {
-      const xr = -0.82 + (i / (lanes - 1)) * 1.64;
-      const rightSide = xr >= partX;
-      const distPart = Math.abs(xr - partX);
-      const dome = Math.max(0, 1.0 - xr * xr);
-      const sweepDir = rightSide ? (isSweep ? 0.24 : 0.16) : -0.10;
-      const frontA = isPomp
-        ? 44 - Math.abs(xr) * 14
-        : (rightSide ? 30 + distPart * 12 : 38 + distPart * 10);
-      const pts = buildSweptCrownArc({
-        xRatio: xr,
-        alpha0Deg: frontA,
-        alpha1Deg: 196 + dome * 12,
-        numPts: 7,
-        swayFn: (t) => Math.sin(t * Math.PI * 1.1) * sweepDir * (1.0 - 0.35 * distPart),
-        liftFn: (t) => {
-          const rootRamp = smoothStep(t / 0.12);
-          const pomp = isPomp && rightSide
-            ? Math.exp(-(((t - 0.20) / 0.22) ** 2)) * (0.036 * dome + 0.012)
-            : Math.exp(-(((t - 0.22) / 0.24) ** 2)) * (0.018 * dome + 0.008);
-          return 0.004 + (0.011 + pomp) * rootRamp;
-        },
-      });
-      if (!isPomp && rightSide && distPart < 0.65) {
-        pts[0].y -= 0.022 * (1 - distPart);
-        pts[0].x += 0.016;
-      }
-      addLockPts(pts, {
-        wRoot: 0.058, wMid: 0.076, wTip: 0.012, tRoot: 0.011, tMid: 0.019 + (isPomp ? 0.006 * dome : 0), tTip: 0.004,
-        flutes: 1, rings: 16, radialSegs: 10, stiffness: 0.48, mobility: 0.56, phase: i * 0.4, collidePad: 0.009,
-      });
-    }
-    addSideSweeps(3, 56, 0.011, 0.44);
-    addBackShingles(addLockPts, 7, 76, 122, 0.012, 0.013, { wRoot: 0.074, wMid: 0.080, spreadDeg: 62 });
-  } else if (resolved === 'layered_fringe' || resolved === 'bowl_layers') {
-    // Ref Row 1 #2 & #3 — Full soft overlapping downward bangs covering forehead smoothly!
-    const isBowl = resolved === 'bowl_layers';
-    const bangCount = isBowl ? 9 : 11;
-    for (let i = 0; i < bangCount; i++) {
-      const f = (i / (bangCount - 1)) * 2 - 1;
-      const th = f * (isBowl ? 66 : 62);
-      const center = 1.0 - Math.abs(f);
-      const phiTip = isBowl ? 73 - Math.abs(f) * 5 : 70 + (i % 2) * 3 - Math.abs(f) * 4;
-      const pts = [
-        headPoint(THREE.MathUtils.degToRad(th * 0.35), THREE.MathUtils.degToRad(8 + Math.abs(f) * 6), 0.014),
-        headPoint(THREE.MathUtils.degToRad(th * 0.78), THREE.MathUtils.degToRad(34), 0.025 + center * (isBowl ? 0.011 : 0.006)),
-        headPoint(THREE.MathUtils.degToRad(th * 0.96), THREE.MathUtils.degToRad(56), 0.022 + center * (isBowl ? 0.009 : 0.004)),
-        headPoint(THREE.MathUtils.degToRad(th + (isBowl ? -f * 4 : (i % 2 === 0 ? 2 : -2))), THREE.MathUtils.degToRad(phiTip), 0.015),
-      ];
-      addLockPts(pts, {
-        wRoot: isBowl ? 0.068 : 0.058,
-        wMid: isBowl ? 0.078 : 0.066,
-        wTip: isBowl ? 0.022 : 0.010,
-        tRoot: 0.012,
-        tMid: isBowl ? 0.022 : 0.016,
-        tTip: 0.004,
-        flutes: 1, rings: 14, radialSegs: 10, stiffness: 0.38, mobility: 0.84, phase: i * 0.5, collidePad: 0.011,
-      });
-    }
-    for (const sign of [-1, 1]) {
-      for (let r = 0; r < 4; r++) {
-        const pts = [
-          headPoint(THREE.MathUtils.degToRad(sign * (60 + r * 14)), THREE.MathUtils.degToRad(22 + r * 12), 0.014),
-          headPoint(THREE.MathUtils.degToRad(sign * (74 + r * 14)), THREE.MathUtils.degToRad(58 + r * 8), 0.020),
-          headPoint(THREE.MathUtils.degToRad(sign * (86 + r * 18)), THREE.MathUtils.degToRad(94 + r * 8), 0.016),
-        ];
-        addLockPts(pts, {
-          wRoot: 0.064, wMid: 0.072, wTip: 0.014, tRoot: 0.011, tMid: 0.018, tTip: 0.004,
-          flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.38, mobility: 0.82, phase: r * 0.6 + sign, collidePad: 0.010,
-        });
-      }
-    }
-    addBackShingles(addLockPts, 9, 28, 118, 0.014, 0.018, { wRoot: 0.074, wMid: 0.080, spreadDeg: 72 });
-  } else if (resolved === 'midpart_wave' || resolved === 'curtain_middle') {
-    // Ref Row 1 #4 & Row 2 #2 — Tightly parted lush S-wave curtains meeting cleanly at center hairline!
-    const isFull = resolved === 'curtain_middle';
-    for (const sign of [-1, 1]) {
-      const count = isFull ? 7 : 6;
-      for (let i = 0; i < count; i++) {
-        const f = i / (count - 1);
-        const startTh = sign * (0.4 + f * 26);
-        const archTh = sign * (5 + f * 22);
-        const midTh = sign * (16 + f * 48);
-        const endTh = sign * (38 + f * 62);
-        const waveOut = isFull ? 0.030 : 0.022;
-        const pts = [
-          headPoint(THREE.MathUtils.degToRad(startTh), THREE.MathUtils.degToRad(10 + f * 12), 0.013),
-          headPoint(THREE.MathUtils.degToRad(archTh), THREE.MathUtils.degToRad(34 + f * 10), 0.029 + (1 - f) * 0.010),
-          headPoint(THREE.MathUtils.degToRad(midTh), THREE.MathUtils.degToRad(62 + f * 10), waveOut),
-          headPoint(THREE.MathUtils.degToRad(endTh), THREE.MathUtils.degToRad(isFull ? 92 + f * 6 : 82 + f * 12), waveOut * 0.85),
-        ];
-        if (isFull && i < 2) {
-          pts[3].y -= 0.020;
-          pts[3].x -= sign * 0.010 * (1 - i * 0.4);
-        }
-        addLockPts(pts, {
-          wRoot: 0.074, wMid: 0.084, wTip: 0.012, tRoot: 0.013, tMid: 0.022, tTip: 0.004,
-          flutes: 1, rings: 14, radialSegs: 12, stiffness: 0.32, mobility: 0.92, phase: i * 0.55 + (sign > 0 ? 0 : 1.7), collidePad: 0.012,
-        });
-      }
-    }
-    addSideSweeps(3, 60, 0.012, 0.52);
-    addBackShingles(addLockPts, 9, 26, 120, 0.016, 0.018, { wRoot: 0.074, wMid: 0.080, spreadDeg: 74 });
-  } else if (resolved === 'textured_crop') {
-    // Ref Row 2 #1 — Short layered forward-angled feathered crop + filled sides!
-    for (let row = 0; row < 3; row++) {
-      const count = 8;
-      for (let i = 0; i < count; i++) {
-        const f = (i / (count - 1)) * 2 - 1;
-        const th = f * (68 - row * 4);
-        const phi0 = 14 + row * 12;
-        const phi1 = 42 + row * 14;
-        const pts = [
-          headPoint(THREE.MathUtils.degToRad(th * 0.8), THREE.MathUtils.degToRad(phi0), 0.012),
-          headPoint(THREE.MathUtils.degToRad(th + (row % 2 === 0 ? 8 : -6)), THREE.MathUtils.degToRad((phi0 + phi1) * 0.5), 0.023),
-          headPoint(THREE.MathUtils.degToRad(th + (row % 2 === 0 ? 14 : -10)), THREE.MathUtils.degToRad(phi1), 0.019),
-        ];
-        addLockPts(pts, {
-          wRoot: 0.052, wMid: 0.060, wTip: 0.008, tRoot: 0.011, tMid: 0.017, tTip: 0.004,
-          flutes: 1, rings: 8, radialSegs: 10, stiffness: 0.62, mobility: 0.44, phase: row * 1.1 + i * 0.4, collidePad: 0.008,
-        });
-      }
-    }
-    addSideSweeps(3, 56, 0.011, 0.42);
-    addBackShingles(addLockPts, 8, 34, 116, 0.006, 0.014, { wRoot: 0.072, wMid: 0.076, spreadDeg: 74 });
-  } else if (resolved === 'spiky_quiff') {
-    // Ref Row 2 #3 — Dynamic upward-sculpted spiky quiff spanning wide across forehead + sleek sculpted sides!
-    const spikes = [-54, -40, -26, -12, 0, 12, 26, 40, 54];
-    spikes.forEach((th0, i) => {
-      const center = Math.max(0, 1.0 - Math.abs(th0) / 62);
-      const pts = [
-        headPoint(THREE.MathUtils.degToRad(th0), THREE.MathUtils.degToRad(50 + Math.abs(th0) * 0.14), 0.005),
-        headPoint(THREE.MathUtils.degToRad(th0 * 0.9), THREE.MathUtils.degToRad(26 + Math.abs(th0) * 0.1), 0.022 + center * 0.026),
-        headPoint(THREE.MathUtils.degToRad(th0 * 0.72), THREE.MathUtils.degToRad(10 + Math.abs(th0) * 0.1), 0.044 + center * 0.036),
-      ];
-      pts[2].z += 0.022 * center;
-      pts[2].y += 0.020 * center;
-      addLockPts(pts, {
-        wRoot: 0.056, wMid: 0.064, wTip: 0.006, tRoot: 0.013, tMid: 0.022, tTip: 0.004,
-        flutes: 1, rings: 10, radialSegs: 10, stiffness: 0.56, mobility: 0.54, phase: i * 0.5, collidePad: 0.010,
-      });
-    });
-    [-44, -22, 0, 22, 44].forEach((th0, i) => {
-      const pts = [
-        headPoint(THREE.MathUtils.degToRad(th0), THREE.MathUtils.degToRad(24), 0.014),
-        headPoint(THREE.MathUtils.degToRad(180 - th0), THREE.MathUtils.degToRad(18), 0.030),
-        headPoint(THREE.MathUtils.degToRad(180 - th0), THREE.MathUtils.degToRad(54), 0.020),
-      ];
-      addLockPts(pts, {
-        wRoot: 0.066, wMid: 0.072, wTip: 0.009, tRoot: 0.012, tMid: 0.019, tTip: 0.004,
-        flutes: 1, rings: 10, radialSegs: 10, stiffness: 0.52, mobility: 0.54, phase: 1.5 + i * 0.5, collidePad: 0.010,
-      });
-    });
-    addSideSweeps(4, 54, 0.011, 0.44);
-    addBackShingles(addLockPts, 7, 68, 120, 0.010, 0.013, { wRoot: 0.074, wMid: 0.078, spreadDeg: 64 });
-  } else if (resolved === 'flowing_long_wave') {
-    const lanes = [-0.82, -0.62, -0.40, -0.18, 0.04, 0.26, 0.48, 0.70, 0.86];
-    lanes.forEach((xr, i) => {
-      const u = Math.abs(xr);
-      const dome = 1.0 - u * u;
-      const pts = buildSweptCrownArc({
-        xRatio: xr,
-        alpha0Deg: 40 - u * 16,
-        alpha1Deg: 215,
-        numPts: 7,
-        swayFn: (t) => Math.sin(t * Math.PI * 2.0 + i * 0.5) * 0.07 + 0.06 * dome,
-        liftFn: (t) => 0.008 + 0.022 * Math.sin(t * Math.PI) * (0.65 + 0.35 * dome),
-      });
-      const last = pts[pts.length - 1];
-      last.y -= 0.095 + dome * 0.030;
-      last.z -= 0.025;
-      addLockPts(pts, {
-        wRoot: 0.060, wMid: 0.078, wTip: 0.010, tRoot: 0.011, tMid: 0.020, tTip: 0.004,
-        flutes: 1, rings: 18, radialSegs: 12, stiffness: 0.24, mobility: 1.25, phase: i * 0.45, collidePad: 0.012,
-      });
-    });
-    for (const sign of [-1, 1]) {
-      const pts = [
-        headPoint(THREE.MathUtils.degToRad(sign * 34), THREE.MathUtils.degToRad(40), 0.014),
-        headPoint(THREE.MathUtils.degToRad(sign * 66), THREE.MathUtils.degToRad(68), 0.024),
-        headPoint(THREE.MathUtils.degToRad(sign * 88), THREE.MathUtils.degToRad(104), 0.022),
-      ];
-      pts[2].y -= 0.065;
-      pts[2].x += sign * 0.018;
-      addLockPts(pts, {
-        wRoot: 0.044, wMid: 0.056, wTip: 0.007, tRoot: 0.010, tMid: 0.016, tTip: 0.003,
-        flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.20, mobility: 1.35, phase: sign > 0 ? 0.8 : 2.3, collidePad: 0.012,
-      });
-    }
-  } else if (resolved === 'curly_afro') {
-    // Lush compact sculpted rounded curls hugging dome smoothly (no sticking-out knots or temple gaps!)
-    const ringsCfg = [
-      { phi: 16, n: 7, lift: 0.015 },
-      { phi: 38, n: 12, lift: 0.018 },
-      { phi: 62, n: 14, lift: 0.015 },
-      { phi: 88, n: 13, lift: 0.013 },
-      { phi: 112, n: 10, lift: 0.011 },
-    ];
-    let ci = 0;
-    for (const rc of ringsCfg) {
-      for (let i = 0; i < rc.n; i++) {
-        const th = (i / rc.n) * 360 + rc.phi * 1.4;
-        const normTh = ((th + 180) % 360) - 180;
-        if (rc.phi > 52 && Math.abs(normTh) < 52) continue;
-        const pts = [
-          headPoint(THREE.MathUtils.degToRad(th - 18), THREE.MathUtils.degToRad(rc.phi - 10), rc.lift * 0.65),
-          headPoint(THREE.MathUtils.degToRad(th), THREE.MathUtils.degToRad(rc.phi), rc.lift + 0.008),
-          headPoint(THREE.MathUtils.degToRad(th + 18), THREE.MathUtils.degToRad(rc.phi + 10), rc.lift * 0.65),
-        ];
-        addLockPts(pts, {
-          wRoot: 0.068, wMid: 0.088, wTip: 0.044, tRoot: 0.016, tMid: 0.024, tTip: 0.013,
-          flutes: 1, rings: 8, radialSegs: 10, stiffness: 0.72, mobility: 0.28, phase: ci++ * 0.4, collidePad: 0.008,
-        });
-      }
-    }
-  } else if (resolved === 'twin_buns' || resolved === 'top_bun' || resolved === 'high_ponytail') {
-    const lanes = 11;
-    for (let i = 0; i < lanes; i++) {
-      const xr = -0.82 + (i / (lanes - 1)) * 1.64;
-      const u = Math.abs(xr);
-      const pts = buildSweptCrownArc({
-        xRatio: xr,
-        alpha0Deg: 40 - u * 16,
-        alpha1Deg: resolved === 'top_bun' ? 120 : 185,
-        numPts: 5,
-        swayFn: (t) => (resolved === 'top_bun' ? -xr * 0.45 * t : 0),
-        liftFn: (t) => 0.008 + 0.010 * Math.sin(t * Math.PI),
-      });
-      addLockPts(pts, {
-        wRoot: 0.058, wMid: 0.068, wTip: 0.018, tRoot: 0.010, tMid: 0.016, tTip: 0.006,
-        flutes: 1, rings: 12, radialSegs: 10, stiffness: 0.54, mobility: 0.44, phase: i * 0.4, collidePad: 0.009,
-      });
-    }
-    addSideSweeps(3, 56, 0.011, 0.42);
-    addBackShingles(addLockPts, 7, 78, 120, 0.008, 0.012, { wRoot: 0.072, wMid: 0.076, spreadDeg: 62 });
-
-    const addSculptedBun = (cx, cy, cz, r) => {
-      for (let k = 0; k < 5; k++) {
-        const a0 = (k / 5) * Math.PI * 2;
-        const pts = [];
-        for (let s = 0; s < 5; s++) {
-          const ang = a0 + s * 0.58;
-          const elev = (s / 4) * 1.0 - 0.35;
-          const rad = r * (1.0 - 0.32 * Math.abs(elev));
-          pts.push(new THREE.Vector3(cx + Math.cos(ang) * rad, cy + elev * r * 0.9, cz + Math.sin(ang) * rad));
-        }
-        addLockPts(pts, {
-          wRoot: r * 0.72, wMid: r * 0.85, wTip: r * 0.25, tRoot: r * 0.36, tMid: r * 0.48, tTip: r * 0.14,
-          flutes: 1, rings: 10, radialSegs: 10, stiffness: 0.72, mobility: 0.20, phase: k, collidePad: 0.006,
-        });
-      }
-    };
-
-    if (resolved === 'twin_buns') {
-      addSculptedBun(-0.185, HEAD_YC + 0.155, -0.048, 0.056);
-      addSculptedBun(0.185, HEAD_YC + 0.155, -0.048, 0.056);
-    } else if (resolved === 'top_bun') {
-      addSculptedBun(0, HEAD_YC + HEAD_RY + 0.044, -0.048, 0.062);
-    } else {
-      for (let p = 0; p < 5; p++) {
-        const ox = (p - 2) * 0.018;
-        const pts = [
-          new THREE.Vector3(ox * 0.5, HEAD_YC + 0.125, -0.178),
-          new THREE.Vector3(ox * 1.1, HEAD_YC + 0.148, -0.258),
-          new THREE.Vector3(ox * 1.5, HEAD_YC + 0.045, -0.320),
-          new THREE.Vector3(ox * 1.2, HEAD_YC - 0.105, -0.305),
-        ];
-        addLockPts(pts, {
-          wRoot: 0.042, wMid: 0.064, wTip: 0.007, tRoot: 0.014, tMid: 0.022, tTip: 0.004,
-          flutes: 1, rings: 14, radialSegs: 10, stiffness: 0.18, mobility: 1.48, phase: p * 0.55, collidePad: 0.012,
-        });
-      }
-    }
+  if (resolved === 'toi_dome_parted') {
+    // Smooth snug cap over top & back (phi up to 108° at back, 46° at forehead with gentle M/V-arch dip at th = 0)
+    const capGeom = cachedGeom('toi_dome_parted_cap_v1', () =>
+      buildFittedScalpGeom((th) => {
+        const front = Math.max(0, Math.cos(th));
+        const back = Math.max(0, -Math.cos(th));
+        const a = Math.abs(Math.atan2(Math.sin(th), Math.cos(th)));
+        const archDip = Math.exp(-(((a - THREE.MathUtils.degToRad(26)) / THREE.MathUtils.degToRad(18)) ** 2)) * 8;
+        const centerV = Math.exp(-((a / THREE.MathUtils.degToRad(10)) ** 2)) * 5;
+        const deg = 76 - 30 * (front ** 1.15) - archDip + centerV + 32 * (back ** 1.15);
+        return THREE.MathUtils.degToRad(deg);
+      }, 0.015, 48, 12)
+    );
+    group.add(makeOutlinedPart('toi_dome_parted_cap_v1', capGeom, hairMat, outlineT * 0.72, true, inkHex));
+    return group;
   }
 
-  group.userData.hairLocks = locks;
+  if (resolved === 'toi_curly_afro') {
+    // Clean base cap (phi up to 102° at back, 48° at front) + 26 big chunky overlapping spherical puffs
+    const capGeom = cachedGeom('toi_afro_cap_v1', () =>
+      buildFittedScalpGeom((th) => {
+        const front = Math.max(0, Math.cos(th));
+        const back = Math.max(0, -Math.cos(th));
+        const deg = 74 - 26 * (front ** 1.15) + 28 * (back ** 1.15);
+        return THREE.MathUtils.degToRad(deg);
+      }, 0.014, 40, 10)
+    );
+    group.add(makeOutlinedPart('toi_afro_cap_v1', capGeom, hairMat, outlineT * 0.65, true, inkHex));
+
+    const puffSpecs = [
+      // Crown (4)
+      [0, 14, 0.076], [90, 22, 0.072], [210, 22, 0.072], [330, 22, 0.072],
+      // Upper ring (8)
+      [0, 44, 0.068], [45, 46, 0.068], [90, 48, 0.074], [135, 48, 0.074],
+      [180, 46, 0.076], [225, 48, 0.074], [270, 48, 0.074], [315, 46, 0.068],
+      // Mid sides & back (8 — face front clear)
+      [68, 72, 0.072], [102, 74, 0.074], [138, 74, 0.076], [180, 72, 0.078],
+      [222, 74, 0.076], [258, 74, 0.074], [292, 72, 0.072], [160, 88, 0.066],
+      // Lower back & temples (6)
+      [88, 96, 0.066], [122, 98, 0.070], [156, 100, 0.070],
+      [204, 100, 0.070], [238, 98, 0.070], [272, 96, 0.066],
+    ];
+    puffSpecs.forEach(([thDeg, phiDeg, rad], idx) => {
+      const key = `toi_afro_puff_${idx}`;
+      const g = cachedGeom(key, () => new THREE.SphereGeometry(rad, 14, 12));
+      const p = headPoint(THREE.MathUtils.degToRad(thDeg), THREE.MathUtils.degToRad(phiDeg), 0.022);
+      const m = makeOutlinedPart(key, g, hairMat, outlineT * 0.62, true, inkHex);
+      m.position.copy(p);
+      group.add(m);
+    });
+    return group;
+  }
+
+  if (resolved === 'toi_wavy_fringe') {
+    // Snug back cap (phi up to 106° at back) + 5 chunky rounded pillow-lobe bangs across forehead
+    const capGeom = cachedGeom('toi_wavy_cap_v1', () =>
+      buildFittedScalpGeom((th) => {
+        const front = Math.max(0, Math.cos(th));
+        const back = Math.max(0, -Math.cos(th));
+        const deg = 76 - 28 * (front ** 1.15) + 30 * (back ** 1.15);
+        return THREE.MathUtils.degToRad(deg);
+      }, 0.015, 44, 12)
+    );
+    group.add(makeOutlinedPart('toi_wavy_cap_v1', capGeom, hairMat, outlineT * 0.72, true, inkHex));
+
+    const bangThetas = [-56, -28, 0, 28, 56];
+    const bangPhis = [50, 52, 53, 52, 50];
+    bangThetas.forEach((thDeg, idx) => {
+      const key = `toi_wavy_lobe_${idx}`;
+      const g = cachedGeom(key, () => {
+        const s = new THREE.SphereGeometry(0.056, 14, 12);
+        s.scale(0.86, 1.08, 0.76);
+        return s;
+      });
+      const p = headPoint(THREE.MathUtils.degToRad(thDeg), THREE.MathUtils.degToRad(bangPhis[idx]), 0.016);
+      const m = makeOutlinedPart(key, g, hairMat, outlineT * 0.66, true, inkHex);
+      m.position.copy(p);
+      m.rotation.set(THREE.MathUtils.degToRad(-24), THREE.MathUtils.degToRad(thDeg * 0.75), 0);
+      group.add(m);
+    });
+    return group;
+  }
+
+  if (resolved === 'toi_swept_bun') {
+    // Smooth cap (phi up to 102°) + 2 thick smooth sweeping curtain bangs parted slightly off-center + large rounded bun at back crown
+    const capGeom = cachedGeom('toi_bun_cap_v1', () =>
+      buildFittedScalpGeom((th) => {
+        const front = Math.max(0, Math.cos(th));
+        const back = Math.max(0, -Math.cos(th));
+        const deg = 74 - 28 * (front ** 1.15) + 28 * (back ** 1.15);
+        return THREE.MathUtils.degToRad(deg);
+      }, 0.014, 44, 12)
+    );
+    group.add(makeOutlinedPart('toi_bun_cap_v1', capGeom, hairMat, outlineT * 0.70, true, inkHex));
+
+    // Left & right off-center sweeping curtain bangs
+    const bangDefs = [
+      { key: 'toi_bun_bang_l', th: -34, phi: 48, rz: -0.48, sx: 1.48, sy: 0.72, sz: 0.72 },
+      { key: 'toi_bun_bang_r', th: 24, phi: 49, rz: 0.42, sx: 1.62, sy: 0.74, sz: 0.72 },
+    ];
+    for (const bd of bangDefs) {
+      const g = cachedGeom(bd.key, () => {
+        const s = new THREE.SphereGeometry(0.068, 16, 12);
+        s.scale(bd.sx, bd.sy, bd.sz);
+        return s;
+      });
+      const p = headPoint(THREE.MathUtils.degToRad(bd.th), THREE.MathUtils.degToRad(bd.phi), 0.018);
+      const m = makeOutlinedPart(bd.key, g, hairMat, outlineT * 0.66, true, inkHex);
+      m.position.copy(p);
+      m.rotation.set(THREE.MathUtils.degToRad(-28), THREE.MathUtils.degToRad(bd.th * 0.65), bd.rz);
+      group.add(m);
+    }
+
+    // Large rounded bun sphere perched neatly on upper back crown (th = PI, phi ~54°)
+    const bunGeom = cachedGeom('toi_bun_sphere_v1', () => new THREE.SphereGeometry(0.092, 18, 14));
+    const bunPos = headPoint(Math.PI, THREE.MathUtils.degToRad(54), 0.064);
+    const bun = makeOutlinedPart('toi_bun_sphere_v1', bunGeom, hairMat, outlineT * 0.72, true, inkHex);
+    bun.position.copy(bunPos);
+    group.add(bun);
+    return group;
+  }
+
+  // Default / 'toi_slick_cap': super clean smooth rounded cap over top half of head (86° back, 42° forehead)
+  const capGeom = cachedGeom('toi_slick_cap_v1', () =>
+    buildFittedScalpGeom((th) => {
+      const front = Math.max(0, Math.cos(th));
+      const back = Math.max(0, -Math.cos(th));
+      const deg = 64 - 22 * (front ** 1.15) + 22 * (back ** 1.15);
+      return THREE.MathUtils.degToRad(deg);
+    }, 0.016, 48, 12)
+  );
+  group.add(makeOutlinedPart('toi_slick_cap_v1', capGeom, hairMat, outlineT * 0.72, true, inkHex));
   return group;
 }
 
@@ -2109,10 +1952,10 @@ export function createCharacter(opts = {}) {
     height = 1.74,
     shirtHex = '#565E6C',
     pantsHex = '#324B74',
-    hairHex = '#181620',
-    skinHex = '#FFF6EE',
+    hairHex = '#1D1E26',
+    skinHex = '#FFFFFF',
     shoeHex = '#2D3440',
-    hairStyle = 'hero_slick_tendrils',
+    hairStyle = 'hero_crown_tuft',
     expression = 'confident',
     hasHoodie = true,
     hasFullBeard = false,
@@ -2129,9 +1972,12 @@ export function createCharacter(opts = {}) {
   const s = height / 1.25;
   const outlineT = 0.0078;
 
+  const isWhiteSkin = String(skinHex).trim().toUpperCase() === '#FFFFFF';
   const skinMat = clayMode
     ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(skinHex), roughness: 0.56, metalness: 0.0, sheen: 0.25, sheenRoughness: 0.65 })
-    : makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.12 });
+    : isWhiteSkin
+      ? makeWhiteSkinMat()
+      : makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.12 });
   const shirtMat = clayMode ? skinMat : makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.84).getStyle();
   const pocketMat = clayMode ? skinMat : makeToonMat(pocketColor);
@@ -2232,8 +2078,8 @@ export function createCharacter(opts = {}) {
   headPivot.add(faceMesh);
 
   let hairGroup = null;
-  if (hairStyle === 'hero_slick_tendrils') {
-    hairGroup = buildSlickBackTendrilHair(hairMat, clayMode ? 0 : outlineT, inkHex);
+  if (hairStyle === 'hero_crown_tuft' || hairStyle === 'hero_slick_tendrils') {
+    hairGroup = buildHeroCrownTuftHair(hairMat, clayMode ? 0 : outlineT, inkHex);
     headPivot.add(hairGroup);
   } else if (hairStyle && hairStyle !== 'none') {
     hairGroup = buildCrowdHairGroup(hairStyle, hairMat, clayMode ? 0 : outlineT, inkHex);
