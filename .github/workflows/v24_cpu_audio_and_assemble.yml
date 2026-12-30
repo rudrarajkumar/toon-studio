@@ -9,11 +9,18 @@ on:
         default: "audition_voice_lock"
         type: choice
         options:
+          - generate_fenrir_and_mix
           - build_audio_vaults
           - free_voice_shootout
           - audition_voice_lock
           - build_plan_and_audio
           - assemble_final
+      script_path:
+        description: "Optional path to plain-text Fenrir script (blank = 30s 0% Luck API test)"
+        default: ""
+      cue_sheet:
+        description: "Optional JSON cue sheet for BGM mood zones, dead-air cuts & Foley SFX"
+        default: ""
       episode_score:
         description: "Path to .v24 episode score"
         default: "v24/episodes/ep01_zero_percent_luck.v24"
@@ -138,3 +145,55 @@ jobs:
             /tmp/audio_vaults/vault_build_summary.json
             /tmp/audio_vaults/_work/bgm/bgm_credits.txt
           retention-days: 5
+
+  generate_fenrir_and_mix:
+    if: inputs.mode == 'generate_fenrir_and_mix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install FFmpeg, faster-whisper, soundfile & Rhubarb Lip-Sync (Free CPU)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg unzip curl
+          pip install -q faster-whisper soundfile numpy
+          mkdir -p /tmp/rhubarb /tmp/audio_vaults /tmp/fenrir_raw /tmp/fenrir_mix
+          curl -fSL -o /tmp/rhubarb.zip             https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
+          unzip -qo /tmp/rhubarb.zip -d /tmp/rhubarb
+
+      - name: Download Reusable Studio BGM & CC0 Foley Vaults from assets-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/audio_vaults/bgm /tmp/audio_vaults/sfx
+          gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "bgm_moods_v1.zip" -p "sfx_foley_v1.zip" -D /tmp/audio_vaults
+          unzip -qo /tmp/audio_vaults/bgm_moods_v1.zip -d /tmp/audio_vaults/bgm
+          unzip -qo /tmp/audio_vaults/sfx_foley_v1.zip -d /tmp/audio_vaults/sfx
+
+      - name: Generate Fenrir VO via Free Google AI Studio API (GEMINI_API_KEY)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 -u v24/generate_fenrir_api.py             --script "${{ inputs.script_path }}"             --out-dir /tmp/fenrir_raw
+
+      - name: Align Words (faster-whisper) + Rhubarb Lip-Sync + Mix Studio BGM & CC0 Foley (-14 LUFS)
+        run: |
+          CUES_ARG=""
+          if [ -n "${{ inputs.cue_sheet }}" ] && [ -f "${{ inputs.cue_sheet }}" ]; then
+            CUES_ARG="--cues ${{ inputs.cue_sheet }}"
+          fi
+          python3 -u v24/sync_and_mix_v24.py             --vo /tmp/fenrir_raw/fenrir_part_*.wav             --bgm-dir /tmp/audio_vaults/bgm             --sfx-dir /tmp/audio_vaults/sfx             $CUES_ARG             --out-dir /tmp/fenrir_mix
+          ls -lh /tmp/fenrir_mix
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v24-fenrir-master-audio
+          path: |
+            /tmp/fenrir_mix/fenrir_vo_clean.wav
+            /tmp/fenrir_mix/master_audio_fenrir_en.wav
+            /tmp/fenrir_mix/vo_word_timestamps.json
+            /tmp/fenrir_mix/lipsync_24fps.json
+          retention-days: 7

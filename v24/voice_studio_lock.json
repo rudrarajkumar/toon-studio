@@ -23,5 +23,12 @@
     "tag": "assets-v1",
     "bgm_pack": "bgm_moods_v1.zip",
     "sfx_pack": "sfx_foley_v1.zip"
+  },
+  "api_automation": {
+    "secret_name": "GEMINI_API_KEY",
+    "generator_script": "v24/generate_fenrir_api.py",
+    "sync_mixer_script": "v24/sync_and_mix_v24.py",
+    "workflow": ".github/workflows/v24_cpu_audio_and_assemble.yml",
+    "workflow_mode": "generate_fenrir_and_mix"
   }
 }
