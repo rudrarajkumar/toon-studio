@@ -1,5 +1,5 @@
 {
-  "version": "2.0.0",
+  "version": "3.0.0-v24-living",
   "status": "LOCKED",
   "hero_main_v1": {
     "status": "LOCKED",
@@ -98,5 +98,45 @@
     "release_tag": "assets-v1",
     "release_asset": "kenney_nature_kit.zip",
     "usage": "Stylized trees, bushes, rocks, and greenery for city streets and courtyards"
+  },
+  "polyhaven_skies_v1": {
+    "status": "LOCKED",
+    "category": "visual_sky_hdri_2k",
+    "license": "CC0 1.0 Universal (Poly Haven)",
+    "release_tag": "assets-v1",
+    "release_asset": "polyhaven_skies_v1.zip",
+    "contents": [
+      "sky_sunny_2k.hdr",
+      "sky_storm_2k.hdr",
+      "sky_sunset_2k.hdr"
+    ]
+  },
+  "quaternius_ual_core_v1": {
+    "status": "LOCKED",
+    "category": "visual_skeletal_animations",
+    "license": "CC0 1.0 Universal (Quaternius)",
+    "release_tag": "assets-v1",
+    "release_asset": "quaternius_ual_core_v1.zip",
+    "usage": "Universal humanoid skeletal locomotion and acting clips for Blender 5.x"
+  },
+  "luck0_story_props_v1": {
+    "status": "LOCKED",
+    "category": "visual_story_props_3d",
+    "release_tag": "assets-v1",
+    "release_asset": "luck0_story_props_v1.zip",
+    "contents": [
+      "crane.glb",
+      "traffic_ai_vehicles_lowpoly.glb",
+      "pigeon.glb",
+      "umbrella.glb",
+      "soccer_ball.glb"
+    ]
+  },
+  "living_world_build_v1": {
+    "status": "LIVING_IN_PLACE_REPLACEMENT",
+    "release_tag": "library-v1",
+    "release_asset": "toon_library_v1.blend",
+    "storage_policy": "Replace older world build in place via --clobber after verification to save GitHub storage.",
+    "audio_policy": "100% tool-generated (Kokoro-82M + Rhubarb + generated mood BGM + generated Foley SFX); zero downloaded audio."
   }
 }

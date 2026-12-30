@@ -1,0 +1,167 @@
+# STRYGA V24 EPISODE 01 — "What If You Were Born With 0% Luck in a 100% Lucky World?"
+# Target: 18m 00s = 25,920 literal 24 FPS frames @ 1920x1080 (Zero Kaggle | 100% Generated 3-Layer Audio)
+
+META fps=24 res=1920x1080 title="What If You Were Born With 0% Luck in a 100% Lucky World?" world_pack="toon_library_v1.blend"
+
+# Universal Male/Female Character Morpher Cast Declarations (strictly inherits #2B164A outlines & pure white skin)
+CAST hero     base=male_univ   height=1.74 build=standard    head=round      hair=hero_white_cowlick hair_col=#FFFFFF outfit=#E03E4F pants=#222536 tag=0%
+CAST lily     base=female_univ height=1.32 build=kid_pear    head=round      hair=twin_pigtails      hair_col=#3B2820 outfit=#FFD166 pants=#FFFFFF tag=100%
+CAST mom      base=female_univ height=1.66 build=standard    head=round      hair=auburn_bun         hair_col=#6B3A2A outfit=#4FA3A5 pants=#2C363F tag=88%
+CAST victor   base=male_univ   height=1.80 build=tall_lean   head=square_jaw hair=slick_navy         hair_col=#1E2749 outfit=#243B6B pants=#181C2C tag=100%
+CAST grandpa  base=male_univ   height=1.62 build=short_round head=round      hair=elder_tufts        hair_col=#E8E2DC outfit=#6D597A pants=#353545 tag=99%
+CAST driver   base=male_univ   height=1.72 build=short_round head=round      hair=cap_short          hair_col=#3A3A48 outfit=#3A6EA5 pants=#222634 tag=92%
+CAST stranger base=male_univ   height=1.82 build=tall_lean   head=square_jaw hair=dark_swept         hair_col=#14111C outfit=#1E1E2C pants=#11111A tag=-100%
+
+# Continuous 100% Scene-Matched Generated BGM Zones (Zero Unintended Silent Gaps across f0001..f25920)
+BGM @1-1440     mood=curious_upbeat     tempo=118 key=C  energy=0.78
+BGM @1441-3120  mood=storm_climax       tempo=132 key=Dm energy=0.92
+BGM @3121-6720  mood=comedy_quirky      tempo=116 key=C  energy=0.74
+BGM @6721-10440 mood=warm_heartfelt     tempo=92  key=G  energy=0.68
+BGM @10441-14040 mood=comedy_quirky     tempo=124 key=C  energy=0.82
+BGM @14041-17760 mood=tension_rising    tempo=114 key=Am energy=0.84
+BGM @17761-21000 mood=storm_climax      tempo=134 key=Dm energy=0.95
+BGM @21001-23520 mood=bullet_time_epic  tempo=104 key=Fm energy=0.92
+BGM @23521-25200 mood=emotional_payoff  tempo=96  key=C  energy=0.86
+BGM @25201-25920 mood=dark_mystery_twist tempo=84 key=Cm energy=0.80
+
+# ================= ACT 1 (0:00 - 2:10 | f0001 - f3120): BUS SPLASH & FALLING CRANE =================
+SHOT S001 @1-72 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=HIGH_DIVE target=hero lens=28 dof=0 flare=0.45
+  ACT hero    clip=Walk_Loop pos=-2.0,0,0->0.0,0,0 expr=neutral
+  ACT grandpa clip=Idle_Loop pos=3.6,1.2,0 expr=happy
+  VO  @1-70   speaker=narrator "In this world, everyone is born with a Luck Percentage floating above their head."
+  SFX @8      kind=coin_domino_chime db=-4 note="Crisp hundred-dollar bill lands in 98% palm"
+
+SHOT S002 @73-144 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=CU_FACE target=hero lens=75 dof=2.0 flare=0.35
+  ACT hero    clip=Idle_Loop pos=0.0,0,0 expr=wide_panic
+  VO  @74-142 speaker=narrator "At ninety-nine percent, traffic lights turn green before you arrive. Yours has been stuck at zero percent since birth."
+  SFX @84     kind=pigeon_flutter db=-3 note="Pigeon locks eyes from overhead wire"
+
+SHOT S003 @145-264 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=WIDE target=hero lens=35 dof=0 flare=0.40
+  ACT hero    clip=React_Hit pos=0.0,0,0->-0.4,0,0 expr=shock
+  VEH bus01   asset=traffic_ai_vehicles_lowpoly.glb pos=-12,-3.2,0->8,-3.2,0 wheel_r=0.48
+  VO  @148-260 speaker=narrator "Every city bus splashes only you, every shoe sticks in wet cement, and ten seconds from now a falling skyscraper crane is about to prove why everyone runs away."
+  SFX @168    kind=bus_splash db=-1 note="Tidal puddle wave hits only hero"
+
+SHOT S004 @265-1440 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=TRACK target=hero lens=35 dof=0 flare=0.42
+  ACT hero    clip=Run_Loop pos=-0.4,0,0->5.0,0,0 expr=wide_panic
+  ACT grandpa clip=Wave_Loop pos=3.6,1.2,0 expr=happy
+  VO  @272-1420 speaker=narrator "Even a falling billboard misses two hundred strangers by an inch just to flatten your backpack while your zero-percent tag flashes bright red."
+  SFX @480    kind=steel_groan db=-2 note="Billboard frame twists and drops"
+  SFX @720    kind=crowd_gasp db=-3 note="Commuters jump back laughing"
+
+SHOT S005 @1441-3120 env=storm_bridge sky=sky_storm_2k.hdr cam=LOW_HERO target=hero lens=24 dof=0 flare=0.55
+  ACT hero    clip=Sprint_Loop pos=-5.0,0,0->1.5,0,0 expr=determined
+  ACT lily    clip=Idle_Panic pos=2.8,0,0 expr=shock
+  VEH bus02   asset=traffic_ai_vehicles_lowpoly.glb pos=2.8,-2.0,0 wheel_r=0.48
+  VO  @1450-3100 speaker=narrator "Fast-forward to the old suspension bridge in a freak storm. Five hundred ninety-nine-percent commuters watch their luck flicker downward as the tower crane snaps straight toward your little sister's school bus. Everyone sprints away. You sprint straight underneath. Freeze right here. To understand what happens next, rewind six months."
+  SFX @1500   kind=rain_storm db=-6 note="Storm bridge rain bed"
+  SFX @1920   kind=crane_cable_snap db=0 note="Main steel cable snaps"
+  SFX @2600   kind=thunder_boom db=-2 note="Freeze-frame thunder sting"
+
+# ================= ACT 2 (2:10 - 4:40 | f3121 - f6720): LIFE AT 0% LUCK =================
+SHOT S006 @3121-4920 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=TRACK target=hero lens=35 dof=0 flare=0.30
+  ACT hero    clip=Run_Loop pos=-6.0,0,0->0.0,0,0 expr=wide_panic
+  ACT driver  clip=Idle_Loop pos=1.4,-2.0,0 expr=neutral
+  VEH bus03   asset=traffic_ai_vehicles_lowpoly.glb pos=-4.0,-2.6,0->10.0,-2.6,0 wheel_r=0.48
+  VO  @3130-4200 speaker=narrator "Every single morning, the automatic bus doors waited patiently for ninety-five-percent kids, and snapped shut right onto your backpack strap."
+  VO  @4240-4880 speaker=driver "Sorry kid, zero percent messes up my green-light streak!"
+  SFX @3360   kind=bus_brakes db=-3 note="Bus hisses and shuts doors"
+  SFX @4600   kind=pigeon_flutter db=-4 note="Personal pigeon squad follows hero"
+
+SHOT S007 @4921-6720 env=classroom sky=sky_sunny_2k.hdr cam=OTS target=victor lens=55 dof=2.2 flare=0.25
+  ACT hero    clip=Sit_Loop pos=-2.2,0,0 expr=cringe
+  ACT victor  clip=Talk_Smug pos=1.6,0.4,0 expr=smug
+  VO  @4930-5900 speaker=narrator "In math class, desks were ranked by Luck Percentage. Your chair leg snapped the second you sat down, while hundred-percent Victor won the school raffle without even buying a ticket."
+  VO  @5940-6680 speaker=victor "Careful sitting near Zero, everyone. His bad luck might leak onto your exam scores."
+  SFX @5100   kind=chair_crack db=-1 note="Classroom chair leg breaks"
+  SFX @6100   kind=vending_clunk db=-4 note="Cafeteria vending machine jams on hero"
+
+# ================= ACT 3 (4:40 - 7:15 | f6721 - f10440): WHY LILY NEVER LEAVES =================
+SHOT S008 @6721-8640 env=mom_bakery sky=sky_sunny_2k.hdr cam=OTS target=mom lens=60 dof=2.2 flare=0.45
+  ACT mom     clip=Talk_Warm pos=1.2,0,0 expr=happy
+  ACT lily    clip=Idle_Happy pos=0.2,0.4,0 expr=sparkle_joy
+  ACT hero    clip=Idle_Shy pos=-1.1,0,0 expr=relieved
+  VO  @6730-7900 speaker=narrator "Only one person refused to cross the street when she saw your red zero: your little sister Lily, born with a blinding golden hundred percent."
+  VO  @7940-8600 speaker=lily "Hold still! If I tie this red ribbon on your wrist every morning, half of my hundred percent sticks to you!"
+  SFX @7200   kind=coin_domino_chime db=-5 note="Warm bakery bell chime"
+
+SHOT S009 @8641-10440 env=rainy_crosswalk sky=sky_storm_2k.hdr cam=ECU_PROP target=lily lens=85 dof=1.8 flare=0.40
+  ACT lily    clip=Walk_Loop pos=-1.0,0,0->2.8,0,0 expr=happy
+  ACT hero    clip=Walk_Loop pos=-2.6,0,0->1.6,0,0 expr=neutral
+  VO  @8650-10400 speaker=narrator "Neither of you noticed the tiny impossible glitch on the walk to school. Whenever Lily skipped two blocks ahead, her golden hundred dipped to ninety-nine—and snapped back to one hundred the exact second you caught up."
+  SFX @8700   kind=rain_storm db=-7 note="Soft rain tapping umbrella"
+  SFX @9600   kind=coin_domino_chime db=-3 note="99% snapping back to 100% ping"
+
+# ================= ACT 4 (7:15 - 9:45 | f10441 - f14040): THE 100% CHAMPION'S BET =================
+SHOT S010 @10441-12240 env=school_gym sky=sky_sunny_2k.hdr cam=WIDE target=victor lens=35 dof=0 flare=0.45
+  ACT victor  clip=Point_Mock pos=2.2,0,0 expr=smug
+  ACT hero    clip=Idle_Brace pos=-1.8,0,0 expr=determined
+  ACT lily    clip=Cheer_Loop pos=-3.4,1.6,0 expr=sparkle_joy
+  VO  @10450-11400 speaker=victor "Sixty seconds on live TV, Zero! Survive my obstacle course without tripping and I pay your mom's bakery rent for a whole year!"
+  VO  @11440-12200 speaker=hero "Deal. Keep your checkbook ready, Victor."
+  SFX @10600  kind=crowd_gasp db=-2 note="Gym bleachers erupt"
+
+SHOT S011 @12241-14040 env=school_gym sky=sky_sunny_2k.hdr cam=TRACK target=hero lens=32 dof=0 flare=0.55
+  ACT hero    clip=Dive_Save pos=-1.8,0,0->-3.0,1.2,0 expr=wide_panic
+  ACT victor  clip=Fall_Flat pos=2.2,0,0->1.6,-0.4,0 expr=shock
+  VO  @12250-13400 speaker=narrator "Chaos explodes in three seconds. Sprinklers burst, a stray soccer ball ricochets off three lockers, and an overhead spotlight rig shears loose straight toward Lily in the bleachers."
+  VO  @13440-14000 speaker=narrator "You dive blindly, trip on your own shoelace, accidentally kick a mop bucket into the scoreboard, deflect the steel rig millimeters from Lily—and drop Victor face-first into his own trophy cake."
+  SFX @12500  kind=soccer_ricochet db=-1 note="Soccer ball triple ricochet"
+  SFX @12960  kind=steel_groan db=-1 note="Light rig breaks loose"
+  SFX @13680  kind=cake_splat db=0 note="Victor lands in trophy cake"
+
+# ================= ACT 5 (9:45 - 12:20 | f14041 - f17760): THE HOSPITAL BRACELET SECRET =================
+SHOT S012 @14041-15840 env=mom_bakery sky=sky_storm_2k.hdr cam=CU_FACE target=mom lens=75 dof=2.0 flare=0.35
+  ACT mom     clip=React_Shock pos=0.6,0,0 expr=shock
+  VO  @14050-15050 speaker=narrator "Watching the TV replay in her bakery, your mother drops her flour bowl and pulls out a faded hospital bracelet from the night Lily was born."
+  VO  @15090-15800 speaker=mom "No... he's starting to pull too hard. If he absorbs a whole bridge, it will crush him."
+  SFX @14200  kind=chair_crack db=-3 note="Ceramic flour bowl shatters"
+
+SHOT S013 @15841-17760 env=storm_bridge sky=sky_storm_2k.hdr cam=HIGH_DIVE target=victor lens=28 dof=0 flare=0.45
+  ACT victor  clip=Run_Panic pos=4.0,0,0->6.5,0,0 expr=wide_panic
+  ACT lily    clip=Idle_Panic pos=0.5,0,0 expr=shock
+  VEH bus04   asset=traffic_ai_vehicles_lowpoly.glb pos=-6.0,-2.0,0->0.5,-2.0,0 wheel_r=0.48
+  VO  @15850-17720 speaker=narrator "Blaming you for breaking his streak, Victor hacks the storm safety gates to force a rematch—accidentally trapping Lily's yellow school bus right beneath the swaying tower crane."
+  SFX @16000  kind=rain_storm db=-5 note="Storm wind & rain intensifies"
+  SFX @16900  kind=bus_brakes db=-1 note="School bus skids to a halt under crane"
+
+# ================= ACT 6 (12:20 - 14:35 | f17761 - f21000): BRIDGE COLLAPSE & GOLDEN THREADS =================
+SHOT S014 @17761-19440 env=storm_bridge sky=sky_storm_2k.hdr cam=LOW_HERO target=hero lens=24 dof=0 flare=0.65
+  ACT hero    clip=Sprint_Loop pos=-4.5,0,0->0.2,0,0 expr=wide_panic
+  ACT lily    clip=Wave_Panic pos=0.8,0,0 expr=shock
+  VO  @17770-18650 speaker=hero "Come on! Just once in my entire life, give me one percent of luck!"
+  VO  @18690-19400 speaker=narrator "The twenty-ton steel boom plummets toward the bus roof—and time itself cracks open."
+  SFX @18100  kind=crane_cable_snap db=0 note="Final crane hoist snaps"
+  SFX @18900  kind=thunder_boom db=0 note="Lightning illuminates bridge"
+
+SHOT S015 @19441-21000 env=storm_bridge sky=sky_storm_2k.hdr cam=POV target=hero lens=28 dof=2.4 flare=0.88
+  ACT hero    clip=Idle_Awe pos=0.2,0,0 expr=shock
+  VO  @19450-20960 speaker=narrator "For the first time ever, you see invisible golden threads pouring out of your chest into Lily, your mother, your neighbors, and every child on that bus. You were never unlucky. Your body has been draining one hundred percent of your own luck every second to shield everyone you love."
+  SFX @19500  kind=golden_threads_hum db=-1 note="Harmonic golden thread resonance"
+
+# ================= ACT 7 (14:35 - 17:30 | f21001 - f25200): ONE SECOND OF 1,000% & TRUE NAME =================
+SHOT S016 @21001-23520 env=storm_bridge sky=sky_storm_2k.hdr cam=ECU_PROP target=hero lens=85 dof=1.8 flare=0.92
+  ACT hero    clip=Point_Aim pos=0.2,0,0->0.6,0,0 expr=determined
+  VEH truck01 asset=traffic_ai_vehicles_lowpoly.glb pos=-10.0,-3.4,0->0.4,-3.4,0 wheel_r=0.50
+  VO  @21010-22400 speaker=narrator "So you stop fighting your bad luck—and aim it on purpose. Your counter overflows past one hundred into blinding gold: one thousand percent."
+  VO  @22440-23480 speaker=narrator "A dropped coin flips into a gear, a loose tire ricochets off the guardrail, and the twenty-ton crane swings cleanly into the river while you land softly inside a passing mattress truck."
+  SFX @21300  kind=coin_domino_chime db=0 note="1,000% overflow chime cascade"
+  SFX @22200  kind=steel_groan db=-1 note="Crane beam swings away cleanly"
+  SFX @23100  kind=bus_splash db=-1 note="Beam splashes safely into river"
+
+SHOT S017 @23521-25200 env=mom_bakery sky=sky_sunny_2k.hdr cam=OTS target=mom lens=60 dof=2.2 flare=0.55
+  ACT mom     clip=Hug_Warm pos=0.5,0,0 expr=relieved
+  ACT hero    clip=Hug_Warm pos=-0.3,0,0 expr=sparkle_joy
+  ACT lily    clip=Cheer_Loop pos=1.2,0,0 expr=sparkle_joy
+  VO  @23530-24450 speaker=mom "Lily was born fragile with zero percent. The second baby-you held her tiny hand in the hospital, your numbers swapped so she could survive."
+  VO  @24490-25160 speaker=narrator "The next morning, the school bus stops for you, the pigeons rest calmly on your shoulder, and the entire class finally calls you by your real name."
+  SFX @24700  kind=pigeon_flutter db=-5 note="Gentle pigeon lands on shoulder"
+
+# ================= ACT 8 (17:30 - 18:00 | f25201 - f25920): THE MAN WITH -100% (BINGE LOOP) =================
+SHOT S018 @25201-25920 env=sunset_crosswalk sky=sky_sunset_2k.hdr cam=CU_FACE target=stranger lens=78 dof=2.0 flare=0.72
+  ACT stranger clip=Walk_Slow pos=3.0,0,0->0.8,0,0 expr=smug
+  ACT hero     clip=Idle_Alert pos=-2.4,0,0 expr=shock
+  VO  @25210-25620 speaker=narrator "Across the sunset crosswalk, a man in a dark coat walks under a falling flowerpot that shatters mid-air as three streetlamps explode behind him. Above his head pulses black: minus one hundred percent."
+  VO  @25640-25900 speaker=stranger "You give yours away. Wait until you see what happens when someone takes it."
+  SFX @25360  kind=streetlamp_burst db=0 note="Three streetlamps burst behind stranger"
+  SFX @25860  kind=glitch_sting db=0 note="Black -100% binge-loop cliffhanger sting"
