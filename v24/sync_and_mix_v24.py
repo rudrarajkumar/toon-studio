@@ -47,8 +47,17 @@ def load_and_trim_vo(paths: list[Path], out_vo: Path) -> float:
 
 def align_words_faster_whisper(vo_wav: Path, fps: int) -> list[dict]:
     from faster_whisper import WhisperModel
+    tmp_16k = vo_wav.with_name("_vo_16k.wav")
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(vo_wav), "-ar", "16000", "-ac", "1", str(tmp_16k)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+    audio_16k, _ = sf.read(str(tmp_16k), dtype="float32")
+    tmp_16k.unlink(missing_ok=True)
+    if audio_16k.ndim > 1:
+        audio_16k = audio_16k.mean(axis=-1)
     model = WhisperModel("base.en", device="cpu", compute_type="int8")
-    segments, _ = model.transcribe(str(vo_wav), word_timestamps=True, vad_filter=False)
+    segments, _ = model.transcribe(audio_16k, word_timestamps=True, vad_filter=False)
     words = []
     for seg in segments:
         for w in (seg.words or []):
