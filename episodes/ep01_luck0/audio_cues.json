@@ -1,0 +1,42 @@
+{
+  "episode": "ep01_luck0",
+  "title": "What If You Were Born With 0% Luck?",
+  "bgmZones": [
+    {"name": "act1_curse",       "mood": "curious_upbeat",     "startSec": 0.0,   "gain": 0.36},
+    {"name": "act2_dodge",       "mood": "comedy_quirky",      "startWord": "crashes",    "occurrence": 0, "offsetSec": 0.4,  "fallbackRatio": 0.14, "gain": 0.34},
+    {"name": "act3_school",      "mood": "curious_upbeat",     "startWord": "homeroom",   "occurrence": 0, "offsetSec": -0.5, "fallbackRatio": 0.25, "gain": 0.34},
+    {"name": "act4_watchmaker",  "mood": "warm_heartfelt",     "startWord": "watchmaker", "occurrence": 0, "offsetSec": -0.4, "fallbackRatio": 0.38, "gain": 0.34},
+    {"name": "act4_secret",      "mood": "dark_mystery_twist", "startWord": "blinds",     "occurrence": 0, "offsetSec": -0.3, "fallbackRatio": 0.49, "gain": 0.36},
+    {"name": "act5_invitation",  "mood": "tension_rising",     "startWord": "sedans",     "occurrence": 0, "offsetSec": -0.4, "fallbackRatio": 0.54, "gain": 0.35},
+    {"name": "act6_heist",       "mood": "comedy_quirky",      "startWord": "marbles",    "occurrence": 0, "offsetSec": -0.5, "fallbackRatio": 0.65, "gain": 0.35},
+    {"name": "act7_spire",       "mood": "storm_climax",       "startWord": "turbine",    "occurrence": 0, "offsetSec": -0.4, "fallbackRatio": 0.77, "gain": 0.37},
+    {"name": "act8_sprint",      "mood": "bullet_time_epic",   "startWord": "overloads",  "occurrence": 0, "offsetSec": -0.3, "fallbackRatio": 0.87, "gain": 0.38},
+    {"name": "act8_payoff",      "mood": "emotional_payoff",   "startWord": "fades",      "occurrence": 0, "offsetSec": -0.4, "fallbackRatio": 0.93, "gain": 0.36}
+  ],
+  "deadAirCuts": [
+    {"name": "crane_cable_freeze",  "onWord": "snaps",   "occurrence": 0, "offsetSec": 0.0,  "durationSec": 1.35, "fallbackRatio": 0.13},
+    {"name": "subject_zero_reveal", "onWord": "drained", "occurrence": 0, "offsetSec": -0.2, "durationSec": 1.45, "fallbackRatio": 0.82}
+  ],
+  "sfxCues": [
+    {"kind": "pop_ui_number",   "onWord": "percentage", "occurrence": 0, "offsetSec": 0.0,  "gainDb": -8.0},
+    {"kind": "bus_splash",      "onWord": "puddle",     "occurrence": 0, "offsetSec": 0.05, "gainDb": -5.0},
+    {"kind": "error_buzz",      "onWord": "wrapper",    "occurrence": 0, "offsetSec": -0.1, "gainDb": -7.0},
+    {"kind": "coin_chime",      "onWord": "ribbon",     "occurrence": 0, "offsetSec": 0.0,  "gainDb": -8.0},
+    {"kind": "cable_snap",      "onWord": "snaps",      "occurrence": 0, "offsetSec": -0.05,"gainDb": -4.0},
+    {"kind": "crane_crash",     "onWord": "crashes",    "occurrence": 0, "offsetSec": 0.0,  "gainDb": -4.0},
+    {"kind": "bus_splash",      "onWord": "geyser",     "occurrence": 0, "offsetSec": 0.0,  "gainDb": -5.0},
+    {"kind": "thud_impact",     "onWord": "collapses",  "occurrence": 0, "offsetSec": 0.0,  "gainDb": -6.0},
+    {"kind": "error_buzz",      "onWord": "sprinkler",  "occurrence": 0, "offsetSec": 0.0,  "gainDb": -7.0},
+    {"kind": "door_creak",      "onWord": "jingling",   "occurrence": 0, "offsetSec": 0.0,  "gainDb": -7.0},
+    {"kind": "whip_pan_whoosh", "onWord": "whistles",   "occurrence": 0, "offsetSec": 0.0,  "gainDb": -6.0},
+    {"kind": "heartbeat_thump", "onWord": "stomach",    "occurrence": 0, "offsetSec": 0.0,  "gainDb": -6.0},
+    {"kind": "door_creak",      "onWord": "click",      "occurrence": 0, "offsetSec": 0.0,  "gainDb": -7.0},
+    {"kind": "thud_impact",     "onWord": "gloop",      "occurrence": 0, "offsetSec": -0.1, "gainDb": -5.0},
+    {"kind": "footsteps_run",   "onWord": "marbles",    "occurrence": 1, "offsetSec": 0.0,  "gainDb": -6.0},
+    {"kind": "shatter",         "onWord": "sparks",     "occurrence": 1, "offsetSec": 0.0,  "gainDb": -6.0},
+    {"kind": "cable_snap",      "onWord": "lasso",      "occurrence": 0, "offsetSec": 0.0,  "gainDb": -5.0},
+    {"kind": "crane_crash",     "onWord": "shatters",   "occurrence": 0, "offsetSec": 0.0,  "gainDb": -3.5},
+    {"kind": "pop_ui_number",   "onWord": "fades",      "occurrence": 0, "offsetSec": 0.1,  "gainDb": -7.0},
+    {"kind": "bus_splash",      "onWord": "splashes",   "occurrence": 0, "offsetSec": 0.0,  "gainDb": -5.5}
+  ]
+}

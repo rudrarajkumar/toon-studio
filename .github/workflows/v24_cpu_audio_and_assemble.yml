@@ -18,6 +18,9 @@ on:
       script_path:
         description: "Optional path to plain-text Fenrir script (blank = 30s 0% Luck API test)"
         default: ""
+      release_tag:
+        description: "Optional GitHub Release tag to archive lossless episode audio (e.g. ep01-audio-v1)"
+        default: ""
       cue_sheet:
         description: "Optional JSON cue sheet for BGM mood zones, dead-air cuts & Foley SFX"
         default: ""
@@ -194,12 +197,21 @@ jobs:
           python3 -u v24/sync_and_mix_v24.py             --vo /tmp/fenrir_raw/fenrir_part_*.wav             --bgm-dir /tmp/audio_vaults/bgm             --sfx-dir /tmp/audio_vaults/sfx             $CUES_ARG             --out-dir /tmp/fenrir_mix
           ls -lh /tmp/fenrir_mix
 
+      - name: Archive Lossless Episode Master & 24 FPS Timestamps to GitHub Release (Optional)
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.release_tag }}"
+          gh release view "$TAG" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1 ||             gh release create "$TAG" -R "${GITHUB_REPOSITORY}" --title "Episode Audio Master ($TAG)" --notes "Automated INR 0.00 Fenrir + faster-whisper + Rhubarb + studio BGM/SFX master."
+          gh release upload "$TAG"             /tmp/fenrir_mix/master_audio_fenrir_en.wav             /tmp/fenrir_mix/master_audio_fenrir_en.mp3             /tmp/fenrir_mix/fenrir_vo_clean.wav             /tmp/fenrir_mix/vo_word_timestamps.json             /tmp/fenrir_mix/lipsync_24fps.json             /tmp/fenrir_mix/audio_sync_summary.json             -R "${GITHUB_REPOSITORY}" --clobber
+
       - uses: actions/upload-artifact@v4
         with:
-          name: v24-fenrir-master-audio
+          name: v24-fenrir-tablet-preview
           path: |
-            /tmp/fenrir_mix/fenrir_vo_clean.wav
-            /tmp/fenrir_mix/master_audio_fenrir_en.wav
+            /tmp/fenrir_mix/master_audio_fenrir_en.mp3
             /tmp/fenrir_mix/vo_word_timestamps.json
             /tmp/fenrir_mix/lipsync_24fps.json
+            /tmp/fenrir_mix/audio_sync_summary.json
           retention-days: 7

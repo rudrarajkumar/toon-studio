@@ -27,7 +27,7 @@ DEFAULT_TEST_SCRIPT = (
 )
 
 
-def split_into_chunks(text: str, max_words: int = 1200) -> list[str]:
+def split_into_chunks(text: str, max_words: int = 900) -> list[str]:
     paras = [p.strip() for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
     chunks, buf, count = [], [], 0
     for para in paras:
@@ -71,7 +71,7 @@ def call_gemini_tts(api_key: str, model: str, speaker: str, style: str, text: st
         headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=240) as resp:
+    with urllib.request.urlopen(req, timeout=300) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     for cand in data.get("candidates", []):
         for part in cand.get("content", {}).get("parts", []):
@@ -136,7 +136,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--script", default="")
     ap.add_argument("--out-dir", required=True)
-    ap.add_argument("--max-words", type=int, default=1200)
+    ap.add_argument("--max-words", type=int, default=900)
     args = ap.parse_args()
 
     api_key = os.environ.get("GEMINI_API_KEY", "").strip()
@@ -164,7 +164,7 @@ def main():
         synthesize_chunk_resilient(api_key, models, speaker, style, chunk, wav_p)
         part_files.append(str(wav_p))
         if i < len(chunks):
-            time.sleep(13)
+            time.sleep(15)
 
     (out_dir / "fenrir_parts.json").write_text(json.dumps({"parts": part_files, "speaker": speaker}, indent=2), encoding="utf-8")
     print(f"[FENRIR-API] ALL DONE: {len(part_files)} chunk WAV(s) ready in {out_dir}", flush=True)

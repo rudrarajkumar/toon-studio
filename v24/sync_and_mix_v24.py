@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """
 Stryga V24 Audio-First Sync & Studio Mixer (100% Free GitHub CPU).
-Takes 1 or more Fenrir voiceover WAV/MP3 files (from Gemini 3.8 Flash TTS):
-  1. Stitches cleanly with NumPy outer-edge trimming (NEVER chops mid-sentence).
-  2. Runs faster-whisper (word_timestamps=True) -> vo_word_timestamps.json (exact 24 FPS frames).
+  1. Stitches Fenrir VO parts with NumPy outer-edge trimming (never chops sentences).
+  2. Runs faster-whisper on 16kHz float32 NumPy array (PyAV bypassed) -> vo_word_timestamps.json.
   3. Runs Rhubarb Lip-Sync CLI -> lipsync_24fps.json.
-  4. Mixes real studio BGM from bgm_moods_v1.zip (with mood crossfades, sidechain ducking
-     at -22 dB under Fenrir, and hard 0 dB dead-air silence on scripted freeze beats)
-     + real CC0 Foley from sfx_foley_v1.zip (with 2.4 kHz vocal-pocket EQ dip) -> -14 LUFS WAV.
+  4. Resolves word-anchored BGM mood zones, click-free 0 dB dead-air freeze cuts, and
+     CC0 physical Foley SFX -> masters lossless WAV (-14 LUFS) + 192k MP3 preview.
 """
 import argparse
 import json
@@ -89,24 +87,69 @@ def run_rhubarb_full(rhubarb_bin: Path, vo_wav: Path, fps: int) -> list[dict]:
     return [{"frame": int(round(c["start"] * fps)) + 1, "shape": c["value"]} for c in data.get("mouthCues", [])]
 
 
-def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, total_dur: float, out_bgm: Path):
-    """Builds continuous crossfaded studio BGM bed with hard 0 dB dead-air cutouts."""
+def resolve_word_sec(words: list[dict], target_word: str, occ: int, offset: float, fallback_ratio: float | None, total_dur: float) -> tuple[float | None, str]:
+    key = "".join(ch for ch in (target_word or "").lower() if ch.isalnum())
+    if not key:
+        return (None, "empty")
+    exact = [w["startSec"] for w in words if w["clean"] == key]
+    if occ < len(exact):
+        return (max(0.0, min(total_dur, exact[occ] + offset)), "exact")
+    fuzzy = [w["startSec"] for w in words if w["clean"].startswith(key[:5]) or key.startswith(w["clean"][:5]) and len(w["clean"]) >= 4]
+    if occ < len(fuzzy):
+        return (max(0.0, min(total_dur, fuzzy[occ] + offset)), "fuzzy")
+    if fallback_ratio is not None:
+        return (max(0.0, min(total_dur, float(fallback_ratio) * total_dur)), "fallback_ratio")
+    return (None, "missed")
+
+
+def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, words: list[dict], total_dur: float, fps: int, out_bgm: Path) -> tuple[list[dict], list[dict]]:
     n_total = int(math.ceil(total_dur * SR))
     bed = np.zeros((n_total, 2), dtype=np.float32)
-    zones = cue_sheet.get("bgmZones") or [{"startSec": 0.0, "endSec": total_dur, "mood": "curious_upbeat"}]
+    raw_zones = cue_sheet.get("bgmZones") or [{"name": "default", "startSec": 0.0, "endSec": total_dur, "mood": "curious_upbeat"}]
 
-    for z in zones:
-        s0 = max(0, int(round(float(z["startSec"]) * SR)))
-        s1 = min(n_total, int(round(float(z.get("endSec", total_dur)) * SR)))
+    resolved_zones = []
+    for z in raw_zones:
+        if z.get("startSec") is not None:
+            st, how = float(z["startSec"]), "explicit_sec"
+        else:
+            st, how = resolve_word_sec(words, z.get("startWord", ""), int(z.get("occurrence", 0)), float(z.get("offsetSec", 0.0)), z.get("fallbackRatio"), total_dur)
+            if st is None:
+                continue
+        resolved_zones.append({
+            "name": z.get("name", z.get("mood", "zone")),
+            "mood": z.get("mood", "curious_upbeat"),
+            "startSec": round(st, 3),
+            "startFrame": int(round(st * fps)) + 1,
+            "gain": float(z.get("gain", 0.36)),
+            "match": how,
+            "explicitEndSec": z.get("endSec"),
+        })
+
+    resolved_zones.sort(key=lambda x: x["startSec"])
+    if resolved_zones and resolved_zones[0]["startSec"] > 0.0:
+        resolved_zones[0]["startSec"] = 0.0
+        resolved_zones[0]["startFrame"] = 1
+
+    for i, rz in enumerate(resolved_zones):
+        if rz["explicitEndSec"] is not None:
+            end_s = float(rz["explicitEndSec"])
+        elif i + 1 < len(resolved_zones):
+            end_s = resolved_zones[i + 1]["startSec"] + 1.1  # 1.1s smooth crossfade overlap
+        else:
+            end_s = total_dur
+        rz["endSec"] = round(min(total_dur, max(rz["startSec"] + 0.5, end_s)), 3)
+        rz.pop("explicitEndSec", None)
+
+        s0 = max(0, int(round(rz["startSec"] * SR)))
+        s1 = min(n_total, int(round(rz["endSec"] * SR)))
         if s1 <= s0:
             continue
-        mood = z.get("mood", "curious_upbeat")
-        src = bgm_dir / f"{mood}.mp3"
+        src = bgm_dir / f"{rz['mood']}.mp3"
         if not src.is_file():
             src = next(bgm_dir.glob("*.mp3"), None)
         if not src:
             continue
-        tmp = out_bgm.with_name(f"_bgm_{mood}.wav")
+        tmp = out_bgm.with_name(f"_bgm_{i}_{rz['mood']}.wav")
         seg_dur = (s1 - s0) / float(SR)
         subprocess.run(
             ["ffmpeg", "-y", "-stream_loop", "-1", "-i", str(src), "-t", f"{seg_dur:.3f}", "-ar", str(SR), "-ac", "2", str(tmp)],
@@ -118,42 +161,56 @@ def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, total_dur: float, out_bgm: Pat
             arr = np.stack([arr, arr], axis=-1)
         L = min(len(arr), s1 - s0)
         seg = arr[:L].copy()
-        fade = min(int(1.2 * SR), L // 4)
+        fade = min(int(1.1 * SR), L // 4)
         if fade > 0:
             ramp = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
-            seg[:fade] *= ramp
+            if i > 0:
+                seg[:fade] *= ramp
             seg[-fade:] *= ramp[::-1]
-        bed[s0:s0 + L] += seg * float(z.get("gain", 0.36))
+        bed[s0:s0 + L] += seg * rz["gain"]
 
-    # Apply hard 0 dB dead-air silence cuts on scripted freeze/twist beats
+    resolved_cuts = []
+    ramp_n = int(0.04 * SR)
     for cut in cue_sheet.get("deadAirCuts", []):
-        c0 = max(0, int(round(float(cut["startSec"]) * SR)))
-        c1 = min(n_total, int(round(float(cut["endSec"]) * SR)))
+        if cut.get("startSec") is not None and cut.get("endSec") is not None:
+            c0_s, c1_s, how = float(cut["startSec"]), float(cut["endSec"]), "explicit_sec"
+        else:
+            c0_s, how = resolve_word_sec(words, cut.get("onWord", ""), int(cut.get("occurrence", 0)), float(cut.get("offsetSec", 0.0)), cut.get("fallbackRatio"), total_dur)
+            if c0_s is None:
+                continue
+            c1_s = min(total_dur, c0_s + float(cut.get("durationSec", 1.25)))
+        c0 = max(0, int(round(c0_s * SR)))
+        c1 = min(n_total, int(round(c1_s * SR)))
         if c1 > c0:
+            if c0 >= ramp_n:
+                bed[c0 - ramp_n:c0] *= np.linspace(1.0, 0.0, ramp_n, dtype=np.float32)[:, None]
             bed[c0:c1] = 0.0
+            if c1 + ramp_n <= n_total:
+                bed[c1:c1 + ramp_n] *= np.linspace(0.0, 1.0, ramp_n, dtype=np.float32)[:, None]
+            resolved_cuts.append({
+                "name": cut.get("name", "dead_air"),
+                "startSec": round(c0_s, 3),
+                "endSec": round(c1_s, 3),
+                "startFrame": int(round(c0_s * fps)) + 1,
+                "match": how,
+            })
 
     sf.write(str(out_bgm), np.clip(bed, -0.95, 0.95), SR, subtype="PCM_16")
+    return resolved_zones, resolved_cuts
 
 
-def build_sfx_stem(sfx_dir: Path, cue_sheet: dict, words: list[dict], total_dur: float, out_sfx: Path):
-    """Places real CC0 Foley clips cleanly at exact word timestamps or second marks."""
+def build_sfx_stem(sfx_dir: Path, cue_sheet: dict, words: list[dict], total_dur: float, fps: int, out_sfx: Path) -> list[dict]:
     manifest = json.loads((sfx_dir / "sfx_manifest.json").read_text(encoding="utf-8"))
     aliases = manifest.get("aliases", {})
     n_total = int(math.ceil(total_dur * SR))
     stem = np.zeros((n_total, 2), dtype=np.float32)
-
-    word_lookup = {}
-    for w in words:
-        word_lookup.setdefault(w["clean"], []).append(w["startSec"])
+    placed = []
 
     for sx in cue_sheet.get("sfxCues", []):
-        at_sec = sx.get("atSec")
-        if at_sec is None and sx.get("onWord"):
-            key = "".join(ch for ch in sx["onWord"].lower() if ch.isalnum())
-            occ = int(sx.get("occurrence", 0))
-            hits = word_lookup.get(key, [])
-            if occ < len(hits):
-                at_sec = hits[occ] + float(sx.get("offsetSec", 0.0))
+        if sx.get("atSec") is not None:
+            at_sec, how = float(sx["atSec"]), "explicit_sec"
+        else:
+            at_sec, how = resolve_word_sec(words, sx.get("onWord", ""), int(sx.get("occurrence", 0)), float(sx.get("offsetSec", 0.0)), sx.get("fallbackRatio"), total_dur)
         if at_sec is None:
             continue
         rel = aliases.get(sx.get("kind", ""), "")
@@ -170,20 +227,28 @@ def build_sfx_stem(sfx_dir: Path, cue_sheet: dict, words: list[dict], total_dur:
         if arr.ndim == 1:
             arr = np.stack([arr, arr], axis=-1)
         gain = 10.0 ** (float(sx.get("gainDb", -6.0)) / 20.0)
-        s0 = max(0, int(round(float(at_sec) * SR)))
+        s0 = max(0, int(round(at_sec * SR)))
         L = min(len(arr), n_total - s0)
         if L > 0:
             stem[s0:s0 + L] += arr[:L] * gain
+            placed.append({
+                "kind": sx.get("kind"),
+                "word": sx.get("onWord", ""),
+                "atSec": round(at_sec, 3),
+                "frame": int(round(at_sec * fps)) + 1,
+                "match": how,
+            })
 
     sf.write(str(out_sfx), np.clip(stem, -0.95, 0.95), SR, subtype="PCM_16")
+    return placed
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--vo", nargs="+", required=True, help="1 or more Fenrir VO wav/mp3 files in order")
+    ap.add_argument("--vo", nargs="+", required=True)
     ap.add_argument("--bgm-dir", required=True)
     ap.add_argument("--sfx-dir", required=True)
-    ap.add_argument("--cues", default="", help="Optional JSON cue sheet for bgmZones, deadAirCuts & sfxCues")
+    ap.add_argument("--cues", default="")
     ap.add_argument("--rhubarb", default="/tmp/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb")
     ap.add_argument("--fps", type=int, default=24)
     ap.add_argument("--out-dir", required=True)
@@ -201,7 +266,7 @@ def main():
         json.dumps({"fps": args.fps, "durationSec": round(total_dur, 3), "totalFrames": total_frames, "words": words}, indent=2),
         encoding="utf-8",
     )
-    print(f"[SYNC] Aligned {len(words)} words to exact 24 FPS frames.", flush=True)
+    print(f"[SYNC] Aligned {len(words)} words to exact {args.fps} FPS frames.", flush=True)
 
     lipsync = run_rhubarb_full(Path(args.rhubarb), vo_clean, args.fps)
     (out_dir / "lipsync_24fps.json").write_text(json.dumps({"narrator": lipsync}, indent=2), encoding="utf-8")
@@ -209,11 +274,11 @@ def main():
     cue_sheet = json.loads(Path(args.cues).read_text(encoding="utf-8")) if args.cues and Path(args.cues).is_file() else {}
     bgm_bed = out_dir / "bgm_bed.wav"
     sfx_stem = out_dir / "sfx_stem.wav"
-    build_bgm_bed(Path(args.bgm_dir), cue_sheet, total_dur, bgm_bed)
-    build_sfx_stem(Path(args.sfx_dir), cue_sheet, words, total_dur, sfx_stem)
+    zones, cuts = build_bgm_bed(Path(args.bgm_dir), cue_sheet, words, total_dur, args.fps, bgm_bed)
+    sfx_placed = build_sfx_stem(Path(args.sfx_dir), cue_sheet, words, total_dur, args.fps, sfx_stem)
 
-    # Final YouTube -14 LUFS master: sidechain-duck BGM (-22 dB) + dip 2.4kHz vocal pocket on SFX
-    master = out_dir / "master_audio_fenrir_en.wav"
+    master_wav = out_dir / "master_audio_fenrir_en.wav"
+    master_mp3 = out_dir / "master_audio_fenrir_en.mp3"
     subprocess.run([
         "ffmpeg", "-y",
         "-i", str(bgm_bed), "-i", str(vo_clean), "-i", str(sfx_stem),
@@ -222,9 +287,27 @@ def main():
         "[0:a][v_sc]sidechaincompress=threshold=0.015:ratio=9:attack=15:release=350:makeup=1.0,volume=0.35[bgm_d];"
         "[2:a]equalizer=f=2400:t=q:w=1.2:g=-4.0,volume=0.80[sfx_eq];"
         "[v_mix][bgm_d][sfx_eq]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=9[outa]",
-        "-map", "[outa]", "-ar", str(SR), "-ac", "2", str(master),
+        "-map", "[outa]", "-ar", str(SR), "-ac", "2", str(master_wav),
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print(f"[MASTER] Ready: {master.name} ({total_dur:.2f}s @ -14 LUFS)", flush=True)
+
+    subprocess.run(
+        ["ffmpeg", "-y", "-i", str(master_wav), "-b:a", "192k", str(master_mp3)],
+        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+    summary = {
+        "durationSec": round(total_dur, 2),
+        "durationMin": round(total_dur / 60.0, 2),
+        "totalFrames24fps": total_frames,
+        "wordsAligned": len(words),
+        "lipsyncCues": len(lipsync),
+        "bgmZones": zones,
+        "deadAirCuts": cuts,
+        "sfxPlaced": len(sfx_placed),
+        "sfxDetails": sfx_placed,
+    }
+    (out_dir / "audio_sync_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
+    print(f"[MASTER] Ready: {master_wav.name} & {master_mp3.name} ({total_dur/60:.2f} min @ -14 LUFS)", flush=True)
 
 
 if __name__ == "__main__":
