@@ -24,7 +24,7 @@ const FACE_CAL_PANELS = [
   // Row 3
   { preset: 'sad_quiet', overrides: {}, label: 'sad_quiet' },
   { preset: 'relieved', overrides: {}, label: 'relieved' },
-  { preset: 'wide_panic', overrides: { viseme: 'vis_A' }, label: 'vis_A (on wide_panic)' },
+  { preset: 'wide_panic', overrides: { viseme: 'vis_A', blush: true }, label: 'vis_A (on wide_panic)' },
   { preset: 'shock', overrides: { viseme: 'vis_O' }, label: 'vis_O (on shock)' },
 ];
 

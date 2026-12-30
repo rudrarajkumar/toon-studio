@@ -1420,12 +1420,92 @@ function buildHeroCrownTuftHair(hairMat, outlineT, inkHex = INK_HEX) {
   return group;
 }
 
+function createCurvedTuftGeometry(length, baseRadius, bendX, bendZ, segsLen = 14, segsRad = 14) {
+  const positions = [];
+  const indices = [];
+  const ref = new THREE.Vector3(0, 0, 1);
+
+  for (let i = 0; i <= segsLen; i++) {
+    const u = i / segsLen;
+    const cx = bendX * u * u;
+    const cy = length * u;
+    const cz = bendZ * u * u;
+
+    const tx = 2 * bendX * u;
+    const ty = length;
+    const tz = 2 * bendZ * u;
+    const T = new THREE.Vector3(tx, ty, tz).normalize();
+    const N = new THREE.Vector3().crossVectors(ref, T).normalize();
+    const B = new THREE.Vector3().crossVectors(T, N).normalize();
+
+    const profile = (1 - u) * (0.72 + 1.15 * Math.sin(u * Math.PI));
+    const rx = Math.max(0.0008, baseRadius * profile);
+    const rz = rx * 0.72;
+
+    for (let j = 0; j <= segsRad; j++) {
+      const a = (j / segsRad) * Math.PI * 2;
+      const ca = Math.cos(a) * rx;
+      const sa = Math.sin(a) * rz;
+      positions.push(
+        cx + N.x * ca + B.x * sa,
+        cy + N.y * ca + B.y * sa,
+        cz + N.z * ca + B.z * sa
+      );
+    }
+  }
+
+  const stride = segsRad + 1;
+  for (let i = 0; i < segsLen; i++) {
+    for (let j = 0; j < segsRad; j++) {
+      const i0 = i * stride + j;
+      const i1 = i0 + 1;
+      const i2 = i0 + stride;
+      const i3 = i2 + 1;
+      indices.push(i0, i1, i2, i1, i3, i2);
+    }
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geom.setIndex(indices);
+  geom.computeVertexNormals();
+  return geom;
+}
+
+function buildHeroWhiteCowlickHair(headR, whiteMat, outlineT, inkHex = '#2A1748') {
+  const g = new THREE.Group();
+  g.name = 'hero_white_cowlick_hair';
+  g.position.y = HEAD_YC;
+
+  const specs = [
+    // Left smaller curved tuft
+    { len: headR * 0.44, rad: headR * 0.135, bx: -headR * 0.17, bz: -headR * 0.04, pos: [-headR * 0.10, headR * 0.87, headR * 0.02], rz:  0.28 },
+    // Center dominant tall curved tuft sweeping slightly right
+    { len: headR * 0.62, rad: headR * 0.175, bx:  headR * 0.24, bz: -headR * 0.05, pos: [-headR * 0.01, headR * 0.90, headR * 0.04], rz: -0.05 },
+    // Right secondary tuft tucked cleanly behind/right
+    { len: headR * 0.39, rad: headR * 0.125, bx:  headR * 0.21, bz: -headR * 0.06, pos: [ headR * 0.13, headR * 0.84, -headR * 0.01], rz: -0.46 },
+  ];
+
+  for (let i = 0; i < specs.length; i++) {
+    const s = specs[i];
+    const key = `hero_white_cowlick_${i}`;
+    const geom = cachedGeom(key, () => createCurvedTuftGeometry(s.len, s.rad, s.bx, s.bz));
+    const part = makeOutlinedPart(key, geom, whiteMat, outlineT * 1.15, true, inkHex);
+    part.position.set(s.pos[0], s.pos[1], s.pos[2]);
+    part.rotation.z = s.rz;
+    g.add(part);
+  }
+  g.userData.hairLocks = [];
+  return g;
+}
+
 /**
  * Clean geometric TOI-style toon crowd hair library (6 bold matte designs).
  */
-function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
+function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX, whiteMat = hairMat) {
   const aliases = {
-    hero_slick_tendrils: 'hero_crown_tuft',
+    hero_slick_tendrils: 'hero_white_cowlick',
+    hero_crown_tuft: 'hero_white_cowlick',
     luckbloxx_spiky: 'toi_wavy_fringe',
     luckbloxx_parted: 'toi_dome_parted',
     side_part_bob: 'toi_dome_parted',
@@ -1450,7 +1530,7 @@ function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX) {
     elder_waves: 'toi_swept_bun',
   };
   const resolved = aliases[style] || style;
-  if (resolved === 'hero_crown_tuft') return buildHeroCrownTuftHair(hairMat, outlineT, inkHex);
+  if (resolved === 'hero_white_cowlick') return buildHeroWhiteCowlickHair(HEAD_RY, whiteMat, outlineT, inkHex);
 
   const group = new THREE.Group();
   group.userData.hairLocks = [];
@@ -1955,7 +2035,7 @@ export function createCharacter(opts = {}) {
     hairHex = '#1D1E26',
     skinHex = '#FFFFFF',
     shoeHex = '#2D3440',
-    hairStyle = 'hero_crown_tuft',
+    hairStyle = 'hero_white_cowlick',
     expression = 'confident',
     hasHoodie = true,
     hasFullBeard = false,
@@ -1965,14 +2045,19 @@ export function createCharacter(opts = {}) {
     logoMat = null,
     levelText = '',
     hairVar = 0,
-    inkHex = INK_HEX,
+    inkHex: inkHexOpt = undefined,
     clayMode = false,
   } = opts;
 
   const s = height / 1.25;
-  const outlineT = 0.0078;
-
+  const isHeroStyle =
+    hairStyle === 'hero_white_cowlick' ||
+    hairStyle === 'hero_crown_tuft' ||
+    hairStyle === 'hero_slick_tendrils';
   const isWhiteSkin = String(skinHex).trim().toUpperCase() === '#FFFFFF';
+  const inkHex = inkHexOpt !== undefined ? inkHexOpt : ((isHeroStyle || isWhiteSkin) ? '#2A1748' : INK_HEX);
+  const outlineT = isHeroStyle ? 0.0078 * 1.32 : 0.0078;
+
   const skinMat = clayMode
     ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(skinHex), roughness: 0.56, metalness: 0.0, sheen: 0.25, sheenRoughness: 0.65 })
     : isWhiteSkin
@@ -2078,11 +2163,11 @@ export function createCharacter(opts = {}) {
   headPivot.add(faceMesh);
 
   let hairGroup = null;
-  if (hairStyle === 'hero_crown_tuft' || hairStyle === 'hero_slick_tendrils') {
-    hairGroup = buildHeroCrownTuftHair(hairMat, clayMode ? 0 : outlineT, inkHex);
+  if (isHeroStyle) {
+    hairGroup = buildHeroWhiteCowlickHair(HEAD_RY, skinMat, clayMode ? 0 : outlineT, inkHex);
     headPivot.add(hairGroup);
   } else if (hairStyle && hairStyle !== 'none') {
-    hairGroup = buildCrowdHairGroup(hairStyle, hairMat, clayMode ? 0 : outlineT, inkHex);
+    hairGroup = buildCrowdHairGroup(hairStyle, hairMat, clayMode ? 0 : outlineT, inkHex, skinMat);
     hairGroup.scale.set(1 + 0.025 * hairVar, 1 + 0.025 * Math.abs(hairVar), 1);
     hairGroup.rotation.y = THREE.MathUtils.degToRad(5 * hairVar);
     headPivot.add(hairGroup);

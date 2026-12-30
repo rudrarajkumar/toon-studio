@@ -1,187 +1,221 @@
 import * as THREE from 'three';
 
-const INK = '#191B22';
-const BLUSH = 'rgba(244, 134, 128, 0.78)';
-const SWEAT_FILL = '#6ECBFF';
-const TONGUE = '#EC7486';
+const INK = '#2A1748';
+const MOUTH_BG = '#6B213B';
+const TONGUE = '#EB6D7F';
+const BLUSH = 'rgba(242, 136, 153, 0.86)';
+const SWEAT_FILL = '#7AD2FF';
 
-// Bold TOI proportions calibrated to fill the face overlay cleanly
+// Calibrated to exact red-hoodie reference feature-to-head proportions
 export const FACE_CALIBRATION = {
-  eyeOffsetX: 0.24, // Left = 0.26, Right = 0.74
+  eyeOffsetX: 0.225, // Left = 0.275, Right = 0.725
   eyeY: 0.50,
-  browY: 0.25,
-  mouthY: 0.77,
+  browY: 0.28,
+  mouthY: 0.76,
   blushY: 0.65,
   offsetY: 0.0,
   scale: 1.0,
 };
 
 export const EXPRESSIONS = {
-  neutral:     { eyes: 'normal',      brows: 'neutral',    mouth: 'smile',   blush: false, sweat: false, gloom: false },
-  smug:        { eyes: 'smug',        brows: 'smug',       mouth: 'smirk',   blush: false, sweat: false, gloom: false },
-  wide_panic:  { eyes: 'wide_panic',  brows: 'worried',    mouth: 'gritted', blush: true,  sweat: true,  gloom: true  },
-  shock:       { eyes: 'wide_panic',  brows: 'high_shock', mouth: 'open_o',  blush: false, sweat: true,  gloom: false },
-  cringe:      { eyes: 'squint_x',    brows: 'worried',    mouth: 'gritted', blush: true,  sweat: true,  gloom: true  },
-  sparkle_joy: { eyes: 'sparkle_joy', brows: 'neutral',    mouth: 'happy_d', blush: true,  sweat: false, gloom: false },
-  laugh:       { eyes: 'happy_arcs',  brows: 'neutral',    mouth: 'happy_d', blush: true,  sweat: false, gloom: false },
-  skeptical:   { eyes: 'normal',      brows: 'skeptical',  mouth: 'flat',    blush: false, sweat: false, gloom: false },
-  sad_quiet:   { eyes: 'sad_glossy',  brows: 'sad',        mouth: 'frown',   blush: true,  sweat: false, gloom: false },
-  relieved:    { eyes: 'happy_arcs',  brows: 'neutral',    mouth: 'smile',   blush: true,  sweat: true,  gloom: false },
+  neutral:     { eyes: 'neutral_lid',   brows: 'flat_neutral', mouth: 'flat',         blush: false, sweat: false },
+  smug:        { eyes: 'smug_lid',      brows: 'smug',         mouth: 'smirk',        blush: false, sweat: false },
+  wide_panic:  { eyes: 'panic_glossy',  brows: 'worried',      mouth: 'wavy_gritted', blush: false, sweat: true  },
+  shock:       { eyes: 'big_glossy',    brows: 'high_shock',   mouth: 'open_o',       blush: false, sweat: false },
+  cringe:      { eyes: 'squint_x',      brows: 'worried',      mouth: 'wavy_gritted', blush: true,  sweat: true  },
+  sparkle_joy: { eyes: 'sparkle_joy',   brows: 'happy',        mouth: 'happy_d',      blush: true,  sweat: false },
+  laugh:       { eyes: 'happy_arcs',    brows: 'happy',        mouth: 'laugh_d',      blush: true,  sweat: false },
+  skeptical:   { eyes: 'skeptical_lid', brows: 'skeptical',    mouth: 'flat',         blush: false, sweat: false },
+  sad_quiet:   { eyes: 'sad_lid',       brows: 'sad',          mouth: 'frown',        blush: true,  sweat: false },
+  relieved:    { eyes: 'happy_arcs',    brows: 'happy',        mouth: 'smile',        blush: true,  sweat: false },
 };
 
-function roundedRectPath(ctx, x, y, w, h, r) {
-  const rad = Math.min(r, w * 0.5, h * 0.5);
+function drawGlossyOrb(ctx, cx, cy, rx, ry, s, lx, ly, bigSparkle = false) {
+  const px = cx + lx * 14 * s;
+  const py = cy + ly * 10 * s;
+  ctx.fillStyle = INK;
   ctx.beginPath();
-  ctx.moveTo(x + rad, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rad);
-  ctx.arcTo(x + w, y + h, x, y + h, rad);
-  ctx.arcTo(x, y + h, x, y, rad);
-  ctx.arcTo(x, y, x + w, y, rad);
-  ctx.closePath();
+  ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.arc(px - rx * 0.28, py - ry * 0.26, (bigSparkle ? 17.5 : 14.5) * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(px + rx * 0.28, py + ry * 0.28, (bigSparkle ? 8.5 : 6.5) * s, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  const px = cx + lx * 16 * s;
-  const py = cy + ly * 12 * s;
 
   if (style === 'blink') {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 18 * s;
     ctx.beginPath();
     ctx.moveTo(cx - 42 * s, cy + 4 * s);
-    ctx.quadraticCurveTo(cx, cy + 22 * s, cx + 42 * s, cy + 4 * s);
+    ctx.quadraticCurveTo(cx, cy + 20 * s, cx + 42 * s, cy + 4 * s);
     ctx.stroke();
   } else if (style === 'happy_arcs') {
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 19 * s;
+    ctx.lineWidth = 20 * s;
     ctx.beginPath();
     ctx.moveTo(cx - 42 * s, cy + 16 * s);
-    ctx.quadraticCurveTo(cx, cy - 38 * s, cx + 42 * s, cy + 16 * s);
+    ctx.quadraticCurveTo(cx, cy - 36 * s, cx + 42 * s, cy + 16 * s);
     ctx.stroke();
   } else if (style === 'squint_x') {
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 20 * s;
+    ctx.lineWidth = 19 * s;
     ctx.beginPath();
     if (!isRight) {
-      ctx.moveTo(cx - 38 * s, cy - 30 * s);
-      ctx.lineTo(cx + 30 * s, cy);
+      ctx.moveTo(cx - 38 * s, cy - 28 * s);
+      ctx.lineTo(cx + 30 * s, cy + 2 * s);
       ctx.lineTo(cx - 38 * s, cy + 30 * s);
     } else {
-      ctx.moveTo(cx + 38 * s, cy - 30 * s);
-      ctx.lineTo(cx - 30 * s, cy);
+      ctx.moveTo(cx + 38 * s, cy - 28 * s);
+      ctx.lineTo(cx - 30 * s, cy + 2 * s);
       ctx.lineTo(cx + 38 * s, cy + 30 * s);
     }
     ctx.stroke();
-  } else if (style === 'wide_panic') {
-    ctx.fillStyle = '#FFFFFF';
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 15 * s;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 52 * s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.arc(px, py, 14 * s, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (style === 'smug') {
-    // Transparent alpha clip — never paints a white box over cel skin
+  } else if (style === 'neutral_lid') {
+    const lidY = cy - 20 * s;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(cx - 64 * s, cy - 4 * s, 128 * s, 82 * s);
+    ctx.rect(cx - 72 * s, lidY, 144 * s, 120 * s);
     ctx.clip();
+    drawGlossyOrb(ctx, cx, cy + 2 * s, 40 * s, 44 * s, s, lx, ly, false);
+    ctx.restore();
+
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 16 * s;
+    ctx.beginPath();
+    ctx.moveTo(cx - 44 * s, lidY);
+    ctx.lineTo(cx + 44 * s, lidY);
+    ctx.stroke();
+  } else if (style === 'smug_lid' || style === 'skeptical_lid') {
+    const lidY = cy - 4 * s;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(cx - 72 * s, lidY, 144 * s, 110 * s);
+    ctx.clip();
+    const px = cx + lx * 14 * s;
     ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.ellipse(px, cy + 8 * s, 36 * s, 36 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, cy + 4 * s, 38 * s, 38 * s, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(px - 10 * s, cy + 9 * s, 9 * s, 0, Math.PI * 2);
+    ctx.arc(px - 11 * s, cy + 12 * s, 10 * s, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.strokeStyle = INK;
     ctx.lineWidth = 16 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 46 * s, cy - 4 * s);
-    ctx.lineTo(cx + 46 * s, cy - 4 * s);
+    ctx.moveTo(cx - 48 * s, lidY);
+    ctx.lineTo(cx + 48 * s, lidY);
+    ctx.stroke();
+  } else if (style === 'sad_lid') {
+    const tilt = isRight ? 0.28 : -0.28;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.beginPath();
+    ctx.rect(-72 * s, -12 * s, 144 * s, 120 * s);
+    ctx.clip();
+    ctx.rotate(-tilt);
+    drawGlossyOrb(ctx, 0, 6 * s, 39 * s, 44 * s, s, lx, ly, false);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(tilt);
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 15 * s;
+    ctx.beginPath();
+    ctx.moveTo(-45 * s, -12 * s);
+    ctx.lineTo(45 * s, -12 * s);
+    ctx.stroke();
+    ctx.restore();
+  } else if (style === 'panic_glossy') {
+    drawGlossyOrb(ctx, cx, cy, 43 * s, 53 * s, s, lx, ly, false);
+    // Subtle outer under-eye tension crease
+    const dir = isRight ? 1 : -1;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 9 * s;
+    ctx.beginPath();
+    ctx.moveTo(cx + dir * 10 * s, cy + 62 * s);
+    ctx.quadraticCurveTo(cx + dir * 42 * s, cy + 56 * s, cx + dir * 50 * s, cy + 28 * s);
     ctx.stroke();
   } else if (style === 'sparkle_joy') {
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.ellipse(px, py, 40 * s, 50 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(px - 13 * s, py - 15 * s, 16 * s, 0, Math.PI * 2);
-    ctx.arc(px + 15 * s, py + 17 * s, 7.5 * s, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (style === 'sad_glossy') {
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.ellipse(px, py + 4 * s, 34 * s, 40 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(px - 11 * s, py - 8 * s, 12.5 * s, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(130, 215, 255, 0.85)';
-    ctx.beginPath();
-    ctx.ellipse(px + 8 * s, py + 24 * s, 13 * s, 6.5 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
+    drawGlossyOrb(ctx, cx, cy, 45 * s, 56 * s, s, lx, ly, true);
   } else {
-    ctx.fillStyle = INK;
-    ctx.beginPath();
-    ctx.ellipse(px, py, 33 * s, 44 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(px - 10 * s, py - 12 * s, 11.5 * s, 0, Math.PI * 2);
-    ctx.fill();
+    // 'big_glossy' (shock / default)
+    drawGlossyOrb(ctx, cx, cy, 45 * s, 57 * s, s, lx, ly, true);
   }
+
   ctx.restore();
 }
 
 function drawBrow(ctx, cx, cy, s, style, isRight) {
-  const dir = isRight ? 1 : -1;
+  const dir = isRight ? 1 : -1; // -dir = inner (nose), +dir = outer (temple)
   ctx.save();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 22 * s;
   ctx.lineCap = 'round';
   ctx.beginPath();
 
-  if (style === 'worried' || style === 'sad') {
-    ctx.moveTo(cx - dir * 42 * s, cy - 26 * s);
-    ctx.quadraticCurveTo(cx, cy - 16 * s, cx + dir * 44 * s, cy + 20 * s);
-  } else if (style === 'high_shock') {
-    ctx.moveTo(cx - 40 * s, cy - 18 * s);
-    ctx.quadraticCurveTo(cx, cy - 54 * s, cx + 40 * s, cy - 18 * s);
-  } else if (style === 'angry') {
-    ctx.moveTo(cx - dir * 42 * s, cy + 16 * s);
-    ctx.lineTo(cx + dir * 44 * s, cy - 22 * s);
+  if (style === 'flat_neutral') {
+    const y = cy + 32 * s;
+    ctx.moveTo(cx - 46 * s, y);
+    ctx.quadraticCurveTo(cx, y - 8 * s, cx + 46 * s, y);
   } else if (style === 'smug') {
     if (!isRight) {
-      ctx.moveTo(cx - 44 * s, cy + 8 * s);
-      ctx.quadraticCurveTo(cx, cy - 6 * s, cx + 44 * s, cy + 8 * s);
+      const y = cy + 12 * s;
+      ctx.moveTo(cx - 44 * s, y + 6 * s);
+      ctx.quadraticCurveTo(cx, y - 16 * s, cx + 44 * s, y + 4 * s);
     } else {
-      ctx.moveTo(cx - 44 * s, cy - 8 * s);
-      ctx.quadraticCurveTo(cx, cy - 36 * s, cx + 44 * s, cy - 6 * s);
+      const y = cy + 24 * s;
+      ctx.moveTo(cx - 44 * s, y + 2 * s);
+      ctx.quadraticCurveTo(cx, y - 10 * s, cx + 44 * s, y + 6 * s);
     }
   } else if (style === 'skeptical') {
     if (!isRight) {
-      ctx.moveTo(cx - 44 * s, cy - 22 * s);
-      ctx.quadraticCurveTo(cx, cy - 42 * s, cx + 44 * s, cy - 12 * s);
+      const y = cy + 4 * s;
+      ctx.moveTo(cx - 44 * s, y + 10 * s);
+      ctx.quadraticCurveTo(cx, y - 34 * s, cx + 44 * s, y + 8 * s);
     } else {
-      ctx.moveTo(cx - 44 * s, cy + 10 * s);
-      ctx.lineTo(cx + 44 * s, cy + 10 * s);
+      const y = cy + 32 * s;
+      ctx.moveTo(cx - 46 * s, y);
+      ctx.lineTo(cx + 46 * s, y);
     }
+  } else if (style === 'worried') {
+    const y = cy + 14 * s;
+    ctx.moveTo(cx - dir * 32 * s, y - 24 * s);
+    ctx.bezierCurveTo(
+      cx - dir * 12 * s, y + 4 * s,
+      cx + dir * 16 * s, y - 4 * s,
+      cx + dir * 44 * s, y + 18 * s
+    );
+  } else if (style === 'sad') {
+    const y = cy + 20 * s;
+    ctx.moveTo(cx - dir * 34 * s, y - 14 * s);
+    ctx.quadraticCurveTo(cx, y - 2 * s, cx + dir * 42 * s, y + 16 * s);
+  } else if (style === 'high_shock') {
+    const y = cy - 2 * s;
+    ctx.moveTo(cx - 38 * s, y + 12 * s);
+    ctx.quadraticCurveTo(cx, y - 28 * s, cx + 38 * s, y + 12 * s);
   } else {
-    ctx.moveTo(cx - 42 * s, cy + 4 * s);
-    ctx.quadraticCurveTo(cx, cy - 24 * s, cx + 42 * s, cy + 4 * s);
+    // 'happy'
+    const y = cy + 6 * s;
+    ctx.moveTo(cx - 38 * s, y + 10 * s);
+    ctx.quadraticCurveTo(cx, y - 22 * s, cx + 38 * s, y + 10 * s);
   }
+
   ctx.stroke();
   ctx.restore();
 }
@@ -192,74 +226,118 @@ function drawMouth(ctx, cx, cy, s, style) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  if (style === 'gritted') {
-    const w = 152 * s, h = 64 * s;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.lineWidth = 14 * s;
-    roundedRectPath(ctx, cx - w / 2, cy - h / 2, w, h, 30 * s);
-    ctx.fill();
-    ctx.stroke();
-    ctx.lineWidth = 8.5 * s;
-    ctx.beginPath();
-    ctx.moveTo(cx - w / 2 + 8 * s, cy);
-    ctx.lineTo(cx + w / 2 - 8 * s, cy);
-    for (let i = -2; i <= 2; i++) {
-      const gx = cx + i * 24 * s;
-      ctx.moveTo(gx, cy - h / 2 + 4 * s);
-      ctx.lineTo(gx, cy + h / 2 - 4 * s);
-    }
-    ctx.stroke();
-  } else if (style === 'happy_d' || style === 'vis_A') {
-    ctx.fillStyle = '#4A1F2A';
-    ctx.lineWidth = 14 * s;
-    ctx.beginPath();
-    ctx.moveTo(cx - 60 * s, cy - 18 * s);
-    ctx.quadraticCurveTo(cx, cy - 28 * s, cx + 60 * s, cy - 18 * s);
-    ctx.quadraticCurveTo(cx + 58 * s, cy + 56 * s, cx, cy + 56 * s);
-    ctx.quadraticCurveTo(cx - 58 * s, cy + 56 * s, cx - 60 * s, cy - 18 * s);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = TONGUE;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 34 * s, 36 * s, 19 * s, 0, Math.PI, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (style === 'open_o' || style === 'vis_O') {
-    ctx.fillStyle = '#4A1F2A';
-    ctx.lineWidth = 14 * s;
-    ctx.beginPath();
-    ctx.ellipse(cx, cy + 6 * s, 34 * s, 44 * s, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-  } else if (style === 'vis_E') {
+  if (style === 'wavy_gritted' || style === 'gritted') {
+    // Organic trembling wavy-bean teeth bar (matches panels 03 & 05)
     ctx.fillStyle = '#FFFFFF';
     ctx.lineWidth = 13 * s;
-    roundedRectPath(ctx, cx - 62 * s, cy - 20 * s, 124 * s, 40 * s, 20 * s);
+    ctx.beginPath();
+    ctx.moveTo(cx - 64 * s, cy + 4 * s);
+    ctx.bezierCurveTo(cx - 64 * s, cy - 26 * s, cx - 22 * s, cy - 28 * s, cx, cy - 16 * s);
+    ctx.bezierCurveTo(cx + 22 * s, cy - 28 * s, cx + 64 * s, cy - 26 * s, cx + 64 * s, cy + 4 * s);
+    ctx.bezierCurveTo(cx + 64 * s, cy + 28 * s, cx + 22 * s, cy + 28 * s, cx, cy + 18 * s);
+    ctx.bezierCurveTo(cx - 22 * s, cy + 28 * s, cx - 64 * s, cy + 28 * s, cx - 64 * s, cy + 4 * s);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.lineWidth = 7.5 * s;
+    ctx.beginPath();
+    ctx.moveTo(cx - 56 * s, cy + 2 * s);
+    ctx.quadraticCurveTo(cx - 28 * s, cy - 5 * s, cx, cy + 2 * s);
+    ctx.quadraticCurveTo(cx + 28 * s, cy + 9 * s, cx + 56 * s, cy + 2 * s);
+    ctx.stroke();
+  } else if (style === 'panic_open' || style === 'vis_A') {
+    // Inverted trembling panic scream mouth (matches panel 11)
+    ctx.beginPath();
+    ctx.moveTo(cx - 68 * s, cy + 14 * s);
+    ctx.bezierCurveTo(cx - 66 * s, cy - 26 * s, cx - 22 * s, cy - 32 * s, cx, cy - 24 * s);
+    ctx.bezierCurveTo(cx + 22 * s, cy - 32 * s, cx + 66 * s, cy - 26 * s, cx + 68 * s, cy + 14 * s);
+    ctx.bezierCurveTo(cx + 68 * s, cy + 36 * s, cx + 26 * s, cy + 36 * s, cx, cy + 22 * s);
+    ctx.bezierCurveTo(cx - 26 * s, cy + 36 * s, cx - 68 * s, cy + 36 * s, cx - 68 * s, cy + 14 * s);
+    ctx.closePath();
+
+    ctx.fillStyle = MOUTH_BG;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = TONGUE;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 22 * s, 50 * s, 24 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.lineWidth = 13 * s;
+    ctx.stroke();
+  } else if (style === 'happy_d' || style === 'laugh_d') {
+    const w = style === 'laugh_d' ? 66 * s : 52 * s;
+    const h = style === 'laugh_d' ? 54 * s : 46 * s;
+    ctx.beginPath();
+    ctx.moveTo(cx - w, cy - 16 * s);
+    ctx.quadraticCurveTo(cx, cy - 10 * s, cx + w, cy - 16 * s);
+    ctx.bezierCurveTo(cx + w, cy + h, cx - w, cy + h, cx - w, cy - 16 * s);
+    ctx.closePath();
+
+    ctx.fillStyle = MOUTH_BG;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = TONGUE;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + h * 0.62, w * 0.78, h * 0.48, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.lineWidth = 13 * s;
+    ctx.stroke();
+  } else if (style === 'open_o' || style === 'vis_O') {
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 6 * s, 32 * s, 43 * s, 0, 0, Math.PI * 2);
+    ctx.closePath();
+
+    ctx.fillStyle = MOUTH_BG;
+    ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = TONGUE;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 36 * s, 28 * s, 22 * s, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.lineWidth = 13 * s;
+    ctx.stroke();
+  } else if (style === 'vis_E') {
+    const w = 112 * s, h = 34 * s, r = 17 * s;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.lineWidth = 12 * s;
+    ctx.beginPath();
+    ctx.roundRect(cx - w / 2, cy - h / 2, w, h, r);
     ctx.fill();
     ctx.stroke();
   } else if (style === 'smirk') {
-    ctx.lineWidth = 16 * s;
+    ctx.lineWidth = 15 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 44 * s, cy + 6 * s);
-    ctx.quadraticCurveTo(cx + 10 * s, cy + 26 * s, cx + 56 * s, cy - 14 * s);
+    ctx.moveTo(cx - 34 * s, cy + 8 * s);
+    ctx.quadraticCurveTo(cx + 8 * s, cy + 16 * s, cx + 42 * s, cy - 6 * s);
     ctx.stroke();
   } else if (style === 'frown') {
-    ctx.lineWidth = 16 * s;
+    ctx.lineWidth = 15 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 44 * s, cy + 18 * s);
-    ctx.quadraticCurveTo(cx, cy - 18 * s, cx + 44 * s, cy + 18 * s);
+    ctx.moveTo(cx - 32 * s, cy + 16 * s);
+    ctx.quadraticCurveTo(cx, cy - 10 * s, cx + 32 * s, cy + 16 * s);
     ctx.stroke();
   } else if (style === 'flat' || style === 'vis_M') {
-    ctx.lineWidth = 16 * s;
+    ctx.lineWidth = 15 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 42 * s, cy + 6 * s);
-    ctx.lineTo(cx + 42 * s, cy + 6 * s);
+    ctx.moveTo(cx - 28 * s, cy + 6 * s);
+    ctx.lineTo(cx + 28 * s, cy + 6 * s);
     ctx.stroke();
   } else {
-    ctx.lineWidth = 16 * s;
+    // 'smile'
+    ctx.lineWidth = 15 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 46 * s, cy - 4 * s);
-    ctx.quadraticCurveTo(cx, cy + 36 * s, cx + 46 * s, cy - 4 * s);
+    ctx.moveTo(cx - 36 * s, cy - 2 * s);
+    ctx.quadraticCurveTo(cx, cy + 26 * s, cx + 36 * s, cy - 2 * s);
     ctx.stroke();
   }
   ctx.restore();
@@ -270,53 +348,49 @@ export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   const s = (W / 512) * (cal.scale || 1.0);
   const oy = (cal.offsetY || 0) * H;
 
-  if (state.gloom) {
-    const g = ctx.createRadialGradient(W * 0.5, H * 0.09 + oy, 12 * s, W * 0.5, H * 0.12 + oy, 200 * s);
-    g.addColorStop(0, 'rgba(116, 124, 194, 0.78)');
-    g.addColorStop(0.65, 'rgba(116, 124, 194, 0.28)');
-    g.addColorStop(1, 'rgba(116, 124, 194, 0)');
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H * 0.44);
-  }
-
   if (state.blush) {
     ctx.fillStyle = BLUSH;
     ctx.beginPath();
-    ctx.ellipse(W * 0.15, H * cal.blushY + oy, 54 * s, 21 * s, 0, 0, Math.PI * 2);
-    ctx.ellipse(W * 0.85, H * cal.blushY + oy, 54 * s, 21 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.17, H * cal.blushY + oy, 36 * s, 14 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.83, H * cal.blushY + oy, 36 * s, 14 * s, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   if (state.sweat) {
     const dy = (state.sweatOffset || 0) * s;
     ctx.save();
-    ctx.translate(W * 0.08, H * 0.42 + oy + dy);
+    ctx.translate(W * 0.10, H * 0.42 + oy + dy);
     ctx.fillStyle = SWEAT_FILL;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 10 * s;
+    ctx.lineWidth = 9 * s;
     ctx.beginPath();
-    ctx.moveTo(0, -36 * s);
-    ctx.bezierCurveTo(22 * s, -6 * s, 24 * s, 24 * s, 0, 30 * s);
-    ctx.bezierCurveTo(-24 * s, 24 * s, -22 * s, -6 * s, 0, -36 * s);
+    ctx.moveTo(0, -30 * s);
+    ctx.bezierCurveTo(19 * s, -4 * s, 21 * s, 20 * s, 0, 26 * s);
+    ctx.bezierCurveTo(-21 * s, 20 * s, -19 * s, -4 * s, 0, -30 * s);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.ellipse(-5 * s, 4 * s, 4 * s, 8 * s, 0.2, 0, Math.PI * 2);
+    ctx.fill();
     ctx.restore();
   }
 
   const lx = THREE.MathUtils.clamp(state.lookX || 0, -1, 1);
   const ly = THREE.MathUtils.clamp(state.lookY || 0, -1, 1);
-  const eyeStyle = state.blink ? 'blink' : (state.eyes || 'normal');
+  const eyeStyle = state.blink ? 'blink' : (state.eyes || 'neutral_lid');
   const leftX = W * (0.5 - cal.eyeOffsetX);
   const rightX = W * (0.5 + cal.eyeOffsetX);
 
   drawEye(ctx, leftX,  H * cal.eyeY  + oy, s, eyeStyle, false, lx, ly);
   drawEye(ctx, rightX, H * cal.eyeY  + oy, s, eyeStyle, true,  lx, ly);
 
-  drawBrow(ctx, leftX,  H * cal.browY + oy, s, state.brows || 'neutral', false);
-  drawBrow(ctx, rightX, H * cal.browY + oy, s, state.brows || 'neutral', true);
+  drawBrow(ctx, leftX,  H * cal.browY + oy, s, state.brows || 'flat_neutral', false);
+  drawBrow(ctx, rightX, H * cal.browY + oy, s, state.brows || 'flat_neutral', true);
 
-  drawMouth(ctx, W * 0.5, H * cal.mouthY + oy, s, state.viseme || state.mouth || 'smile');
+  drawMouth(ctx, W * 0.5, H * cal.mouthY + oy, s, state.viseme || state.mouth || 'flat');
 }
 
 export function createFaceController12FPS(size = 512, cal = FACE_CALIBRATION) {
