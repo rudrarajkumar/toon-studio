@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "check_only/publish_library = FREE (₹0). rent_and_destroy/threejs_gpu_bench/v24_render_shard = spends credits."
+        description: "check_only/scan_offers/publish_library = FREE. v24_render_3gpu = 1-3 independent guarded GPUs."
         required: true
         default: "check_only"
         type: choice
@@ -14,14 +14,47 @@ on:
           - publish_library
           - rent_and_destroy
           - threejs_gpu_bench
-          - v24_render_shard
+          - v24_render_3gpu
       gpu_filter:
-        description: "GPU name for offer search / auto-pick (default RTX 4060 Ti; RTX 3060 is budget fallback)"
+        description: "Primary GPU filter (auto-falls back RTX 4060 Ti -> RTX 3060 -> RTX 4070)"
         required: false
         default: "RTX 4060 Ti"
         type: string
+      shards:
+        description: "Comma-separated GPU shards: '01' (preview), '01,02,03' (full 3-GPU), or '02' (retry only GPU 2)"
+        required: false
+        default: "01"
+        type: string
+      total_frames:
+        description: "120 = 5s look-dev (~INR 0.50); 0 = full episode (25,920 frames split across 3 GPUs)"
+        required: false
+        default: "120"
+        type: string
+      episode_score:
+        description: "Path to .v24 episode score"
+        required: false
+        default: "v24/episodes/ep01_zero_percent_luck.v24"
+        type: string
+      audio_run_id:
+        description: "Run ID with v24-audio-bundle-<lang> (auto-muxes final MP4 if all shards succeed)"
+        required: false
+        default: "52793217594"
+        type: string
+      lang:
+        description: "Audio language code (en, hi, es, pt)"
+        required: false
+        default: "en"
+        type: string
+      publish_world_build:
+        description: "true = replace toon_library_v1.blend in library-v1 in place (--clobber) when shard 01 succeeds"
+        required: false
+        default: "true"
+        type: choice
+        options:
+          - "true"
+          - "false"
       render_mode:
-        description: "trailer30 render preset (contact_sheet, draft, final)"
+        description: "trailer30 preset"
         required: false
         default: "contact_sheet"
         type: choice
@@ -30,70 +63,42 @@ on:
           - draft
           - final
       shots:
-        description: "Comma-separated shot IDs or 'all' (trailer30)"
+        description: "trailer30 shots"
         required: false
         default: "all"
         type: string
-      episode_score:
-        description: "Path to .v24 episode score (used by v24_render_shard)"
-        required: false
-        default: "v24/episodes/ep01_zero_percent_luck.v24"
-        type: string
-      start_frame:
-        description: "Start literal 24 FPS frame (used by v24_render_shard)"
-        required: false
-        default: "1"
-        type: string
-      end_frame:
-        description: "End literal 24 FPS frame (120 = 5s ~INR 0.50 look-dev gate)"
-        required: false
-        default: "120"
-        type: string
-      shard_id:
-        description: "Shard ID (01, 02, 03) enables parallel Kill-Switch Guard execution"
-        required: false
-        default: "01"
-        type: string
-      publish_world_build:
-        description: "true = replace toon_library_v1.blend in library-v1 in place (--clobber) after verify"
-        required: false
-        default: "true"
-        type: choice
-        options:
-          - "true"
-          - "false"
       offer_id:
-        description: "Optional integer PowerPod offer_id (blank = auto-pick cheapest with reliability >= 0.99)"
+        description: "Optional integer PowerPod offer_id (legacy modes)"
         required: false
         default: ""
         type: string
       template_id:
-        description: "Integer PowerPod template_id (18 = Blender (3D rendering))"
+        description: "Integer PowerPod template_id (18 = Blender 3D rendering)"
         required: false
         default: "18"
         type: string
       disk_gb:
-        description: "Disk size in GB (10 keeps reserve low for tests; use 20 for full shards)"
+        description: "Disk size in GB"
         required: false
         default: "15"
         type: string
       stop_after_minutes:
-        description: "Hard server-side auto-stop timer in minutes"
+        description: "Hard server-side auto-stop backstop per GPU (minutes)"
         required: false
         default: "15"
         type: string
       max_wait_minutes:
-        description: "Max minutes to wait for boot before aborting + destroying"
+        description: "Max minutes to wait for pod boot before instant destroy"
         required: false
         default: "8"
         type: string
       ssh_key_ids:
-        description: "Optional comma-separated integer SSH key IDs (blank = ephemeral ed25519 key auto-registered & deleted)"
+        description: "Optional SSH key IDs (blank = ephemeral per-GPU ed25519 key)"
         required: false
         default: ""
         type: string
       source_run_id:
-        description: "GitHub Actions run ID containing trailer30-renders artifact (used by publish_library mode)"
+        description: "Run ID for publish_library mode"
         required: false
         default: ""
         type: string
@@ -102,60 +107,42 @@ permissions:
   contents: write
   actions: read
 
-concurrency:
-  group: powerpod-render-${{ inputs.shard_id || 'default' }}
-  cancel-in-progress: false
-
 jobs:
   powerpod-runner:
+    if: inputs.mode != 'v24_render_3gpu'
     runs-on: ubuntu-latest
-    timeout-minutes: 120
-
+    timeout-minutes: 25
     steps:
-      - name: Checkout repo
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Free read-only preflight (₹0.00)
+      - name: Free read-only preflight (INR 0.00)
         if: inputs.mode == 'check_only'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           GPU_FILTER: ${{ inputs.gpu_filter }}
         run: python3 scripts/powerpod_ci.py preflight
 
-      - name: Free read-only template & 16GB+ offer scan (₹0.00)
+      - name: Free read-only offer scan (INR 0.00)
         if: inputs.mode == 'scan_offers'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
         run: python3 scripts/powerpod_ci.py scan-offers
 
-      - name: Publish toon_library_v1.blend from artifact (FREE ₹0.00)
+      - name: Publish toon_library_v1.blend from artifact (FREE)
         if: inputs.mode == 'publish_library'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_RUN_ID: ${{ inputs.source_run_id }}
         run: |
           set -euo pipefail
-          if [ -z "${SOURCE_RUN_ID}" ]; then
-            echo "ERROR: source_run_id input is required for publish_library mode."
-            exit 1
-          fi
-          rm -rf /tmp/publish_lib_artifact
-          mkdir -p /tmp/publish_lib_artifact
+          rm -rf /tmp/publish_lib_artifact && mkdir -p /tmp/publish_lib_artifact
           gh run download "${SOURCE_RUN_ID}" -R "${GITHUB_REPOSITORY}" -n trailer30-renders -D /tmp/publish_lib_artifact
           LIB_PATH="$(find /tmp/publish_lib_artifact -name 'toon_library_v1.blend' -type f | head -n1)"
-          if [ -z "${LIB_PATH}" ]; then
-            echo "ERROR: toon_library_v1.blend not found in run ${SOURCE_RUN_ID}."
-            exit 1
-          fi
-          if gh release view library-v1 -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --clobber
-          else
-            gh release create library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --title "library-v1" --notes "Living compressed toon_library_v1.blend from run ${SOURCE_RUN_ID}."
-          fi
+          gh release upload library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --clobber
 
       - name: Rent PowerPod instance
         id: rent
-        if: inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench' || inputs.mode == 'v24_render_shard'
+        if: inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           GPU_FILTER: ${{ inputs.gpu_filter }}
@@ -164,17 +151,14 @@ jobs:
           DISK_GB: ${{ inputs.disk_gb }}
           STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
           SSH_KEY_IDS: ${{ inputs.ssh_key_ids }}
-          MAX_HOURLY: ${{ inputs.mode == 'threejs_gpu_bench' && '15' || '' }}
-          MIN_DISK_BW: ${{ inputs.mode == 'threejs_gpu_bench' && '300' || '' }}
         run: python3 scripts/powerpod_ci.py rent
 
       - name: Wait until instance is running
-        id: wait_ready
-        if: inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench' || inputs.mode == 'v24_render_shard'
+        if: inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench'
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
-          MAX_WAIT_MINUTES: ${{ inputs.mode == 'threejs_gpu_bench' && '8' || inputs.max_wait_minutes }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
         run: python3 scripts/powerpod_ci.py wait
 
       - name: Run trailer30 Blender render over SSH
@@ -200,73 +184,185 @@ jobs:
           FRAMES: "120"
         run: python3 scripts/powerpod_ci.py run-threejs-gpu
 
-      - name: Run Stryga V24 24FPS Blender EEVEE shard over SSH
-        if: inputs.mode == 'v24_render_shard'
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
-          POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
-          INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
-          SSH_KEY_ID: ${{ steps.rent.outputs.ssh_key_id }}
-          EPISODE_SCORE: ${{ inputs.episode_score }}
-          START_FRAME: ${{ inputs.start_frame }}
-          END_FRAME: ${{ inputs.end_frame }}
-          SHARD_ID: ${{ inputs.shard_id }}
-          PUBLISH_WORLD_BUILD: ${{ inputs.publish_world_build }}
-          STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
-        run: python3 v24/powerpod_v24_remote.py
-
-      - name: Upload trailer30-renders artifact
-        if: always() && hashFiles('trailer30_out/**') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: trailer30-renders
-          path: trailer30_out/
-          if-no-files-found: ignore
-
-      - name: Upload threejs-gpu-bench artifact
-        if: always() && hashFiles('threejs_gpu_out/**') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: threejs-gpu-bench
-          path: threejs_gpu_out/
-          if-no-files-found: ignore
-
-      - name: Upload V24 guarded video shard artifact
-        if: always() && hashFiles('v24_out/shard_*.mp4') != ''
-        uses: actions/upload-artifact@v4
-        with:
-          name: v24-shard-${{ inputs.shard_id || '01' }}
-          path: v24_out/shard_*.mp4
-          retention-days: 5
-          if-no-files-found: ignore
-
       - name: Kill-switch destroy and SSH key cleanup (always runs)
-        if: always()
+        if: always() && (inputs.mode == 'rent_and_destroy' || inputs.mode == 'threejs_gpu_bench')
         env:
           POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
           INSTANCE_ID: ${{ steps.rent.outputs.instance_id }}
           SSH_KEY_ID: ${{ steps.rent.outputs.ssh_key_id }}
         run: python3 scripts/powerpod_ci.py destroy
 
-      - name: Living World-Build In-Place Replacement (library-v1 --clobber)
-        if: always() && ((inputs.mode == 'rent_and_destroy' && hashFiles('trailer30_out/toon_library_v1.blend') != '') || (inputs.mode == 'v24_render_shard' && inputs.publish_world_build == 'true' && hashFiles('v24_out/toon_library_v1.blend') != ''))
+  v24_plan_matrix:
+    if: inputs.mode == 'v24_render_3gpu'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.calc.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit .v24 score (FREE) & compute independent GPU shard ranges
+        id: calc
+        env:
+          EPISODE_SCORE: ${{ inputs.episode_score }}
+          TOTAL_FRAMES_IN: ${{ inputs.total_frames }}
+          SHARDS_IN: ${{ inputs.shards }}
+        run: |
+          python3 v24/v24_compiler.py --score "$EPISODE_SCORE" --out /tmp/v24_plan.json
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, math, os
+          plan = json.load(open("/tmp/v24_plan.json"))
+          req_total = int(os.environ.get("TOTAL_FRAMES_IN", "120") or "0")
+          total = req_total if req_total > 0 else int(plan["totalFrames"])
+          wanted = [s.strip().zfill(2) for s in os.environ.get("SHARDS_IN", "01").split(",") if s.strip()]
+          num_splits = 1 if (len(wanted) == 1 and wanted[0] == "01" and req_total > 0) else 3
+          chunk = math.ceil(total / num_splits)
+          inc = []
+          for i in range(num_splits):
+              sid = f"{i+1:02d}"
+              if sid not in wanted:
+                  continue
+              s = i * chunk + 1
+              e = min(total, s + chunk - 1)
+              if s <= e:
+                  inc.append({"shard_id": sid, "start_frame": s, "end_frame": e})
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
+  v24_gpu_shards:
+    if: inputs.mode == 'v24_render_3gpu'
+    needs: v24_plan_matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 130
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.v24_plan_matrix.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guarded GPU Shard ${{ matrix.shard_id }} (f${{ matrix.start_frame }}..f${{ matrix.end_frame }})
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
+          SHARD_ID: ${{ matrix.shard_id }}
+          START_FRAME: ${{ matrix.start_frame }}
+          END_FRAME: ${{ matrix.end_frame }}
+          EPISODE_SCORE: ${{ inputs.episode_score }}
+          TEMPLATE_ID: ${{ inputs.template_id }}
+          DISK_GB: ${{ inputs.disk_gb }}
+          STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+          MAX_WAIT_MINUTES: ${{ inputs.max_wait_minutes }}
+          AUDIO_RUN_ID: ${{ inputs.audio_run_id }}
+          LANG_CODE: ${{ inputs.lang }}
+          PUBLISH_WORLD_BUILD: ${{ matrix.shard_id == '01' && inputs.publish_world_build || 'false' }}
+        run: python3 v24/powerpod_v24_guard.py
+
+      - name: Redundant Kill-Switch #2 destroy & SSH key cleanup (always runs for GPU ${{ matrix.shard_id }})
+        if: always()
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+        run: python3 scripts/powerpod_ci.py destroy
+
+      - name: Upload GPU Shard ${{ matrix.shard_id }} report & video (always runs)
+        if: always() && hashFiles('v24_out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: v24-shard-${{ matrix.shard_id }}
+          path: v24_out/
+          retention-days: 5
+
+  v24_summarize_and_mux:
+    if: always() && inputs.mode == 'v24_render_3gpu' && needs.v24_plan_matrix.result == 'success'
+    needs: [v24_plan_matrix, v24_gpu_shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Download all GPU shard reports & videos
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/v24_all_shards
+          pattern: v24-shard-*
+
+      - name: Build unified 3-GPU report, replace living library-v1 & mux MP4 if all green
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          AUDIO_RUN_ID: ${{ inputs.audio_run_id }}
+          LANG_CODE: ${{ inputs.lang }}
+          PUBLISH_WORLD: ${{ inputs.publish_world_build }}
         run: |
           set -euo pipefail
-          LIB_PATH="v24_out/toon_library_v1.blend"
-          if [ ! -f "${LIB_PATH}" ]; then LIB_PATH="trailer30_out/toon_library_v1.blend"; fi
-          SIZE_BYTES="$(stat -c%s "${LIB_PATH}")"
-          if [ "${SIZE_BYTES}" -lt 50000 ]; then
-            echo "ERROR: Refusing to replace library-v1 with tiny/corrupt blend (${SIZE_BYTES} bytes)."
-            exit 1
+          mkdir -p /tmp/v24_final_bundle
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("/tmp/v24_all_shards")
+          reports = sorted(root.rglob("shard_*_report.json"))
+          lines = ["=== V24 3-GPU INDEPENDENT KILL-SWITCH MASTER REPORT ==="]
+          failed_ids, ok_ids = [], []
+          for rp in reports:
+              d = json.loads(rp.read_text(encoding="utf-8"))
+              sid = d["shard_id"]
+              (ok_ids if d["status"] == "SUCCESS" else failed_ids).append(sid)
+              lines.append(
+                  f"\n[GPU SHARD {sid}] STATUS={d['status']} | CODE={d['error_code']} | "
+                  f"FRAMES={d['start_frame']}..{d['end_frame']} | GPU={d['gpu']} (offer={d['offer_id']}) | "
+                  f"INSTANCE={d['instance_id']} | DESTROYED={d['destroy_confirmed']} | {d['elapsed_sec']}s"
+              )
+              lines.append(f"  Detail: {d['message']}")
+              lines.append(f"  Cleanup: {d['destroy_note']}")
+              if d.get("stderr_tail"):
+                  lines.append("  Error Tail:")
+                  for ln in d["stderr_tail"].splitlines()[-15:]:
+                      lines.append("    " + ln)
+
+          lines.append("\n=== SUMMARY ===")
+          lines.append(f"SUCCEEDED GPUS: {','.join(ok_ids) if ok_ids else 'NONE'}")
+          lines.append(f"FAILED GPUS:    {','.join(failed_ids) if failed_ids else 'NONE'}")
+          if failed_ids:
+              lines.append(f"1-LINE RETRY FOR FAILED GPU(S) ONLY: bash ~/toon-studio/v24/studio.sh retry {','.join(failed_ids)}")
+          Path("/tmp/v24_final_bundle/v24_3gpu_master_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          PY
+
+          LIB_PATH="$(find /tmp/v24_all_shards -name 'toon_library_v1.blend' -type f | head -n 1 || true)"
+          if [ "${PUBLISH_WORLD}" = "true" ] && [ -n "${LIB_PATH}" ]; then
+            SZ="$(stat -c%s "${LIB_PATH}")"
+            if [ "${SZ}" -ge 50000 ]; then
+              echo "Replacing older world build in library-v1 in place (--clobber, ${SZ} bytes)..."
+              gh release upload library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --clobber
+            fi
           fi
-          ls -lh "${LIB_PATH}"
-          if gh release view library-v1 -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            echo "Replacing older world build in library-v1 in place (--clobber) to save GitHub storage..."
-            gh release upload library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --clobber
+
+          if ! grep -q "FAILED GPUS:    NONE" /tmp/v24_final_bundle/v24_3gpu_master_report.txt; then
+            echo "One or more GPU shards failed; skipping final MP4 mux."
+            exit 0
+          fi
+
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          find /tmp/v24_all_shards -name "shard_*.mp4" | sort | sed "s|^|file '|;s|$|'|" > /tmp/concat.txt
+          if [ ! -s /tmp/concat.txt ]; then exit 0; fi
+
+          if [ -n "${AUDIO_RUN_ID}" ]; then
+            mkdir -p /tmp/v24_aud
+            gh run download "${AUDIO_RUN_ID}" -R "${GITHUB_REPOSITORY}" -n "v24-audio-bundle-${LANG_CODE}" -D /tmp/v24_aud || true
+          fi
+          AUD_WAV="/tmp/v24_aud/master_audio_${LANG_CODE}.wav"
+          if [ -f "${AUD_WAV}" ]; then
+            ffmpeg -y -f concat -safe 0 -i /tmp/concat.txt -i "${AUD_WAV}" \
+              -c:v copy -c:a aac -b:a 192k -shortest -movflags +faststart \
+              "/tmp/v24_final_bundle/ep01_v24_${LANG_CODE}_1080p_24fps.mp4"
           else
-            gh release create library-v1 "${LIB_PATH}" -R "${GITHUB_REPOSITORY}" --title "library-v1" --notes "Living compressed world build from run ${GITHUB_RUN_ID}."
+            ffmpeg -y -f concat -safe 0 -i /tmp/concat.txt -c:v copy -movflags +faststart \
+              "/tmp/v24_final_bundle/ep01_v24_video_only_1080p_24fps.mp4"
           fi
-          gh release view library-v1 -R "${GITHUB_REPOSITORY}" --json tagName,assets
+          ls -lh /tmp/v24_final_bundle
+
+      - name: Upload unified 3-GPU master report & stitched MP4 (always runs)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v24-3gpu-master-bundle
+          path: /tmp/v24_final_bundle/
+          retention-days: 7

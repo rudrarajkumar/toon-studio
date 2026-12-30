@@ -25,22 +25,27 @@ BGM @23521-25200 mood=emotional_payoff  tempo=96  key=C  energy=0.86
 BGM @25201-25920 mood=dark_mystery_twist tempo=84 key=Cm energy=0.80
 
 # ================= ACT 1 (0:00 - 2:10 | f0001 - f3120): BUS SPLASH & FALLING CRANE =================
-SHOT S001 @1-72 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=HIGH_DIVE target=hero lens=28 dof=0 flare=0.45
-  ACT hero    clip=Walk_Loop pos=-2.0,0,0->0.0,0,0 expr=neutral
-  ACT grandpa clip=Idle_Loop pos=3.6,1.2,0 expr=happy
+SHOT S001 @1-40 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=HIGH_DIVE target=hero lens=28 dof=0 flare=0.45
+  ACT hero    clip=Walk_Loop pos=-2.2,0,0->-0.4,0,0 expr=neutral
+  ACT grandpa clip=Idle_Loop pos=3.4,1.2,0 expr=happy
+  VEH bus01   asset=traffic_ai_vehicles_lowpoly.glb pos=-18,-3.5,0->-10,-3.5,0 wheel_r=0.48
   VO  @1-70   speaker=narrator "In this world, everyone is born with a Luck Percentage floating above their head."
   SFX @8      kind=coin_domino_chime db=-4 note="Crisp hundred-dollar bill lands in 98% palm"
 
-SHOT S002 @73-144 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=CU_FACE target=hero lens=75 dof=2.0 flare=0.35
-  ACT hero    clip=Idle_Loop pos=0.0,0,0 expr=wide_panic
+SHOT S002 @41-80 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=CU_FACE target=hero lens=75 dof=2.0 flare=0.35
+  ACT hero    clip=Idle_Loop pos=-0.4,0,0->0.0,0,0 expr=wide_panic
   VO  @74-142 speaker=narrator "At ninety-nine percent, traffic lights turn green before you arrive. Yours has been stuck at zero percent since birth."
-  SFX @84     kind=pigeon_flutter db=-3 note="Pigeon locks eyes from overhead wire"
+  SFX @46     kind=pigeon_flutter db=-3 note="Pigeon locks eyes from overhead wire"
 
-SHOT S003 @145-264 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=WIDE target=hero lens=35 dof=0 flare=0.40
-  ACT hero    clip=React_Hit pos=0.0,0,0->-0.4,0,0 expr=shock
-  VEH bus01   asset=traffic_ai_vehicles_lowpoly.glb pos=-12,-3.2,0->8,-3.2,0 wheel_r=0.48
+SHOT S003 @81-120 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=WIDE target=hero lens=35 dof=0 flare=0.42
+  ACT hero    clip=React_Hit pos=0.0,0,0->-0.5,0,0 expr=shock
+  VEH bus01   asset=traffic_ai_vehicles_lowpoly.glb pos=-10,-3.5,0->8,-3.5,0 wheel_r=0.48
+  SFX @92     kind=bus_splash db=-1 note="Tidal puddle wave hits only hero"
+
+SHOT S003B @121-264 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=LOW_HERO target=hero lens=26 dof=0 flare=0.45
+  ACT hero    clip=React_Hit pos=-0.5,0,0->-0.4,0,0 expr=shock
+  ACT grandpa clip=Idle_Loop pos=3.4,1.2,0 expr=happy
   VO  @148-260 speaker=narrator "Every city bus splashes only you, every shoe sticks in wet cement, and ten seconds from now a falling skyscraper crane is about to prove why everyone runs away."
-  SFX @168    kind=bus_splash db=-1 note="Tidal puddle wave hits only hero"
 
 SHOT S004 @265-1440 env=sunny_boulevard sky=sky_sunny_2k.hdr cam=TRACK target=hero lens=35 dof=0 flare=0.42
   ACT hero    clip=Run_Loop pos=-0.4,0,0->5.0,0,0 expr=wide_panic
