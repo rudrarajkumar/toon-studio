@@ -6,15 +6,15 @@ const TONGUE = '#EB6D7F';
 const BLUSH = 'rgba(241, 132, 151, 0.90)';
 const SWEAT_FILL = '#7AD2FF';
 
-// Mathematically calibrated for front spherical cap (phiLength=1.80 rad, thetaLength=1.70 rad)
+// Exact +20% scale boost for eyes, eyebrows, and mouth (hair & outlines untouched)
 export const FACE_CALIBRATION = {
-  eyeOffsetX: 0.220, // Left = 0.280, Right = 0.720 -> projects to exact ±0.197 * HeadDiameter
+  eyeOffsetX: 0.228,
   eyeY: 0.512,
-  browY: 0.300,
-  mouthY: 0.736,
-  blushY: 0.642,
+  browY: 0.285,
+  mouthY: 0.752,
+  blushY: 0.652,
   offsetY: 0.0,
-  scale: 1.0,
+  scale: 1.20,
 };
 
 export const EXPRESSIONS = {
@@ -30,22 +30,23 @@ export const EXPRESSIONS = {
   relieved:    { eyes: 'happy_arcs',    brows: 'happy',        mouth: 'smile',        blush: true,  sweat: false },
 };
 
-function drawGlossyOrb(ctx, cx, cy, rx, ry, s, lx, ly, mainSpec = 30, subSpec = 13) {
-  const px = cx + lx * 26 * s;
-  const py = cy + ly * 18 * s;
-
+function drawGlossyOrb(ctx, px, py, rx, ry, s, lx, ly, mainSpec = 30, subSpec = 13) {
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Subtle specular parallax amplifies eye-only gaze direction
+  const sx = lx * 7 * s;
+  const sy = ly * 5 * s;
+
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
-  ctx.arc(px - rx * 0.28, py - ry * 0.26, mainSpec * s, 0, Math.PI * 2);
+  ctx.arc(px - rx * 0.28 + sx, py - ry * 0.26 + sy, mainSpec * s, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.beginPath();
-  ctx.arc(px + rx * 0.27, py + ry * 0.28, subSpec * s, 0, Math.PI * 2);
+  ctx.arc(px + rx * 0.27 + sx * 0.5, py + ry * 0.28 + sy * 0.5, subSpec * s, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -53,6 +54,12 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
+
+  // Full eye-only gaze travel (head, brows, and mouth remain completely stationary)
+  const orbDX = lx * 46 * s;
+  const orbDY = ly * 34 * s;
+  const lidDX = lx * 26 * s;
+  const lidDY = ly * 16 * s;
 
   if (style === 'blink') {
     ctx.strokeStyle = INK;
@@ -62,11 +69,13 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.quadraticCurveTo(cx, cy + 40 * s, cx + 82 * s, cy + 8 * s);
     ctx.stroke();
   } else if (style === 'happy_arcs') {
+    const gx = lx * 14 * s;
+    const gy = ly * 10 * s;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 36 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 84 * s, cy + 30 * s);
-    ctx.quadraticCurveTo(cx, cy - 72 * s, cx + 84 * s, cy + 30 * s);
+    ctx.moveTo(cx + gx - 84 * s, cy + gy + 30 * s);
+    ctx.quadraticCurveTo(cx + gx, cy + gy - 72 * s, cx + gx + 84 * s, cy + gy + 30 * s);
     ctx.stroke();
   } else if (style === 'squint_x') {
     ctx.strokeStyle = INK;
@@ -83,91 +92,95 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     }
     ctx.stroke();
   } else if (style === 'neutral_lid') {
-    // Bold glossy eye with top ~22% sliced clean by flat upper lid (exact Panel 01)
-    const lidY = cy - 42 * s;
+    const lidCx = cx + lidDX;
+    const lidY = cy - 42 * s + lidDY;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(cx - 140 * s, lidY, 280 * s, 230 * s);
+    ctx.rect(lidCx - 106 * s, lidY, 212 * s, 260 * s);
     ctx.clip();
-    drawGlossyOrb(ctx, cx, cy + 4 * s, 82 * s, 92 * s, s, lx, ly, 26, 11);
+    drawGlossyOrb(ctx, cx + lx * 42 * s, cy + 4 * s + ly * 30 * s, 82 * s, 92 * s, s, lx, ly, 26, 11);
     ctx.restore();
 
     ctx.strokeStyle = INK;
     ctx.lineWidth = 32 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 94 * s, lidY);
-    ctx.lineTo(cx + 94 * s, lidY);
+    ctx.moveTo(lidCx - 102 * s, lidY);
+    ctx.lineTo(lidCx + 102 * s, lidY);
     ctx.stroke();
   } else if (style === 'smug_lid' || style === 'skeptical_lid') {
-    // Sleek half-lidded eye (exact Panels 02 & 08)
-    const lidY = cy - 12 * s;
+    const lidCx = cx + lidDX;
+    const lidY = cy - 12 * s + lidDY;
+    const px = cx + lx * 44 * s;
+    const py = cy + 6 * s + ly * 26 * s;
+
     ctx.save();
     ctx.beginPath();
-    ctx.rect(cx - 140 * s, lidY, 280 * s, 210 * s);
+    ctx.rect(lidCx - 106 * s, lidY, 212 * s, 230 * s);
     ctx.clip();
-    const px = cx + lx * 26 * s;
     ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.ellipse(px, cy + 6 * s, 78 * s, 78 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(px, py, 78 * s, 78 * s, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(px - 22 * s, cy + 20 * s, 20 * s, 0, Math.PI * 2);
+    ctx.arc(px - 22 * s + lx * 7 * s, py + 14 * s + ly * 5 * s, 20 * s, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
     ctx.strokeStyle = INK;
     ctx.lineWidth = 32 * s;
     ctx.beginPath();
-    ctx.moveTo(cx - 98 * s, lidY);
-    ctx.lineTo(cx + 98 * s, lidY);
+    ctx.moveTo(lidCx - 104 * s, lidY);
+    ctx.lineTo(lidCx + 104 * s, lidY);
     ctx.stroke();
   } else if (style === 'sad_lid') {
-    // Droopy diagonally-slanted glossy sad eyes (exact Panel 09)
     const tilt = isRight ? 0.30 : -0.30;
+    const lidCx = cx + lidDX;
+    const lidCy = cy + lidDY;
+
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(lidCx, lidCy);
     ctx.rotate(tilt);
     ctx.beginPath();
-    ctx.rect(-140 * s, -22 * s, 280 * s, 220 * s);
+    ctx.rect(-106 * s, -22 * s, 212 * s, 250 * s);
     ctx.clip();
     ctx.rotate(-tilt);
-    drawGlossyOrb(ctx, 0, 12 * s, 80 * s, 88 * s, s, lx, ly, 25, 11);
+    drawGlossyOrb(ctx, lx * 18 * s, 12 * s + ly * 16 * s, 80 * s, 88 * s, s, lx, ly, 25, 11);
     ctx.restore();
 
     ctx.save();
-    ctx.translate(cx, cy);
+    ctx.translate(lidCx, lidCy);
     ctx.rotate(tilt);
     ctx.strokeStyle = INK;
     ctx.lineWidth = 30 * s;
     ctx.beginPath();
-    ctx.moveTo(-92 * s, -22 * s);
-    ctx.lineTo(92 * s, -22 * s);
+    ctx.moveTo(-98 * s, -22 * s);
+    ctx.lineTo(98 * s, -22 * s);
     ctx.stroke();
     ctx.restore();
   } else if (style === 'panic_glossy') {
-    // Huge glossy panic eyes + outer under-eye tension crease (exact Panel 03)
-    drawGlossyOrb(ctx, cx, cy, 86 * s, 112 * s, s, lx, ly, 28, 12);
+    drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 86 * s, 112 * s, s, lx, ly, 28, 12);
     const dir = isRight ? 1 : -1;
+    const crX = cx + orbDX * 0.35;
+    const crY = cy + orbDY * 0.35;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 15 * s;
     ctx.beginPath();
-    ctx.moveTo(cx + dir * 20 * s, cy + 128 * s);
-    ctx.quadraticCurveTo(cx + dir * 82 * s, cy + 114 * s, cx + dir * 102 * s, cy + 56 * s);
+    ctx.moveTo(crX + dir * 20 * s, crY + 128 * s);
+    ctx.quadraticCurveTo(crX + dir * 82 * s, crY + 114 * s, crX + dir * 102 * s, crY + 56 * s);
     ctx.stroke();
   } else if (style === 'sparkle_joy') {
-    // Extra-large glossy sparkle eyes (exact Panel 06)
-    drawGlossyOrb(ctx, cx, cy, 92 * s, 116 * s, s, lx, ly, 36, 16);
+    drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 92 * s, 116 * s, s, lx, ly, 36, 16);
   } else {
-    // 'big_glossy' (exact Panels 04, 11, 12)
-    drawGlossyOrb(ctx, cx, cy, 92 * s, 118 * s, s, lx, ly, 32, 14);
+    // 'big_glossy' (shock / vis_A / vis_O)
+    drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 92 * s, 118 * s, s, lx, ly, 32, 14);
   }
 
   ctx.restore();
 }
 
 function drawBrow(ctx, cx, cy, s, style, isRight) {
-  const dir = isRight ? 1 : -1; // -dir = inner (nose), +dir = outer (temple)
+  const dir = isRight ? 1 : -1;
   ctx.save();
   ctx.strokeStyle = INK;
   ctx.lineWidth = 38 * s;
@@ -175,7 +188,6 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
   ctx.beginPath();
 
   if (style === 'flat_neutral') {
-    // Thick, low, gently curved horizontal brows right over neutral lids (exact Panel 01)
     const y = cy + 68 * s;
     ctx.moveTo(cx - 98 * s, y + 6 * s);
     ctx.quadraticCurveTo(cx, y - 14 * s, cx + 98 * s, y + 6 * s);
@@ -200,7 +212,6 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
       ctx.lineTo(cx + 94 * s, y);
     }
   } else if (style === 'worried') {
-    // Thick S-curved worried brows (exact Panels 03, 05, 11)
     const y = cy + 36 * s;
     ctx.moveTo(cx - dir * 68 * s, y - 50 * s);
     ctx.bezierCurveTo(
@@ -209,17 +220,14 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
       cx + dir * 92 * s, y + 36 * s
     );
   } else if (style === 'sad') {
-    // Thick droopy sad brows (exact Panel 09)
     const y = cy + 48 * s;
     ctx.moveTo(cx - dir * 70 * s, y - 28 * s);
     ctx.quadraticCurveTo(cx, y - 4 * s, cx + dir * 88 * s, y + 32 * s);
   } else if (style === 'high_shock') {
-    // Short high surprised brows (exact Panels 04 & 12)
     const y = cy - 16 * s;
     ctx.moveTo(cx - 70 * s, y + 22 * s);
     ctx.quadraticCurveTo(cx, y - 44 * s, cx + 70 * s, y + 22 * s);
   } else {
-    // 'happy' short high joyful brows (exact Panels 06, 07, 10)
     const y = cy + 2 * s;
     ctx.moveTo(cx - 72 * s, y + 20 * s);
     ctx.quadraticCurveTo(cx, y - 40 * s, cx + 72 * s, y + 20 * s);
@@ -236,7 +244,6 @@ function drawMouth(ctx, cx, cy, s, style) {
   ctx.lineJoin = 'round';
 
   if (style === 'wavy_gritted' || style === 'gritted') {
-    // Bold wide trembling wavy-bean teeth bar (exact Panels 03 & 05)
     ctx.fillStyle = '#FFFFFF';
     ctx.lineWidth = 24 * s;
     ctx.beginPath();
@@ -256,7 +263,6 @@ function drawMouth(ctx, cx, cy, s, style) {
     ctx.quadraticCurveTo(cx + 56 * s, cy + 20 * s, cx + 112 * s, cy + 6 * s);
     ctx.stroke();
   } else if (style === 'panic_open' || style === 'vis_A') {
-    // Wide inverted-arch panic scream mouth (exact Panel 11)
     ctx.beginPath();
     ctx.moveTo(cx - 148 * s, cy + 26 * s);
     ctx.bezierCurveTo(cx - 144 * s, cy - 54 * s, cx - 46 * s, cy - 68 * s, cx, cy - 52 * s);
@@ -278,7 +284,6 @@ function drawMouth(ctx, cx, cy, s, style) {
     ctx.lineWidth = 24 * s;
     ctx.stroke();
   } else if (style === 'happy_d' || style === 'laugh_d') {
-    // Joyful D-mouth (exact Panels 06 & 07)
     const w = style === 'laugh_d' ? 148 * s : 104 * s;
     const h = style === 'laugh_d' ? 120 * s : 96 * s;
     ctx.beginPath();
@@ -300,7 +305,6 @@ function drawMouth(ctx, cx, cy, s, style) {
     ctx.lineWidth = 24 * s;
     ctx.stroke();
   } else if (style === 'open_o' || style === 'vis_O') {
-    // Tall rounded egg/oval O-mouth with large coral tongue (exact Panels 04 & 12)
     ctx.beginPath();
     ctx.ellipse(cx, cy + 10 * s, 68 * s, 92 * s, 0, 0, Math.PI * 2);
     ctx.closePath();
@@ -344,7 +348,6 @@ function drawMouth(ctx, cx, cy, s, style) {
     ctx.lineTo(cx + 66 * s, cy + 12 * s);
     ctx.stroke();
   } else {
-    // 'smile' (exact Panel 10)
     ctx.lineWidth = 28 * s;
     ctx.beginPath();
     ctx.moveTo(cx - 76 * s, cy - 4 * s);
@@ -356,35 +359,36 @@ function drawMouth(ctx, cx, cy, s, style) {
 
 export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   ctx.clearRect(0, 0, W, H);
-  const s = (W / 1024) * (cal.scale || 1.0);
+  const sBase = W / 1024;
+  const s = sBase * (cal.scale || 1.20);
   const oy = (cal.offsetY || 0) * H;
 
   if (state.blush) {
     ctx.fillStyle = BLUSH;
     ctx.beginPath();
-    ctx.ellipse(W * 0.165, H * cal.blushY + oy, 64 * s, 25 * s, 0, 0, Math.PI * 2);
-    ctx.ellipse(W * 0.835, H * cal.blushY + oy, 64 * s, 25 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.145, H * cal.blushY + oy, 64 * sBase, 25 * sBase, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.855, H * cal.blushY + oy, 64 * sBase, 25 * sBase, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   if (state.sweat) {
-    const dy = (state.sweatOffset || 0) * s;
+    const dy = (state.sweatOffset || 0) * sBase;
     ctx.save();
-    ctx.translate(W * 0.115, H * 0.415 + oy + dy);
+    ctx.translate(W * 0.088, H * 0.415 + oy + dy);
     ctx.fillStyle = SWEAT_FILL;
     ctx.strokeStyle = INK;
-    ctx.lineWidth = 17 * s;
+    ctx.lineWidth = 17 * sBase;
     ctx.beginPath();
-    ctx.moveTo(0, -58 * s);
-    ctx.bezierCurveTo(36 * s, -8 * s, 40 * s, 38 * s, 0, 50 * s);
-    ctx.bezierCurveTo(-40 * s, 38 * s, -36 * s, -8 * s, 0, -58 * s);
+    ctx.moveTo(0, -58 * sBase);
+    ctx.bezierCurveTo(36 * sBase, -8 * sBase, 40 * sBase, 38 * sBase, 0, 50 * sBase);
+    ctx.bezierCurveTo(-40 * sBase, 38 * sBase, -36 * sBase, -8 * sBase, 0, -58 * sBase);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.ellipse(-10 * s, 8 * s, 7 * s, 15 * s, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(-10 * sBase, 8 * sBase, 7 * sBase, 15 * sBase, 0.2, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
   }
@@ -414,10 +418,14 @@ export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION) {
   texture.anisotropy = 8;
 
   let lastKey = '';
+  let currentPreset = 'neutral';
+  let currentOverrides = {};
 
   function update(presetName = 'neutral', overrides = {}) {
+    currentPreset = presetName;
+    currentOverrides = { ...overrides };
     const base = EXPRESSIONS[presetName] || EXPRESSIONS.neutral;
-    const state = { ...base, ...overrides };
+    const state = { ...base, ...currentOverrides };
     const key = JSON.stringify(state);
     if (key === lastKey) return texture;
     lastKey = key;
@@ -426,6 +434,11 @@ export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION) {
     return texture;
   }
 
+  // Move ONLY the eyes while keeping current expression, brows, mouth, and head untouched
+  function setEyeLook(lookX = 0, lookY = 0) {
+    return update(currentPreset, { ...currentOverrides, lookX, lookY });
+  }
+
   update('neutral');
-  return { canvas, texture, update };
+  return { canvas, texture, update, setEyeLook };
 }

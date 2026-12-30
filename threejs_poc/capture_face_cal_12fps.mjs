@@ -257,18 +257,107 @@ async function main() {
       };
     }, results);
 
-    const gridPath = path.join(args.outDir, 'qa_face_calibration_12fps.png');
+    const gridPath = path.join(args.outDir, 'qa_face_calibration_12fps_v4.png');
     fs.writeFileSync(gridPath, Buffer.from(gridData.base64, 'base64'));
+
+    // Capture 5-panel independent eye-gaze test strip (head, brows, and mouth locked in neutral)
+    const EYE_GAZE_PANELS = [
+      { lookX:  0, lookY:  0, label: 'look: center (0, 0)' },
+      { lookX: -1, lookY:  0, label: 'look: left (-1, 0)' },
+      { lookX:  1, lookY:  0, label: 'look: right (+1, 0)' },
+      { lookX:  0, lookY: -1, label: 'look: up (0, -1)' },
+      { lookX:  0, lookY:  1, label: 'look: down (0, +1)' },
+    ];
+    const gazeResults = [];
+    for (let i = 0; i < EYE_GAZE_PANELS.length; i++) {
+      const g = EYE_GAZE_PANELS[i];
+      const t0 = Date.now();
+      const item = await page.evaluate(
+        async ({ lookX, lookY }) => window.renderFaceCal12('neutral', { lookX, lookY }),
+        { lookX: g.lookX, lookY: g.lookY }
+      );
+      const dt = Date.now() - t0;
+      console.log(`[EYE_GAZE] #${i + 1} ${g.label} in ${dt}ms`);
+      gazeResults.push({ index: i + 1, label: g.label, lookX: g.lookX, lookY: g.lookY, dtMs: dt, base64: item.base64 });
+    }
+
+    const gazeGridData = await page.evaluate(async (items) => {
+      const TW = 480, TH = 405, COLS = 5;
+      const c = document.createElement('canvas');
+      c.width = TW * COLS;
+      c.height = TH;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#0D0E14';
+      ctx.fillRect(0, 0, c.width, c.height);
+
+      const loadImg = (b64) => new Promise((res, rej) => {
+        const im = new Image();
+        im.onload = () => res(im);
+        im.onerror = rej;
+        im.src = `data:image/png;base64,${b64}`;
+      });
+
+      const imgs = await Promise.all(items.map((it) => loadImg(it.base64)));
+      imgs.forEach((im, idx) => {
+        const it = items[idx];
+        const x = idx * TW;
+        // Aspect-preserving center crop from 1280x720 -> 480x405
+        const cropW = Math.round(im.height * (TW / TH));
+        const cropX = Math.round((im.width - cropW) * 0.5);
+        ctx.drawImage(im, cropX, 0, cropW, im.height, x, 0, TW, TH);
+
+        ctx.fillStyle = 'rgba(10, 12, 20, 0.82)';
+        ctx.fillRect(x, 0, TW, 32);
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 16px monospace';
+        ctx.fillText(`${idx + 1} | ${it.label}`, x + 10, 22);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.24)';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x + 1, 1, TW - 2, TH - 2);
+      });
+
+      const px = ctx.getImageData(0, 0, c.width, c.height).data;
+      let sumR = 0, sumG = 0, sumB = 0, magentaPx = 0;
+      const total = c.width * c.height;
+      for (let i = 0; i < px.length; i += 4) {
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        sumR += r; sumG += g; sumB += b;
+        if (r > 210 && b > 210 && g < 40) magentaPx++;
+      }
+      return {
+        width: c.width,
+        height: c.height,
+        meanRgb: [
+          Number((sumR / total).toFixed(2)),
+          Number((sumG / total).toFixed(2)),
+          Number((sumB / total).toFixed(2)),
+        ],
+        magentaPx,
+        base64: c.toDataURL('image/png').slice('data:image/png;base64,'.length),
+      };
+    }, gazeResults);
+
+    const gazePath = path.join(args.outDir, 'qa_eye_gaze_test_12fps.png');
+    fs.writeFileSync(gazePath, Buffer.from(gazeGridData.base64, 'base64'));
+
     const metrics = {
       panelCount: results.length,
       resolution: `${gridData.width}x${gridData.height}`,
       meanRgb: gridData.meanRgb,
       magentaPx: gridData.magentaPx,
+      eyeGaze: {
+        panelCount: gazeResults.length,
+        resolution: `${gazeGridData.width}x${gazeGridData.height}`,
+        meanRgb: gazeGridData.meanRgb,
+        magentaPx: gazeGridData.magentaPx,
+        panels: gazeResults.map(({ base64, ...rest }) => rest),
+      },
       consoleErrors: errors,
       panels: results.map(({ base64, ...rest }) => rest),
     };
     fs.writeFileSync(path.join(args.outDir, 'facecal12_metrics.json'), JSON.stringify(metrics, null, 2));
-    console.log('[FACECAL12] Saved', gridPath, JSON.stringify({ ...metrics, panels: undefined }, null, 2));
+    console.log('[FACECAL12] Saved', gridPath, 'and', gazePath, JSON.stringify({ ...metrics, panels: undefined, eyeGaze: { ...metrics.eyeGaze, panels: undefined } }, null, 2));
 
     if (errors.length > 0) {
       console.error('[FACECAL12] Console errors:', errors);
