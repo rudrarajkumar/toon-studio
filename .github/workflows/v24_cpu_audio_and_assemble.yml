@@ -9,6 +9,7 @@ on:
         default: "audition_voice_lock"
         type: choice
         options:
+          - free_voice_shootout
           - audition_voice_lock
           - build_plan_and_audio
           - assemble_final
@@ -78,3 +79,31 @@ jobs:
             /tmp/v24_audio_out/master_audio_*.wav
           retention-days: 5
           if-no-files-found: ignore
+
+  free_voice_shootout:
+    if: inputs.mode == 'free_voice_shootout'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Edge-TTS, Pocket TTS (CPU-only Torch) & Supertonic 3 (Free ₹0.00)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install -q edge-tts soundfile numpy scipy supertonic
+          pip install -q torch --index-url https://download.pytorch.org/whl/cpu
+          pip install -q pocket-tts
+
+      - name: Generate Side-by-Side 1-Voice Storyteller Comparison
+        run: |
+          python3 -u v24/free_voice_shootout.py --out /tmp/free_shootout
+          ls -lh /tmp/free_shootout
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v24-free-voice-shootout
+          path: /tmp/free_shootout/
+          retention-days: 5
