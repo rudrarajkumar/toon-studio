@@ -15,6 +15,7 @@ on:
           - rent_and_destroy
           - threejs_gpu_bench
           - v24_render_3gpu
+          - qwen3_voice_audition
       gpu_filter:
         description: "Primary GPU filter (auto-falls back RTX 4060 Ti -> RTX 3060 -> RTX 4070)"
         required: false
@@ -109,7 +110,7 @@ permissions:
 
 jobs:
   powerpod-runner:
-    if: inputs.mode != 'v24_render_3gpu'
+    if: inputs.mode != 'v24_render_3gpu' && inputs.mode != 'qwen3_voice_audition'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -365,4 +366,36 @@ jobs:
         with:
           name: v24-3gpu-master-bundle
           path: /tmp/v24_final_bundle/
+          retention-days: 7
+
+  v24_qwen3_voice_audition:
+    if: inputs.mode == 'qwen3_voice_audition'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Guarded Qwen3-TTS-12Hz-1.7B-VoiceDesign Audition (PyTorch GPU)
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
+          TEMPLATE_ID: "1"
+          DISK_GB: "25"
+          STOP_AFTER_MINUTES: "15"
+          MAX_WAIT_MINUTES: "4"
+        run: python3 v24/powerpod_qwen3_guard.py
+
+      - name: Redundant Kill-Switch #2 destroy & SSH key cleanup (always runs)
+        if: always()
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+        run: python3 scripts/powerpod_ci.py destroy
+
+      - name: Upload Qwen3-TTS Audition WAVs & Report (always runs)
+        if: always() && hashFiles('v24_voice_out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: v24-qwen3-voice-audition
+          path: v24_voice_out/
           retention-days: 7
