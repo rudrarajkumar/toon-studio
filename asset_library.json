@@ -138,5 +138,22 @@
     "release_asset": "toon_library_v1.blend",
     "storage_policy": "Replace older world build in place via --clobber after verification to save GitHub storage.",
     "audio_policy": "100% tool-generated (Kokoro-82M + Rhubarb + generated mood BGM + generated Foley SFX); zero downloaded audio."
+  },
+  "voice_studio_lock_v1": {
+    "status": "LOCKED",
+    "category": "channel_voice_dna",
+    "file": "v24/voice_studio_lock.json",
+    "narrator_lock_id": "stryga_fenrir_17yo_v1",
+    "engine": "gemini-3.8-flash-tts",
+    "speaker": "Fenrir",
+    "description": "Free Google AI Studio Gemini 3.8 Flash TTS (Fenrir, 17-18yo energetic storyteller style) + faster-whisper word-to-frame sync."
+  },
+  "studio_audio_vaults_v1": {
+    "status": "LOCKED",
+    "category": "reusable_bgm_and_foley",
+    "release_tag": "assets-v1",
+    "bgm_pack": "bgm_moods_v1.zip",
+    "sfx_pack": "sfx_foley_v1.zip",
+    "mixer": "v24/sync_and_mix_v24.py"
   }
 }

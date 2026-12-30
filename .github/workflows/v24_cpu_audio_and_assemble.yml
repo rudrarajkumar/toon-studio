@@ -9,6 +9,7 @@ on:
         default: "audition_voice_lock"
         type: choice
         options:
+          - build_audio_vaults
           - free_voice_shootout
           - audition_voice_lock
           - build_plan_and_audio
@@ -30,7 +31,7 @@ on:
         default: "ep01_zero_percent_luck_24fps_1080p"
 
 permissions:
-  contents: read
+  contents: write
   actions: read
 
 jobs:
@@ -106,4 +107,34 @@ jobs:
         with:
           name: v24-free-voice-shootout
           path: /tmp/free_shootout/
+          retention-days: 5
+
+  build_audio_vaults:
+    if: inputs.mode == 'build_audio_vaults'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch 8 Studio BGM Tracks + 4 Kenney CC0 Foley Packs (Free INR 0.00)
+        run: |
+          python3 -u v24/build_audio_vaults.py --out-dir /tmp/audio_vaults
+          ls -lh /tmp/audio_vaults/*.zip
+
+      - name: Upload Reusable Vaults to GitHub Release assets-v1 (--clobber)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload assets-v1 /tmp/audio_vaults/bgm_moods_v1.zip /tmp/audio_vaults/sfx_foley_v1.zip -R "${GITHUB_REPOSITORY}" --clobber
+          gh release view assets-v1 -R "${GITHUB_REPOSITORY}" --json assets -q '.assets[] | select(.name | test("bgm_moods|sfx_foley")) | "\(.name) (\(.size) bytes)"'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: v24-audio-vault-summary
+          path: |
+            /tmp/audio_vaults/vault_build_summary.json
+            /tmp/audio_vaults/_work/bgm/bgm_credits.txt
           retention-days: 5
