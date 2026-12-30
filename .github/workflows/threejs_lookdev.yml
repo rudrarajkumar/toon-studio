@@ -74,7 +74,7 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Capture 8-panel Three.js look-dev sheet
-        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa' && github.event.inputs.mode != 'lie60_batch'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa' && github.event.inputs.mode != 'lie60_batch' && github.event.inputs.mode != 'lie60_superbatch'
         run: |
           FRAMES="${{ github.event.inputs.frames }}"
           if [ -z "$FRAMES" ]; then FRAMES="0"; fi
@@ -134,7 +134,7 @@ jobs:
           cat /tmp/lie60_batch_out/lie60_batch_metrics.json
 
       - name: Upload threejs-lookdev-a artifact
-        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa' && github.event.inputs.mode != 'lie60_batch'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa' && github.event.inputs.mode != 'lie60_batch' && github.event.inputs.mode != 'lie60_superbatch'
         uses: actions/upload-artifact@v4
         with:
           name: threejs-lookdev-a
@@ -163,6 +163,33 @@ jobs:
         with:
           name: factoryqa
           path: /tmp/factoryqa_out
+          retention-days: 3
+
+      - name: Capture 12 FPS lie60 Super-Batch QA grid (fast Act review)
+        if: github.event.inputs.mode == 'lie60_superbatch'
+        run: |
+          B_START="${{ github.event.inputs.batch_start }}"
+          B_END="${{ github.event.inputs.batch_end }}"
+          B_NAME="${{ github.event.inputs.batch_name }}"
+          if [ -z "$B_START" ]; then B_START="0"; fi
+          if [ -z "$B_END" ]; then B_END="47"; fi
+          if [ -z "$B_NAME" ]; then B_NAME="superbatch_test_f0001_f0048"; fi
+          node threejs_poc/capture_lie60_superbatch.mjs \
+            --mode qa \
+            --assets-dir /tmp/kenney_assets \
+            --out /tmp/lie60_superbatch_out \
+            --start "$B_START" \
+            --end "$B_END" \
+            --name "$B_NAME"
+          ls -lh /tmp/lie60_superbatch_out
+          cat /tmp/lie60_superbatch_out/superbatch_metrics.json
+
+      - name: Upload lie60-superbatch-qa artifact
+        if: github.event.inputs.mode == 'lie60_superbatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lie60-superbatch-qa
+          path: /tmp/lie60_superbatch_out
           retention-days: 3
 
       - name: Upload lie60-batch-qa artifact
