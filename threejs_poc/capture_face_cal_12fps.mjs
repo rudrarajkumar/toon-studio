@@ -257,7 +257,7 @@ async function main() {
       };
     }, results);
 
-    const gridPath = path.join(args.outDir, 'qa_face_calibration_12fps_v4.png');
+    const gridPath = path.join(args.outDir, 'qa_face_calibration_12fps_v5.png');
     fs.writeFileSync(gridPath, Buffer.from(gridData.base64, 'base64'));
 
     // Capture 5-panel independent eye-gaze test strip (head, brows, and mouth locked in neutral)
@@ -338,7 +338,7 @@ async function main() {
       };
     }, gazeResults);
 
-    const gazePath = path.join(args.outDir, 'qa_eye_gaze_test_12fps.png');
+    const gazePath = path.join(args.outDir, 'qa_eye_gaze_test_12fps_v2.png');
     fs.writeFileSync(gazePath, Buffer.from(gazeGridData.base64, 'base64'));
 
     const metrics = {

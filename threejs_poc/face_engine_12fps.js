@@ -6,15 +6,15 @@ const TONGUE = '#EB6D7F';
 const BLUSH = 'rgba(241, 132, 151, 0.90)';
 const SWEAT_FILL = '#7AD2FF';
 
-// Exact +20% scale boost for eyes, eyebrows, and mouth (hair & outlines untouched)
+// Exact +10% scale increase over v4 (1.20 -> 1.32) for eyes, eyebrows, and mouth
 export const FACE_CALIBRATION = {
-  eyeOffsetX: 0.228,
-  eyeY: 0.512,
-  browY: 0.285,
-  mouthY: 0.752,
-  blushY: 0.652,
+  eyeOffsetX: 0.232,
+  eyeY: 0.508,
+  browY: 0.252,
+  mouthY: 0.778,
+  blushY: 0.655,
   offsetY: 0.0,
-  scale: 1.20,
+  scale: 1.32,
 };
 
 export const EXPRESSIONS = {
@@ -36,17 +36,17 @@ function drawGlossyOrb(ctx, px, py, rx, ry, s, lx, ly, mainSpec = 30, subSpec = 
   ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle specular parallax amplifies eye-only gaze direction
-  const sx = lx * 7 * s;
-  const sy = ly * 5 * s;
+  // Strong directional specular shift makes up/down/left/right eye gaze read immediately
+  const sx = lx * 16 * s;
+  const sy = ly * 24 * s;
 
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
-  ctx.arc(px - rx * 0.28 + sx, py - ry * 0.26 + sy, mainSpec * s, 0, Math.PI * 2);
+  ctx.arc(px - rx * 0.28 + sx, py - ry * 0.20 + sy, mainSpec * s, 0, Math.PI * 2);
   ctx.fill();
 
   ctx.beginPath();
-  ctx.arc(px + rx * 0.27 + sx * 0.5, py + ry * 0.28 + sy * 0.5, subSpec * s, 0, Math.PI * 2);
+  ctx.arc(px + rx * 0.27 + sx * 0.65, py + ry * 0.26 + sy * 0.65, subSpec * s, 0, Math.PI * 2);
   ctx.fill();
 }
 
@@ -55,11 +55,11 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Full eye-only gaze travel (head, brows, and mouth remain completely stationary)
-  const orbDX = lx * 46 * s;
-  const orbDY = ly * 34 * s;
-  const lidDX = lx * 26 * s;
-  const lidDY = ly * 16 * s;
+  // Full 4-way eye-only travel (high visibility on screen; zero collision with frozen brows/mouth)
+  const orbDX = lx * 56 * s;
+  const orbDY = ly < 0 ? ly * 62 * s : ly * 84 * s;
+  const lidDX = lx * 36 * s;
+  const lidDY = ly < 0 ? ly * 52 * s : ly * 74 * s;
 
   if (style === 'blink') {
     ctx.strokeStyle = INK;
@@ -69,8 +69,8 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.quadraticCurveTo(cx, cy + 40 * s, cx + 82 * s, cy + 8 * s);
     ctx.stroke();
   } else if (style === 'happy_arcs') {
-    const gx = lx * 14 * s;
-    const gy = ly * 10 * s;
+    const gx = lx * 24 * s;
+    const gy = ly < 0 ? ly * 32 * s : ly * 44 * s;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 36 * s;
     ctx.beginPath();
@@ -93,37 +93,53 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.stroke();
   } else if (style === 'neutral_lid') {
     const lidCx = cx + lidDX;
-    const lidY = cy - 42 * s + lidDY;
+    // Arches upward when looking up, droops gently downward when looking down
+    const lidCurve = ly * 22 * s;
+    const lidY = cy - 38 * s + lidDY;
+    const px = cx + orbDX;
+    const py = cy + 4 * s + orbDY;
+
     ctx.save();
     ctx.beginPath();
-    ctx.rect(lidCx - 106 * s, lidY, 212 * s, 260 * s);
+    ctx.moveTo(lidCx - 132 * s, lidY);
+    ctx.quadraticCurveTo(lidCx, lidY + lidCurve, lidCx + 132 * s, lidY);
+    ctx.lineTo(lidCx + 132 * s, lidY + 290 * s);
+    ctx.lineTo(lidCx - 132 * s, lidY + 290 * s);
+    ctx.closePath();
     ctx.clip();
-    drawGlossyOrb(ctx, cx + lx * 42 * s, cy + 4 * s + ly * 30 * s, 82 * s, 92 * s, s, lx, ly, 26, 11);
+    drawGlossyOrb(ctx, px, py, 82 * s, 92 * s, s, lx, ly, 26, 11);
     ctx.restore();
 
     ctx.strokeStyle = INK;
     ctx.lineWidth = 32 * s;
     ctx.beginPath();
     ctx.moveTo(lidCx - 102 * s, lidY);
-    ctx.lineTo(lidCx + 102 * s, lidY);
+    ctx.quadraticCurveTo(lidCx, lidY + lidCurve, lidCx + 102 * s, lidY);
     ctx.stroke();
   } else if (style === 'smug_lid' || style === 'skeptical_lid') {
     const lidCx = cx + lidDX;
+    const lidCurve = ly * 18 * s;
     const lidY = cy - 12 * s + lidDY;
-    const px = cx + lx * 44 * s;
-    const py = cy + 6 * s + ly * 26 * s;
+    const px = cx + orbDX;
+    const py = cy + 6 * s + orbDY;
 
     ctx.save();
     ctx.beginPath();
-    ctx.rect(lidCx - 106 * s, lidY, 212 * s, 230 * s);
+    ctx.moveTo(lidCx - 132 * s, lidY);
+    ctx.quadraticCurveTo(lidCx, lidY + lidCurve, lidCx + 132 * s, lidY);
+    ctx.lineTo(lidCx + 132 * s, lidY + 270 * s);
+    ctx.lineTo(lidCx - 132 * s, lidY + 270 * s);
+    ctx.closePath();
     ctx.clip();
+
     ctx.fillStyle = INK;
     ctx.beginPath();
     ctx.ellipse(px, py, 78 * s, 78 * s, 0, 0, Math.PI * 2);
     ctx.fill();
+
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
-    ctx.arc(px - 22 * s + lx * 7 * s, py + 14 * s + ly * 5 * s, 20 * s, 0, Math.PI * 2);
+    ctx.arc(px - 22 * s + lx * 14 * s, py + 12 * s + ly * 20 * s, 20 * s, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
 
@@ -131,21 +147,21 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.lineWidth = 32 * s;
     ctx.beginPath();
     ctx.moveTo(lidCx - 104 * s, lidY);
-    ctx.lineTo(lidCx + 104 * s, lidY);
+    ctx.quadraticCurveTo(lidCx, lidY + lidCurve, lidCx + 104 * s, lidY);
     ctx.stroke();
   } else if (style === 'sad_lid') {
     const tilt = isRight ? 0.30 : -0.30;
     const lidCx = cx + lidDX;
-    const lidCy = cy + lidDY;
+    const lidCy = cy + (ly < 0 ? ly * 46 * s : ly * 68 * s);
 
     ctx.save();
     ctx.translate(lidCx, lidCy);
     ctx.rotate(tilt);
     ctx.beginPath();
-    ctx.rect(-106 * s, -22 * s, 212 * s, 250 * s);
+    ctx.rect(-125 * s, -22 * s, 250 * s, 270 * s);
     ctx.clip();
     ctx.rotate(-tilt);
-    drawGlossyOrb(ctx, lx * 18 * s, 12 * s + ly * 16 * s, 80 * s, 88 * s, s, lx, ly, 25, 11);
+    drawGlossyOrb(ctx, lx * 24 * s, 12 * s + ly * 20 * s, 80 * s, 88 * s, s, lx, ly, 25, 11);
     ctx.restore();
 
     ctx.save();
@@ -161,8 +177,8 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
   } else if (style === 'panic_glossy') {
     drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 86 * s, 112 * s, s, lx, ly, 28, 12);
     const dir = isRight ? 1 : -1;
-    const crX = cx + orbDX * 0.35;
-    const crY = cy + orbDY * 0.35;
+    const crX = cx + orbDX * 0.45;
+    const crY = cy + orbDY * 0.45;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 15 * s;
     ctx.beginPath();
@@ -188,7 +204,7 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
   ctx.beginPath();
 
   if (style === 'flat_neutral') {
-    const y = cy + 68 * s;
+    const y = cy + 64 * s;
     ctx.moveTo(cx - 98 * s, y + 6 * s);
     ctx.quadraticCurveTo(cx, y - 14 * s, cx + 98 * s, y + 6 * s);
   } else if (style === 'smug') {
@@ -203,16 +219,16 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
     }
   } else if (style === 'skeptical') {
     if (!isRight) {
-      const y = cy + 12 * s;
+      const y = cy + 10 * s;
       ctx.moveTo(cx - 88 * s, y + 20 * s);
       ctx.quadraticCurveTo(cx, y - 62 * s, cx + 88 * s, y + 18 * s);
     } else {
-      const y = cy + 84 * s;
+      const y = cy + 76 * s;
       ctx.moveTo(cx - 94 * s, y);
       ctx.lineTo(cx + 94 * s, y);
     }
   } else if (style === 'worried') {
-    const y = cy + 36 * s;
+    const y = cy + 32 * s;
     ctx.moveTo(cx - dir * 68 * s, y - 50 * s);
     ctx.bezierCurveTo(
       cx - dir * 24 * s, y + 10 * s,
@@ -220,11 +236,11 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
       cx + dir * 92 * s, y + 36 * s
     );
   } else if (style === 'sad') {
-    const y = cy + 48 * s;
+    const y = cy + 44 * s;
     ctx.moveTo(cx - dir * 70 * s, y - 28 * s);
     ctx.quadraticCurveTo(cx, y - 4 * s, cx + dir * 88 * s, y + 32 * s);
   } else if (style === 'high_shock') {
-    const y = cy - 16 * s;
+    const y = cy - 14 * s;
     ctx.moveTo(cx - 70 * s, y + 22 * s);
     ctx.quadraticCurveTo(cx, y - 44 * s, cx + 70 * s, y + 22 * s);
   } else {
@@ -360,21 +376,21 @@ function drawMouth(ctx, cx, cy, s, style) {
 export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   ctx.clearRect(0, 0, W, H);
   const sBase = W / 1024;
-  const s = sBase * (cal.scale || 1.20);
+  const s = sBase * (cal.scale || 1.32);
   const oy = (cal.offsetY || 0) * H;
 
   if (state.blush) {
     ctx.fillStyle = BLUSH;
     ctx.beginPath();
-    ctx.ellipse(W * 0.145, H * cal.blushY + oy, 64 * sBase, 25 * sBase, 0, 0, Math.PI * 2);
-    ctx.ellipse(W * 0.855, H * cal.blushY + oy, 64 * sBase, 25 * sBase, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.132, H * cal.blushY + oy, 68 * sBase, 26 * sBase, 0, 0, Math.PI * 2);
+    ctx.ellipse(W * 0.868, H * cal.blushY + oy, 68 * sBase, 26 * sBase, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 
   if (state.sweat) {
     const dy = (state.sweatOffset || 0) * sBase;
     ctx.save();
-    ctx.translate(W * 0.088, H * 0.415 + oy + dy);
+    ctx.translate(W * 0.078, H * 0.415 + oy + dy);
     ctx.fillStyle = SWEAT_FILL;
     ctx.strokeStyle = INK;
     ctx.lineWidth = 17 * sBase;
@@ -434,7 +450,6 @@ export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION) {
     return texture;
   }
 
-  // Move ONLY the eyes while keeping current expression, brows, mouth, and head untouched
   function setEyeLook(lookX = 0, lookY = 0) {
     return update(currentPreset, { ...currentOverrides, lookX, lookY });
   }
