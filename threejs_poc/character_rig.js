@@ -9,6 +9,12 @@ import {
   createLevelBadge,
 } from './toon_materials.js';
 import { FACE_CALIBRATION, createFaceController12FPS } from './face_engine_12fps.js';
+import {
+  createOutfitToonMaterial,
+  createTorsoFrontArtShell,
+  buildDetailedShoeV2,
+  buildWristCuffV2,
+} from './outfit_engine_v2.js';
 
 export const EXPRESSION_STATES = ['neutral', 'confident', 'happy', 'cheer', 'joy', 'sad', 'sad_bearded', 'shock', 'panic', 'awkward'];
 export const CROWD_HAIR_STYLES = [
@@ -2197,10 +2203,22 @@ export function createCharacter(opts = {}) {
     : isWhiteSkin
       ? makeWhiteSkinMat()
       : makeToonMat(skinHex, { emissiveHex: '#FFF2E6', emissiveIntensity: 0.12 });
-  const shirtMat = clayMode ? skinMat : makeToonMat(shirtHex);
+  const shirtMat = clayMode
+    ? skinMat
+    : isHeroStyle
+      ? createOutfitToonMaterial('#2D313C', 'hoodie_fleece', '#E54B4B')
+      : makeToonMat(shirtHex);
   const pocketColor = new THREE.Color(shirtHex).multiplyScalar(0.84).getStyle();
-  const pocketMat = clayMode ? skinMat : makeToonMat(pocketColor);
-  const pantsMat = clayMode ? skinMat : makeToonMat(pantsHex);
+  const pocketMat = clayMode
+    ? skinMat
+    : isHeroStyle
+      ? createOutfitToonMaterial('#242732', 'solid_seamed')
+      : makeToonMat(pocketColor);
+  const pantsMat = clayMode
+    ? skinMat
+    : isHeroStyle
+      ? createOutfitToonMaterial('#1F2330', 'solid_seamed')
+      : makeToonMat(pantsHex);
   const hairMat = makeHairToonMat(hairHex);
   const shoeMat = clayMode ? skinMat : makeToonMat(shoeHex);
   const soleMat = makeToonMat('#F8FAFC');
@@ -2217,6 +2235,18 @@ export function createCharacter(opts = {}) {
   const torsoMesh = makeOutlinedPart('char_torso', torsoGeom, shirtMat, outlineT, true, inkHex);
   hip.add(torsoMesh);
 
+  if (isHeroStyle && !clayMode) {
+    const heroArt = createTorsoFrontArtShell(0.105, 0.110, 0.335, {
+      type: 'hoodie_hero',
+      primaryColor: '#2D313C',
+      accentColor: '#E54B4B',
+    });
+    heroArt.position.set(0, 0.195, 0);
+    heroArt.scale.set(1.44, 1.0, 0.90);
+    heroArt.userData.noOutline = true;
+    hip.add(heroArt);
+  }
+
   const hoodieDetails = new THREE.Group();
   hoodieDetails.name = 'hoodie_details';
   hip.add(hoodieDetails);
@@ -2230,12 +2260,12 @@ export function createCharacter(opts = {}) {
     });
     const hem = makeOutlinedPart('char_hem', hemGeom, pocketMat, outlineT * 0.65, true, inkHex);
     hem.position.set(0, 0.015, 0);
-    hoodieDetails.add(hem);
+    if (!isHeroStyle) hoodieDetails.add(hem);
 
     const pocketGeom = cachedGeom('char_pocket', () => new THREE.BoxGeometry(0.175, 0.095, 0.032));
     const pocket = makeOutlinedPart('char_pocket', pocketGeom, pocketMat, outlineT * 0.6, true, inkHex);
     pocket.position.set(0, 0.086, 0.082);
-    hoodieDetails.add(pocket);
+    if (!isHeroStyle) hoodieDetails.add(pocket);
 
     const hoodGeom = cachedGeom('char_hood', () => {
       const g = new THREE.SphereGeometry(0.115, 16, 12);
@@ -2265,7 +2295,7 @@ export function createCharacter(opts = {}) {
     }
   }
 
-  if (logoMat) {
+  if (logoMat && !isHeroStyle) {
     const frontLogoGeom = cachedGeom('char_front_logo_heart', () =>
       buildCurvedHoodieLogoGeom(0.074, 0.064, 0.258, false, 0.0048)
     );
@@ -2353,6 +2383,10 @@ export function createCharacter(opts = {}) {
   const ARM_L2 = 0.148;
   const braceG = cachedGeom('char_brace', () => new THREE.CylinderGeometry(0.039, 0.039, 0.026, 14));
 
+  const armMounts = [];
+  const legMounts = [];
+  const defaultShoes = [];
+
   for (const [side, sx] of [['l', 1], ['r', -1]]) {
     const limb = createRubberHoseLimb({
       radiusTop: 0.038,
@@ -2368,11 +2402,16 @@ export function createCharacter(opts = {}) {
     handGrp.position.set(0, -0.010, 0);
     limb.endMount.add(handGrp);
 
-    if (hasRedBracelet && side === 'r') {
+    if (isHeroStyle && !clayMode) {
+      const cuff = buildWristCuffV2('#252833', '#E54B4B', 0.034, createNormalOutlineMesh);
+      cuff.position.set(0, 0.014, 0);
+      limb.endMount.add(cuff);
+    } else if (hasRedBracelet && side === 'r') {
       const br = makeOutlinedPart('char_brace', braceG, makeToonMat('#EF4444'), outlineT * 0.42, true, inkHex);
       br.position.set(0, 0.014, 0);
       limb.endMount.add(br);
     }
+    armMounts.push(limb.endMount);
     arms[side] = { limb, sx };
   }
 
@@ -2391,8 +2430,16 @@ export function createCharacter(opts = {}) {
     limb.group.position.set(sx * 0.066, 0.015, 0);
     hip.add(limb.group);
 
-    const sneaker = buildCartoonSneakerGroup(shoeMat, soleMat, outlineT, inkHex);
-    limb.endMount.add(sneaker);
+    let shoeObj;
+    if (isHeroStyle && !clayMode) {
+      shoeObj = buildDetailedShoeV2('sneaker', '#D93B48', 0.85, createNormalOutlineMesh);
+      shoeObj.position.set(0, -0.048, 0);
+    } else {
+      shoeObj = buildCartoonSneakerGroup(shoeMat, soleMat, outlineT, inkHex);
+    }
+    limb.endMount.add(shoeObj);
+    defaultShoes.push(shoeObj);
+    legMounts.push(limb.endMount);
     legs[side] = { limb, sx };
   }
 
@@ -2460,6 +2507,9 @@ export function createCharacter(opts = {}) {
       torsoMesh,
       armMeshes,
       legMeshes,
+      armMounts,
+      legMounts,
+      defaultShoes,
       hoodieDetails,
       faceOverlay: faceOverlayMesh,
     },

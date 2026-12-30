@@ -166,7 +166,7 @@ async function main() {
     await page.waitForFunction(() => Boolean(window.__FACTORYQA_READY__ && window.renderFactoryPanel));
 
     const results = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       const t0 = Date.now();
       const item = await page.evaluate(async (idx) => window.renderFactoryPanel(idx), i);
       const dt = Date.now() - t0;
@@ -176,12 +176,12 @@ async function main() {
       results.push({ index: i + 1, id: item.id, label: item.label, dtMs: dt, base64: item.base64 });
     }
 
-    // Stitch 2x2 grid (1920x1080, each tile 960x540)
+    // Stitch 5x1 full-body strip (2500x640, each tile 500x640 with aspect-preserving center crop)
     const gridData = await page.evaluate(async (items) => {
-      const TW = 960, TH = 540, COLS = 2, ROWS = 2;
+      const TW = 500, TH = 640, COLS = 5;
       const c = document.createElement('canvas');
       c.width = TW * COLS;
-      c.height = TH * ROWS;
+      c.height = TH;
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#0D0E14';
       ctx.fillRect(0, 0, c.width, c.height);
@@ -196,21 +196,20 @@ async function main() {
       const imgs = await Promise.all(items.map((it) => loadImg(it.base64)));
       imgs.forEach((im, idx) => {
         const it = items[idx];
-        const col = idx % COLS;
-        const row = Math.floor(idx / COLS);
-        const x = col * TW;
-        const y = row * TH;
-        ctx.drawImage(im, x, y, TW, TH);
+        const x = idx * TW;
+        const cropW = Math.round(im.height * (TW / TH));
+        const cropX = Math.round((im.width - cropW) * 0.5);
+        ctx.drawImage(im, cropX, 0, cropW, im.height, x, 0, TW, TH);
 
         ctx.fillStyle = 'rgba(10, 12, 20, 0.84)';
-        ctx.fillRect(x, y, TW, 36);
+        ctx.fillRect(x, 0, TW, 36);
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 19px monospace';
-        ctx.fillText(it.label, x + 14, y + 25);
+        ctx.font = 'bold 16px monospace';
+        ctx.fillText(it.label, x + 10, 24);
 
         ctx.strokeStyle = 'rgba(255,255,255,0.28)';
         ctx.lineWidth = 2;
-        ctx.strokeRect(x + 1, y + 1, TW - 2, TH - 2);
+        ctx.strokeRect(x + 1, 1, TW - 2, TH - 2);
       });
 
       const px = ctx.getImageData(0, 0, c.width, c.height).data;
@@ -234,7 +233,7 @@ async function main() {
       };
     }, results);
 
-    const gridPath = path.join(args.outDir, 'qa_part1_hair_props_v1.png');
+    const gridPath = path.join(args.outDir, 'qa_part2_outfits_v1.png');
     fs.writeFileSync(gridPath, Buffer.from(gridData.base64, 'base64'));
     const metrics = {
       panelCount: results.length,

@@ -5,6 +5,12 @@ import {
   buildFittedGlassesV2,
   buildFacialPropsV2,
 } from './hair_and_props_v2.js';
+import {
+  createOutfitToonMaterial,
+  createTorsoFrontArtShell,
+  buildDetailedShoeV2,
+  buildWristCuffV2,
+} from './outfit_engine_v2.js';
 
 export const LOCKED_INK = '#2B164A';
 
@@ -220,13 +226,27 @@ export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCe
 
 // Script-driven Dress / Suit / Coat / Casual Outfit Overlay applied onto the cloned torso group
 export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlineMesh, torsoCenterY = 0.22) {
-  const matPrimary = makeCleanToonMat(outfitSpec.primaryColor || '#2E3440');
-  const matSecondary = makeCleanToonMat(outfitSpec.secondaryColor || '#FFFFFF');
-  const matAccent = makeCleanToonMat(outfitSpec.accentColor || '#E54B4B');
-  const matPants = makeCleanToonMat(outfitSpec.pantsColor || '#222633');
+  const type = outfitSpec.type || 'hoodie';
+  const fabricType =
+    outfitSpec.fabric ||
+    (type === 'suit_tie' || type === 'suit_tux'
+      ? 'pinstripe'
+      : type === 'hoodie'
+        ? 'hoodie_fleece'
+        : type === 'long_coat' || type === 'cardigan'
+          ? 'knit'
+          : 'solid_seamed');
+
+  const matPrimary = createOutfitToonMaterial(outfitSpec.primaryColor || '#2E3440', fabricType, outfitSpec.accentColor || '#FFFFFF');
+  const matSecondary = createOutfitToonMaterial(outfitSpec.secondaryColor || '#FFFFFF', 'solid_seamed');
+  const matAccent = createOutfitToonMaterial(outfitSpec.accentColor || '#E54B4B', 'solid_seamed');
+  const matPants = createOutfitToonMaterial(
+    outfitSpec.pantsColor || '#222633',
+    type === 'suit_tie' || type === 'suit_tux' ? 'pinstripe' : 'solid_seamed'
+  );
   const t = headR * 0.030;
 
-  // Recolor base torso/sleeves/pants meshes cleanly if exposed by rig
+  // Recolor base torso/sleeves/pants meshes with illustrated rim-lit cloth material
   if (charObj.parts?.torsoMesh) charObj.parts.torsoMesh.material = matPrimary;
   if (charObj.parts?.armMeshes) {
     for (const m of charObj.parts.armMeshes) m.material = matPrimary;
@@ -235,52 +255,84 @@ export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlin
     for (const m of charObj.parts.legMeshes) m.material = matPants;
   }
 
-  // Remove old hoodie drawstrings/emblem when switching away from hoodie
-  if (outfitSpec.type !== 'hoodie' && charObj.parts?.hoodieDetails) {
+  // Hide legacy hoodie drawstrings/pocket when switching away from hoodie
+  if (type !== 'hoodie' && charObj.parts?.hoodieDetails) {
     charObj.parts.hoodieDetails.visible = false;
   }
 
-  const outfitGroup = new THREE.Group();
-  outfitGroup.name = `script_outfit_${outfitSpec.type}`;
-  outfitGroup.position.y = torsoCenterY;
   const parent = charObj.parts?.torsoGroup || charObj.torso || charObj.group;
 
-  if (outfitSpec.type === 'dress_aline' || outfitSpec.type === 'skirt_top') {
-    // Flared A-line skirt + waist belt + crisp collar
-    const skirtH = outfitSpec.type === 'dress_aline' ? headR * 1.42 : headR * 1.05;
-    const skirtMat = outfitSpec.type === 'dress_aline' ? matPrimary : matPants;
+  // Crisp curved front-only illustrated torso art (collars, lapels, bow tie, gold vest, donut graphic, buttons, pockets)
+  const frontArt = createTorsoFrontArtShell(0.105, 0.110, 0.335, outfitSpec);
+  frontArt.position.set(0, 0.195, 0);
+  frontArt.scale.set(1.44, 1.0, 0.90);
+  frontArt.userData.noOutline = true;
+  parent.add(frontArt);
+
+  const outfitGroup = new THREE.Group();
+  outfitGroup.name = `script_outfit_${type}`;
+  outfitGroup.position.y = torsoCenterY;
+
+  if (type === 'dress_aline' || type === 'skirt_top') {
+    // 3D flared A-line skirt + subtle waist belt + collar
+    const skirtH = type === 'dress_aline' ? headR * 1.42 : headR * 1.05;
+    const skirtMat = type === 'dress_aline' ? matPrimary : matPants;
     const skirtGeom = new THREE.CylinderGeometry(headR * 0.62, headR * 1.08, skirtH, 24);
     addOutlined(outfitGroup, skirtGeom, skirtMat, t, createNormalOutlineMesh, [0, -headR * 0.72, 0]);
 
-    const beltGeom = new THREE.CylinderGeometry(headR * 0.72, headR * 0.72, headR * 0.16, 22);
-    addOutlined(outfitGroup, beltGeom, matAccent, t * 0.85, createNormalOutlineMesh, [0, -headR * 0.18, 0]);
-
-    const collarGeom = new THREE.TorusGeometry(headR * 0.36, headR * 0.085, 10, 22);
-    addOutlined(outfitGroup, collarGeom, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.76, headR * 0.02], [Math.PI * 0.5, 0, 0]);
-  } else if (outfitSpec.type === 'suit_tie') {
-    // Crisp white shirt V-front + bold tie + jacket lapels
-    const shirtGeom = new THREE.ConeGeometry(headR * 0.28, headR * 0.72, 4);
-    addOutlined(outfitGroup, shirtGeom, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.28, headR * 0.42], [Math.PI, Math.PI * 0.25, 0], [1.0, 1.0, 0.25]);
-
-    const tieGeom = new THREE.BoxGeometry(headR * 0.14, headR * 0.74, headR * 0.08);
-    addOutlined(outfitGroup, tieGeom, matAccent, t * 0.75, createNormalOutlineMesh, [0, headR * 0.04, headR * 0.50]);
-
-    const lapelGeom = new THREE.BoxGeometry(headR * 0.16, headR * 0.78, headR * 0.10);
-    addOutlined(outfitGroup, lapelGeom, matPrimary, t * 0.8, createNormalOutlineMesh, [-headR * 0.22, headR * 0.20, headR * 0.46], [0, 0, -0.20]);
-    addOutlined(outfitGroup, lapelGeom, matPrimary, t * 0.8, createNormalOutlineMesh, [ headR * 0.22, headR * 0.20, headR * 0.46], [0, 0,  0.20]);
-  } else if (outfitSpec.type === 'long_coat' || outfitSpec.type === 'lab_coat') {
-    const coatMat = outfitSpec.type === 'lab_coat' ? makeCleanToonMat('#F4F6FA', 0.84) : matPrimary;
+    const collarGeom = new THREE.TorusGeometry(headR * 0.36, headR * 0.080, 10, 22);
+    addOutlined(outfitGroup, collarGeom, matSecondary, t * 0.72, createNormalOutlineMesh, [0, headR * 0.76, 0.01], [Math.PI * 0.5, 0, 0]);
+  } else if (type === 'long_coat' || type === 'lab_coat') {
+    const coatMat = type === 'lab_coat' ? createOutfitToonMaterial('#F4F6FA', 'solid_seamed') : matPrimary;
     const coatTail = new THREE.CylinderGeometry(headR * 0.64, headR * 0.86, headR * 1.55, 22, 1, false, Math.PI * 0.24, Math.PI * 1.52);
     addOutlined(outfitGroup, coatTail, coatMat, t, createNormalOutlineMesh, [0, -headR * 0.62, -headR * 0.02]);
 
-    const collar = new THREE.TorusGeometry(headR * 0.40, headR * 0.11, 10, 22);
-    addOutlined(outfitGroup, collar, coatMat, t * 0.8, createNormalOutlineMesh, [0, headR * 0.74, 0], [Math.PI * 0.5, 0, 0]);
-  } else if (outfitSpec.type === 'tshirt') {
-    const neckRim = new THREE.TorusGeometry(headR * 0.36, headR * 0.07, 10, 20);
-    addOutlined(outfitGroup, neckRim, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.78, 0.02], [Math.PI * 0.5, 0, 0]);
+    const collar = new THREE.TorusGeometry(headR * 0.40, headR * 0.105, 10, 22);
+    addOutlined(outfitGroup, collar, coatMat, t * 0.78, createNormalOutlineMesh, [0, headR * 0.74, 0], [Math.PI * 0.5, 0, 0]);
+  } else if (type === 'tshirt') {
+    const neckRim = new THREE.TorusGeometry(headR * 0.36, headR * 0.068, 10, 20);
+    addOutlined(outfitGroup, neckRim, matSecondary, t * 0.72, createNormalOutlineMesh, [0, headR * 0.78, 0.02], [Math.PI * 0.5, 0, 0]);
   }
 
   parent.add(outfitGroup);
+
+  // Crisp 3D wrist cuffs on suits/coats/hoodies
+  if (charObj.parts?.armMounts?.length) {
+    let cuffHex = null;
+    let cuffStripe = null;
+    if (type === 'suit_tie' || type === 'suit_tux') {
+      cuffHex = '#FFFFFF';
+    } else if (type === 'long_coat' || type === 'cardigan') {
+      cuffHex = outfitSpec.primaryColor || '#96B8B8';
+    } else if (type === 'hoodie') {
+      cuffHex = outfitSpec.primaryColor || '#2E3440';
+      cuffStripe = outfitSpec.accentColor || '#E54B4B';
+    }
+    if (cuffHex) {
+      for (const mount of charObj.parts.armMounts) {
+        const cuff = buildWristCuffV2(cuffHex, cuffStripe, 0.034, createNormalOutlineMesh);
+        cuff.position.set(0, 0.014, 0);
+        mount.add(cuff);
+      }
+    }
+  }
+
+  // Replace default shoes with detailed cartoon sneakers / dress shoes / Mary Janes
+  if (charObj.parts?.legMounts?.length) {
+    const shoeStyle = outfitSpec.shoeStyle || 'sneaker';
+    const shoeColor = outfitSpec.shoeColor || '#2B164A';
+    if (charObj.parts.defaultShoes?.length) {
+      for (const oldShoe of charObj.parts.defaultShoes) {
+        oldShoe.visible = false;
+      }
+    }
+    for (const mount of charObj.parts.legMounts) {
+      const shoe = buildDetailedShoeV2(shoeStyle, shoeColor, 0.85, createNormalOutlineMesh);
+      shoe.position.set(0, -0.048, 0);
+      mount.add(shoe);
+    }
+  }
+
   return outfitGroup;
 }
 
