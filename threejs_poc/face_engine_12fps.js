@@ -6,7 +6,7 @@ const TONGUE = '#EB6D7F';
 const BLUSH = 'rgba(241, 132, 151, 0.90)';
 const SWEAT_FILL = '#7AD2FF';
 
-// Exact +10% scale increase over v4 (1.20 -> 1.32) for eyes, eyebrows, and mouth
+// LOCKED Studio Master Calibration (v1 — approved for Hero, all NPCs, crowd & females)
 export const FACE_CALIBRATION = {
   eyeOffsetX: 0.232,
   eyeY: 0.508,
@@ -30,13 +30,122 @@ export const EXPRESSIONS = {
   relieved:    { eyes: 'happy_arcs',    brows: 'happy',        mouth: 'smile',        blush: true,  sweat: false },
 };
 
+// Sculpted tapered curved lash flick (thick root -> razor-clean pointed tip)
+function drawTaperedLash(ctx, x0, y0, cx, cy, x1, y1, baseHalfW) {
+  const dx = cx - x0;
+  const dy = cy - y0;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+
+  ctx.fillStyle = INK;
+  ctx.beginPath();
+  ctx.moveTo(x0 + nx * baseHalfW, y0 + ny * baseHalfW);
+  ctx.quadraticCurveTo(
+    cx + nx * baseHalfW * 0.42,
+    cy + ny * baseHalfW * 0.42,
+    x1,
+    y1
+  );
+  ctx.quadraticCurveTo(
+    cx - nx * baseHalfW * 0.36,
+    cy - ny * baseHalfW * 0.36,
+    x0 - nx * baseHalfW,
+    y0 - ny * baseHalfW
+  );
+  ctx.closePath();
+  ctx.fill();
+}
+
+// Long expressive feminine lashes anchored cleanly to open glossy eyes
+function drawOpenFemaleLashes(ctx, px, py, rx, ry, s, isRight) {
+  const dir = isRight ? 1 : -1;
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.lineCap = 'round';
+
+  // Sleek upper-outer mascara rim hugging top of orb
+  ctx.lineWidth = 24 * s;
+  ctx.beginPath();
+  ctx.moveTo(px - dir * rx * 0.48, py - ry * 0.88);
+  ctx.quadraticCurveTo(
+    px + dir * rx * 0.42,
+    py - ry * 1.06,
+    px + dir * (rx * 0.98),
+    py - ry * 0.38
+  );
+  ctx.stroke();
+
+  // Lash 1: Primary long sweeping upper-outer wing
+  drawTaperedLash(
+    ctx,
+    px + dir * rx * 0.66, py - ry * 0.72,
+    px + dir * (rx + 18 * s), py - ry * 0.92,
+    px + dir * (rx + 50 * s), py - ry * 1.04,
+    14.5 * s
+  );
+
+  // Lash 2: Secondary curved mid-outer lash
+  drawTaperedLash(
+    ctx,
+    px + dir * rx * 0.86, py - ry * 0.38,
+    px + dir * (rx + 20 * s), py - ry * 0.48,
+    px + dir * (rx + 42 * s), py - ry * 0.56,
+    11.5 * s
+  );
+
+  // Lash 3: Delicate outer corner accent flick
+  drawTaperedLash(
+    ctx,
+    px + dir * rx * 0.90, py - ry * 0.02,
+    px + dir * (rx + 14 * s), py - ry * 0.06,
+    px + dir * (rx + 28 * s), py - ry * 0.14,
+    8.5 * s
+  );
+
+  ctx.restore();
+}
+
+// Long expressive winged lashes anchored cleanly to straight/arched eyelids
+function drawLidFemaleLashes(ctx, lidCx, lidY, lidCurve, s, isRight, outerX = 96) {
+  const dir = isRight ? 1 : -1;
+  const edgeX = lidCx + dir * outerX * s;
+  const edgeY = lidY + lidCurve * 0.12;
+
+  ctx.save();
+  // Lash 1: Long sweeping winged cat-eye top lash
+  drawTaperedLash(
+    ctx,
+    edgeX - dir * 18 * s, edgeY - 2 * s,
+    edgeX + dir * 24 * s, edgeY - 16 * s,
+    edgeX + dir * 56 * s, edgeY - 50 * s,
+    15 * s
+  );
+  // Lash 2: Mid-outer upward-sweeping lash
+  drawTaperedLash(
+    ctx,
+    edgeX - dir * 4 * s, edgeY + 6 * s,
+    edgeX + dir * 24 * s, edgeY - 2 * s,
+    edgeX + dir * 48 * s, edgeY - 18 * s,
+    11.5 * s
+  );
+  // Lash 3: Lower-outer flutter lash
+  drawTaperedLash(
+    ctx,
+    edgeX - dir * 4 * s, edgeY + 18 * s,
+    edgeX + dir * 16 * s, edgeY + 16 * s,
+    edgeX + dir * 32 * s, edgeY + 8 * s,
+    8.5 * s
+  );
+  ctx.restore();
+}
+
 function drawGlossyOrb(ctx, px, py, rx, ry, s, lx, ly, mainSpec = 30, subSpec = 13) {
   ctx.fillStyle = INK;
   ctx.beginPath();
   ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Strong directional specular shift makes up/down/left/right eye gaze read immediately
   const sx = lx * 16 * s;
   const sy = ly * 24 * s;
 
@@ -50,12 +159,13 @@ function drawGlossyOrb(ctx, px, py, rx, ry, s, lx, ly, mainSpec = 30, subSpec = 
   ctx.fill();
 }
 
-function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
+function drawEye(ctx, cx, cy, s, style, isRight, lx, ly, isFemale = false) {
+  const dir = isRight ? 1 : -1;
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // Full 4-way eye-only travel (high visibility on screen; zero collision with frozen brows/mouth)
+  // Full 4-way eye-only travel (locked v5 ranges)
   const orbDX = lx * 56 * s;
   const orbDY = ly < 0 ? ly * 62 * s : ly * 84 * s;
   const lidDX = lx * 36 * s;
@@ -68,6 +178,14 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.moveTo(cx - 82 * s, cy + 8 * s);
     ctx.quadraticCurveTo(cx, cy + 40 * s, cx + 82 * s, cy + 8 * s);
     ctx.stroke();
+
+    if (isFemale) {
+      const ex = cx + dir * 78 * s;
+      const ey = cy + 10 * s;
+      drawTaperedLash(ctx, ex - dir * 10 * s, ey + 4 * s, ex + dir * 18 * s, ey + 18 * s, ex + dir * 46 * s, ey + 34 * s, 13 * s);
+      drawTaperedLash(ctx, ex - dir * 2 * s,  ey - 2 * s, ex + dir * 20 * s, ey + 2 * s,  ex + dir * 42 * s, ey + 10 * s, 10 * s);
+      drawTaperedLash(ctx, ex - dir * 22 * s, ey + 12 * s, ex + dir * 2 * s, ey + 26 * s, ex + dir * 24 * s, ey + 46 * s, 9 * s);
+    }
   } else if (style === 'happy_arcs') {
     const gx = lx * 24 * s;
     const gy = ly < 0 ? ly * 32 * s : ly * 44 * s;
@@ -77,6 +195,14 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.moveTo(cx + gx - 84 * s, cy + gy + 30 * s);
     ctx.quadraticCurveTo(cx + gx, cy + gy - 72 * s, cx + gx + 84 * s, cy + gy + 30 * s);
     ctx.stroke();
+
+    if (isFemale) {
+      const ex = cx + gx + dir * 74 * s;
+      const ey = cy + gy + 18 * s;
+      drawTaperedLash(ctx, ex - dir * 14 * s, ey - 14 * s, ex + dir * 16 * s, ey - 24 * s, ex + dir * 48 * s, ey - 42 * s, 13.5 * s);
+      drawTaperedLash(ctx, ex - dir * 4 * s,  ey + 2 * s,  ex + dir * 20 * s, ey - 4 * s,  ex + dir * 44 * s, ey - 14 * s, 10.5 * s);
+      drawTaperedLash(ctx, ex + dir * 2 * s,  ey + 12 * s, ex + dir * 18 * s, ey + 14 * s, ex + dir * 32 * s, ey + 10 * s, 8 * s);
+    }
   } else if (style === 'squint_x') {
     ctx.strokeStyle = INK;
     ctx.lineWidth = 36 * s;
@@ -91,9 +217,15 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
       ctx.lineTo(cx + 74 * s, cy + 58 * s);
     }
     ctx.stroke();
+
+    if (isFemale) {
+      const tx = cx + dir * 68 * s;
+      const ty = cy - 52 * s;
+      drawTaperedLash(ctx, tx - dir * 10 * s, ty + 6 * s, tx + dir * 18 * s, ty - 14 * s, tx + dir * 46 * s, ty - 34 * s, 13 * s);
+      drawTaperedLash(ctx, tx - dir * 2 * s,  ty + 18 * s, tx + dir * 20 * s, ty + 8 * s,  tx + dir * 40 * s, ty - 4 * s,  10 * s);
+    }
   } else if (style === 'neutral_lid') {
     const lidCx = cx + lidDX;
-    // Arches upward when looking up, droops gently downward when looking down
     const lidCurve = ly * 22 * s;
     const lidY = cy - 38 * s + lidDY;
     const px = cx + orbDX;
@@ -116,6 +248,10 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.moveTo(lidCx - 102 * s, lidY);
     ctx.quadraticCurveTo(lidCx, lidY + lidCurve, lidCx + 102 * s, lidY);
     ctx.stroke();
+
+    if (isFemale) {
+      drawLidFemaleLashes(ctx, lidCx, lidY, lidCurve, s, isRight, 98);
+    }
   } else if (style === 'smug_lid' || style === 'skeptical_lid') {
     const lidCx = cx + lidDX;
     const lidCurve = ly * 18 * s;
@@ -149,6 +285,10 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.moveTo(lidCx - 104 * s, lidY);
     ctx.quadraticCurveTo(lidCx, lidY + lidCurve, lidCx + 104 * s, lidY);
     ctx.stroke();
+
+    if (isFemale) {
+      drawLidFemaleLashes(ctx, lidCx, lidY, lidCurve, s, isRight, 100);
+    }
   } else if (style === 'sad_lid') {
     const tilt = isRight ? 0.30 : -0.30;
     const lidCx = cx + lidDX;
@@ -173,10 +313,18 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.moveTo(-98 * s, -22 * s);
     ctx.lineTo(98 * s, -22 * s);
     ctx.stroke();
+
+    if (isFemale) {
+      drawLidFemaleLashes(ctx, 0, -22 * s, 0, s, isRight, 94);
+    }
     ctx.restore();
   } else if (style === 'panic_glossy') {
-    drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 86 * s, 112 * s, s, lx, ly, 28, 12);
-    const dir = isRight ? 1 : -1;
+    const px = cx + orbDX;
+    const py = cy + orbDY;
+    drawGlossyOrb(ctx, px, py, 86 * s, 112 * s, s, lx, ly, 28, 12);
+    if (isFemale) {
+      drawOpenFemaleLashes(ctx, px, py, 86 * s, 112 * s, s, isRight);
+    }
     const crX = cx + orbDX * 0.45;
     const crY = cy + orbDY * 0.45;
     ctx.strokeStyle = INK;
@@ -186,49 +334,62 @@ function drawEye(ctx, cx, cy, s, style, isRight, lx, ly) {
     ctx.quadraticCurveTo(crX + dir * 82 * s, crY + 114 * s, crX + dir * 102 * s, crY + 56 * s);
     ctx.stroke();
   } else if (style === 'sparkle_joy') {
-    drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 92 * s, 116 * s, s, lx, ly, 36, 16);
+    const px = cx + orbDX;
+    const py = cy + orbDY;
+    drawGlossyOrb(ctx, px, py, 92 * s, 116 * s, s, lx, ly, 36, 16);
+    if (isFemale) {
+      drawOpenFemaleLashes(ctx, px, py, 92 * s, 116 * s, s, isRight);
+    }
   } else {
     // 'big_glossy' (shock / vis_A / vis_O)
-    drawGlossyOrb(ctx, cx + orbDX, cy + orbDY, 92 * s, 118 * s, s, lx, ly, 32, 14);
+    const px = cx + orbDX;
+    const py = cy + orbDY;
+    drawGlossyOrb(ctx, px, py, 92 * s, 118 * s, s, lx, ly, 32, 14);
+    if (isFemale) {
+      drawOpenFemaleLashes(ctx, px, py, 92 * s, 118 * s, s, isRight);
+    }
   }
 
   ctx.restore();
 }
 
-function drawBrow(ctx, cx, cy, s, style, isRight) {
+function drawBrow(ctx, cx, cy, s, style, isRight, isFemale = false) {
   const dir = isRight ? 1 : -1;
   ctx.save();
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 38 * s;
+  // Slightly sleeker brows on female so long lashes pop cleanly without crowding
+  ctx.lineWidth = (isFemale ? 30 : 38) * s;
   ctx.lineCap = 'round';
   ctx.beginPath();
 
+  const lift = isFemale ? -10 * s : 0;
+
   if (style === 'flat_neutral') {
-    const y = cy + 64 * s;
+    const y = cy + 64 * s + lift;
     ctx.moveTo(cx - 98 * s, y + 6 * s);
     ctx.quadraticCurveTo(cx, y - 14 * s, cx + 98 * s, y + 6 * s);
   } else if (style === 'smug') {
     if (!isRight) {
-      const y = cy + 40 * s;
+      const y = cy + 40 * s + lift;
       ctx.moveTo(cx - 90 * s, y + 12 * s);
       ctx.quadraticCurveTo(cx, y - 28 * s, cx + 90 * s, y + 6 * s);
     } else {
-      const y = cy + 54 * s;
+      const y = cy + 54 * s + lift;
       ctx.moveTo(cx - 92 * s, y + 2 * s);
       ctx.quadraticCurveTo(cx, y - 16 * s, cx + 92 * s, y + 10 * s);
     }
   } else if (style === 'skeptical') {
     if (!isRight) {
-      const y = cy + 10 * s;
+      const y = cy + 10 * s + lift;
       ctx.moveTo(cx - 88 * s, y + 20 * s);
       ctx.quadraticCurveTo(cx, y - 62 * s, cx + 88 * s, y + 18 * s);
     } else {
-      const y = cy + 76 * s;
+      const y = cy + 76 * s + lift;
       ctx.moveTo(cx - 94 * s, y);
       ctx.lineTo(cx + 94 * s, y);
     }
   } else if (style === 'worried') {
-    const y = cy + 32 * s;
+    const y = cy + 32 * s + lift;
     ctx.moveTo(cx - dir * 68 * s, y - 50 * s);
     ctx.bezierCurveTo(
       cx - dir * 24 * s, y + 10 * s,
@@ -236,15 +397,15 @@ function drawBrow(ctx, cx, cy, s, style, isRight) {
       cx + dir * 92 * s, y + 36 * s
     );
   } else if (style === 'sad') {
-    const y = cy + 44 * s;
+    const y = cy + 44 * s + lift;
     ctx.moveTo(cx - dir * 70 * s, y - 28 * s);
     ctx.quadraticCurveTo(cx, y - 4 * s, cx + dir * 88 * s, y + 32 * s);
   } else if (style === 'high_shock') {
-    const y = cy - 14 * s;
+    const y = cy - 14 * s + lift;
     ctx.moveTo(cx - 70 * s, y + 22 * s);
     ctx.quadraticCurveTo(cx, y - 44 * s, cx + 70 * s, y + 22 * s);
   } else {
-    const y = cy + 2 * s;
+    const y = cy + 2 * s + lift;
     ctx.moveTo(cx - 72 * s, y + 20 * s);
     ctx.quadraticCurveTo(cx, y - 40 * s, cx + 72 * s, y + 20 * s);
   }
@@ -378,6 +539,7 @@ export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   const sBase = W / 1024;
   const s = sBase * (cal.scale || 1.32);
   const oy = (cal.offsetY || 0) * H;
+  const isFemale = state.gender === 'female' || state.lashes === true;
 
   if (state.blush) {
     ctx.fillStyle = BLUSH;
@@ -415,16 +577,16 @@ export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   const leftX = W * (0.5 - cal.eyeOffsetX);
   const rightX = W * (0.5 + cal.eyeOffsetX);
 
-  drawEye(ctx, leftX,  H * cal.eyeY  + oy, s, eyeStyle, false, lx, ly);
-  drawEye(ctx, rightX, H * cal.eyeY  + oy, s, eyeStyle, true,  lx, ly);
+  drawEye(ctx, leftX,  H * cal.eyeY  + oy, s, eyeStyle, false, lx, ly, isFemale);
+  drawEye(ctx, rightX, H * cal.eyeY  + oy, s, eyeStyle, true,  lx, ly, isFemale);
 
-  drawBrow(ctx, leftX,  H * cal.browY + oy, s, state.brows || 'flat_neutral', false);
-  drawBrow(ctx, rightX, H * cal.browY + oy, s, state.brows || 'flat_neutral', true);
+  drawBrow(ctx, leftX,  H * cal.browY + oy, s, state.brows || 'flat_neutral', false, isFemale);
+  drawBrow(ctx, rightX, H * cal.browY + oy, s, state.brows || 'flat_neutral', true,  isFemale);
 
   drawMouth(ctx, W * 0.5, H * cal.mouthY + oy, s, state.viseme || state.mouth || 'flat');
 }
 
-export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION) {
+export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION, defaultGender = 'male') {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -435,11 +597,11 @@ export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION) {
 
   let lastKey = '';
   let currentPreset = 'neutral';
-  let currentOverrides = {};
+  let currentOverrides = { gender: defaultGender };
 
   function update(presetName = 'neutral', overrides = {}) {
     currentPreset = presetName;
-    currentOverrides = { ...overrides };
+    currentOverrides = { gender: defaultGender, ...overrides };
     const base = EXPRESSIONS[presetName] || EXPRESSIONS.neutral;
     const state = { ...base, ...currentOverrides };
     const key = JSON.stringify(state);

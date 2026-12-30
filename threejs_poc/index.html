@@ -413,11 +413,10 @@
         window.__TRAILER60_READY__ = true;
       });
     } else if (urlMode === 'facecal12') {
-      Promise.all([
-        import('./face_engine_12fps.js'),
-        import('./character_rig.js'),
-      ]).then(([{ createFaceController12FPS, FACE_CALIBRATION }, { createFullFaceOverlayMesh }]) => {
+      import('./character_rig.js').then(({ createCharacter }) => {
+        const genderParam = new URLSearchParams(window.location.search).get('gender') === 'female' ? 'female' : 'male';
         let ctrl = null;
+        let activeChar = null;
         let calCam = null;
         let outCanvas = null;
         let outCtx = null;
@@ -429,23 +428,35 @@
           const { heroFront, stageOffsets, setStageSun } = alleyRefs;
           const sx = stageOffsets.sx;
 
-          const cal = {
-            ...FACE_CALIBRATION,
-          };
-          ctrl = createFaceController12FPS(1024, cal);
+          if (genderParam === 'female') {
+            heroFront.root.visible = false;
+            activeChar = createCharacter({
+              gender: 'female',
+              hairStyle: 'toi_swept_bun',
+              hairHex: '#4A3022',
+              shirtHex: '#565E6C',
+              pantsHex: '#324B74',
+              skinHex: '#FFFFFF',
+              hasHoodie: true,
+              height: 1.74,
+              expression: 'neutral',
+            });
+            activeChar.root.position.set(sx, 0, 0);
+            activeChar.setArmPose('l', { swingX: -0.10, swingZ: 0.22, bend: 0.35, bendOut: 0.15 });
+            activeChar.setArmPose('r', { swingX: -0.10, swingZ: -0.22, bend: 0.35, bendOut: 0.15 });
+            scenes.alley.scene.add(activeChar.root);
+          } else {
+            activeChar = heroFront;
+          }
 
-          if (heroFront.faceMesh) heroFront.faceMesh.visible = false;
-          const existingOverlay = heroFront.pivots.head.getObjectByName('hero_face_overlay_12fps');
-          if (existingOverlay) heroFront.pivots.head.remove(existingOverlay);
-          const overlayMesh = createFullFaceOverlayMesh(0.200, ctrl.texture);
-          heroFront.pivots.head.add(overlayMesh);
-
-          heroFront.root.rotation.y = 0;
-          heroFront.pivots.head.rotation.set(0, 0, 0);
-          if (heroFront.badge) heroFront.badge.visible = false;
+          activeChar.root.rotation.y = 0;
+          activeChar.pivots.head.rotation.set(0, 0, 0);
+          if (activeChar.badge) activeChar.badge.visible = false;
+          if (activeChar.levelBadge) activeChar.levelBadge.visible = false;
+          ctrl = activeChar.faceCtrl;
 
           calCam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
-          calCam.position.set(sx, 1.44, 2.38);
+          calCam.position.set(sx, 1.44, genderParam === 'female' ? 2.48 : 2.38);
           calCam.lookAt(sx, 1.41, 0);
           calCam.updateMatrixWorld();
 
@@ -460,7 +471,7 @@
 
         window.renderFaceCal12 = async (presetName = 'neutral', overrides = {}) => {
           const c = await ensureFaceCal();
-          c.update(presetName, overrides || {});
+          c.update(presetName, { gender: genderParam, ...(overrides || {}) });
           const alleyRefs = scenes.alley.refs;
           alleyRefs.setStageSun(alleyRefs.stageOffsets.sx, 0);
           renderViewWithInk(scenes.alley.scene, calCam);

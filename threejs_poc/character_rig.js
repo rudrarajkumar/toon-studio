@@ -8,6 +8,7 @@ import {
   makeWhiteSkinMat,
   createLevelBadge,
 } from './toon_materials.js';
+import { FACE_CALIBRATION, createFaceController12FPS } from './face_engine_12fps.js';
 
 export const EXPRESSION_STATES = ['neutral', 'confident', 'happy', 'cheer', 'joy', 'sad', 'sad_bearded', 'shock', 'panic', 'awkward'];
 export const CROWD_HAIR_STYLES = [
@@ -2176,6 +2177,8 @@ export function createCharacter(opts = {}) {
     hairVar = 0,
     inkHex: inkHexOpt = undefined,
     clayMode = false,
+    gender = 'male',
+    faceSize = 1024,
   } = opts;
 
   const s = height / 1.25;
@@ -2184,9 +2187,9 @@ export function createCharacter(opts = {}) {
     hairStyle === 'hero_crown_tuft' ||
     hairStyle === 'hero_slick_tendrils';
   const isWhiteSkin = String(skinHex).trim().toUpperCase() === '#FFFFFF';
-  const inkHex = inkHexOpt !== undefined ? inkHexOpt : ((isHeroStyle || isWhiteSkin) ? '#2B164A' : INK_HEX);
-  const outlineT = isHeroStyle ? HEAD_RY * 0.030 : 0.0078;
-  const headOutlineT = isHeroStyle ? HEAD_RY * 0.044 : outlineT;
+  const inkHex = inkHexOpt !== undefined ? inkHexOpt : '#2B164A';
+  const outlineT = HEAD_RY * 0.030;
+  const headOutlineT = HEAD_RY * 0.044;
 
   const skinMat = clayMode
     ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(skinHex), roughness: 0.56, metalness: 0.0, sheen: 0.25, sheenRoughness: 0.65 })
@@ -2285,11 +2288,37 @@ export function createCharacter(opts = {}) {
   headPivot.add(headMesh);
 
   const resolvedExpr = hasFullBeard ? 'sad_bearded' : expression;
+  const legacyToFace12Preset = {
+    neutral: 'neutral',
+    confident: 'smug',
+    smug: 'smug',
+    happy: 'sparkle_joy',
+    cheer: 'laugh',
+    joy: 'sparkle_joy',
+    laugh: 'laugh',
+    sad: 'sad_quiet',
+    sad_bearded: 'sad_quiet',
+    sad_quiet: 'sad_quiet',
+    shock: 'shock',
+    panic: 'wide_panic',
+    wide_panic: 'wide_panic',
+    awkward: 'cringe',
+    cringe: 'cringe',
+    skeptical: 'skeptical',
+    relieved: 'relieved',
+  };
+  const face12Preset = legacyToFace12Preset[resolvedExpr] || 'neutral';
+  const faceCtrl = createFaceController12FPS(faceSize, FACE_CALIBRATION, gender);
+  faceCtrl.update(face12Preset, { gender });
+  const faceOverlayMesh = createFullFaceOverlayMesh(HEAD_RY, faceCtrl.texture);
+  headPivot.add(faceOverlayMesh);
+
   const faceGeom = cachedGeom('char_face_patch_v4', buildCurvedFacePatchGeom);
   const faceMesh = new THREE.Mesh(faceGeom, getFaceMaterial(resolvedExpr));
   faceMesh.castShadow = false;
   faceMesh.receiveShadow = false;
   faceMesh.userData.noOutline = true;
+  faceMesh.visible = false;
   headPivot.add(faceMesh);
 
   let hairGroup = null;
@@ -2418,6 +2447,8 @@ export function createCharacter(opts = {}) {
     getHairPhysicsState: () => (hairPhysics ? hairPhysics.getState() : { lockCount: 0, avgTipOffset: [0, 0, 0], maxTipDisp: 0 }),
     headMesh,
     faceMesh,
+    faceOverlayMesh,
+    faceCtrl,
     levelBadge,
   };
 }

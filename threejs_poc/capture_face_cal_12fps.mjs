@@ -32,12 +32,16 @@ function parseArgs(argv) {
   const args = {
     assetsDir: '/tmp/kenney_assets',
     outDir: '/tmp/facecal12_out',
+    gender: 'male',
   };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
     if (k === '--assets-dir' && argv[i + 1] !== undefined) args.assetsDir = argv[++i];
     else if (k === '--out' && argv[i + 1] !== undefined) args.outDir = argv[++i];
+    else if (k === '--gender' && argv[i + 1] !== undefined) args.gender = argv[++i];
+    else if (k.startsWith('--gender=')) args.gender = k.slice('--gender='.length);
   }
+  args.gender = args.gender === 'female' ? 'female' : 'male';
   return args;
 }
 
@@ -158,7 +162,7 @@ async function main() {
 
   const manifest = scanAssets(args.assetsDir);
   const { server, port } = await startStaticServer(pocDir, repoRoot, args.assetsDir, manifest);
-  const url = `http://127.0.0.1:${port}/index.html?mode=facecal12`;
+  const url = `http://127.0.0.1:${port}/index.html?mode=facecal12&gender=${args.gender}`;
 
   const browser = await chromium.launch({
     headless: true,
@@ -257,7 +261,8 @@ async function main() {
       };
     }, results);
 
-    const gridPath = path.join(args.outDir, 'qa_face_calibration_12fps_v5.png');
+    const gridFilename = args.gender === 'female' ? 'qa_female_expressions_12fps_v1.png' : 'qa_face_calibration_12fps_v5.png';
+    const gridPath = path.join(args.outDir, gridFilename);
     fs.writeFileSync(gridPath, Buffer.from(gridData.base64, 'base64'));
 
     // Capture 5-panel independent eye-gaze test strip (head, brows, and mouth locked in neutral)
@@ -338,7 +343,8 @@ async function main() {
       };
     }, gazeResults);
 
-    const gazePath = path.join(args.outDir, 'qa_eye_gaze_test_12fps_v2.png');
+    const gazeFilename = args.gender === 'female' ? 'qa_female_eye_gaze_12fps_v1.png' : 'qa_eye_gaze_test_12fps_v2.png';
+    const gazePath = path.join(args.outDir, gazeFilename);
     fs.writeFileSync(gazePath, Buffer.from(gazeGridData.base64, 'base64'));
 
     const metrics = {

@@ -11,6 +11,10 @@ on:
         description: "Animation speed-benchmark frame count (0 to skip for fast look-dev)"
         required: false
         default: "0"
+      gender:
+        description: "Face calibration gender: male or female (for mode=facecal12)"
+        required: false
+        default: "male"
 
 permissions:
   contents: read
@@ -83,9 +87,12 @@ jobs:
       - name: Capture 12-panel face calibration QA grid (12 FPS)
         if: github.event.inputs.mode == 'facecal12'
         run: |
+          GENDER="${{ github.event.inputs.gender }}"
+          if [ -z "$GENDER" ]; then GENDER="male"; fi
           node threejs_poc/capture_face_cal_12fps.mjs \
             --assets-dir /tmp/kenney_assets \
-            --out /tmp/facecal12_out
+            --out /tmp/facecal12_out \
+            --gender "$GENDER"
           ls -lh /tmp/facecal12_out
           cat /tmp/facecal12_out/facecal12_metrics.json
 

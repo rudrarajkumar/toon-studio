@@ -1,0 +1,50 @@
+{
+  "version": "1.0.0",
+  "status": "LOCKED",
+  "hero_main_v1": {
+    "status": "LOCKED",
+    "module": "threejs_poc/character_rig.js",
+    "hair": "hero_white_cowlick",
+    "outline": "#2B164A normal-extruded (head: headR * 0.044, body/hood/limbs/clothes/hair: headR * 0.030, toneMapped: false)",
+    "skin": "toi_pure_white_skin_v3",
+    "reference_sheets": [
+      "previews/locked_hero_expressions_v1.png",
+      "previews/locked_hero_eye_gaze_v1.png"
+    ]
+  },
+  "face_engine_12fps_v1": {
+    "status": "LOCKED",
+    "module": "threejs_poc/face_engine_12fps.js",
+    "calibration": {
+      "scale": 1.32,
+      "resolution": "1024x1024",
+      "eyeOffsetX": 0.232,
+      "eyeY": 0.508,
+      "browY": 0.252,
+      "mouthY": 0.778,
+      "blushY": 0.655,
+      "movable_eyes": "4-way independent eye-gaze travel"
+    },
+    "genders": [
+      "male",
+      "female"
+    ]
+  },
+  "universal_character_standard_v1": {
+    "status": "LOCKED",
+    "rule": "Every character, NPC, and crowd member inherits Hero's exact #2B164A normal-extruded outline + face_engine_12fps spherical face cap + 4-way movable eyes, EXCEPT hair which stays unique per character.",
+    "outline_hex": "#2B164A",
+    "head_outline_ratio": 0.044,
+    "body_outline_ratio": 0.03,
+    "skin_shader": "toi_pure_white_skin_v3",
+    "hero_only_hair": "hero_white_cowlick",
+    "npc_crowd_hair_styles": [
+      "toi_dome_parted",
+      "toi_curly_afro",
+      "toi_wavy_fringe",
+      "toi_swept_bun",
+      "toi_slick_cap",
+      "toi_bald"
+    ]
+  }
+}
