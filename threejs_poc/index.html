@@ -111,7 +111,6 @@
     });
     composer.addPass(outlinePass);
 
-    // Calibrated bloom (threshold 1.04, strength 0.20): fair skin & bold brows stay razor-sharp while lights/sun glow softly
     const bloomPass = new UnrealBloomPass(new THREE.Vector2(W, H), 0.20, 0.50, 1.04);
     composer.addPass(bloomPass);
 
@@ -525,36 +524,40 @@
 
           const specs = [
             {
-              id: 'hero',
-              label: '1 | Hero (Locked White Hair + Hoodie)',
+              id: 'hero_standard',
+              label: '1 | Hero (standard 1.74m)',
               isHero: true,
               expression: 'neutral',
               overrides: { lookX: 0.25 },
             },
             {
-              id: 'girl_next_door',
-              label: '2 | Girl Next Door (dress + mary_jane)',
-              base: 'female_base',
-              tweaks: {
-                hair: { style: 'long_wavy', color: '#5A3322', accessory: 'bow', accessoryColor: '#F5C451' },
-                outfit: {
-                  type: 'dress_aline',
-                  primaryColor: '#E04F67',
-                  secondaryColor: '#FFFFFF',
-                  accentColor: '#F5C451',
-                  pantsColor: '#2B2F42',
-                  shoeStyle: 'mary_jane',
-                  shoeColor: '#2B164A',
-                },
-              },
-              expression: 'sparkle_joy',
-              overrides: { lookX: 0.35 },
-            },
-            {
-              id: 'vip_mayor',
-              label: '3 | VIP Mayor (suit_tux + gold vest)',
+              id: 'buff_bodyguard',
+              label: '2 | Bodyguard (buff_broad + square_jaw)',
               base: 'male_base',
               tweaks: {
+                body: { build: 'buff_broad', headShape: 'square_jaw' },
+                hair: { style: 'buzz_cut', color: '#4B4854' },
+                outfit: {
+                  type: 'suit_tie',
+                  primaryColor: '#21222C',
+                  secondaryColor: '#FFFFFF',
+                  accentColor: '#D62839',
+                  pantsColor: '#1B1C24',
+                  shoeStyle: 'dress_shoe',
+                  shoeColor: '#16141F',
+                },
+                accessories: { glasses: 'sunglasses' },
+                faceDetails: { earpiece: true },
+              },
+              expression: 'neutral',
+              overrides: {},
+            },
+            {
+              id: 'short_mayor',
+              label: '3 | VIP Mayor (short_round)',
+              base: 'male_base',
+              tweaks: {
+                body: { build: 'short_round', headShape: 'round' },
                 hair: { style: 'slick_mayor', color: '#B9BDCB' },
                 outfit: {
                   type: 'suit_tux',
@@ -573,10 +576,31 @@
               overrides: { lookX: -0.35 },
             },
             {
-              id: 'cafeteria_kid',
-              label: '4 | Cafeteria Kid (donut tee + afro)',
+              id: 'girl_slim_belt',
+              label: '4 | Girl Next Door (slim + 3D belt)',
+              base: 'female_base',
+              tweaks: {
+                body: { build: 'slim', headShape: 'round' },
+                hair: { style: 'long_wavy', color: '#5A3322', accessory: 'bow', accessoryColor: '#F5C451' },
+                outfit: {
+                  type: 'dress_aline',
+                  primaryColor: '#E04F67',
+                  secondaryColor: '#FFFFFF',
+                  accentColor: '#F5C451',
+                  pantsColor: '#2B2F42',
+                  shoeStyle: 'mary_jane',
+                  shoeColor: '#2B164A',
+                },
+              },
+              expression: 'sparkle_joy',
+              overrides: { lookX: 0.35 },
+            },
+            {
+              id: 'kid_pear',
+              label: '5 | Cafeteria Kid (kid_pear)',
               base: 'male_base',
               tweaks: {
+                body: { build: 'kid_pear', headShape: 'round' },
                 hair: { style: 'curly_afro', color: '#6A3D24' },
                 outfit: {
                   type: 'tshirt',
@@ -591,26 +615,6 @@
               },
               expression: 'shock',
               overrides: { lookX: 0.2 },
-            },
-            {
-              id: 'grandpa_elder',
-              label: '5 | Grandpa Elder (knit coat + scarf)',
-              base: 'male_base',
-              tweaks: {
-                hair: { style: 'elder_side_tufts', color: '#E6DCD6' },
-                outfit: {
-                  type: 'long_coat',
-                  primaryColor: '#96B8B8',
-                  secondaryColor: '#F4F1EA',
-                  pantsColor: '#2D3040',
-                  shoeStyle: 'dress_shoe',
-                  shoeColor: '#5C3A28',
-                },
-                accessories: { glasses: 'round', glassesColor: '#5A3A28', scarf: '#1E7C83' },
-                faceDetails: { bushyBrows: true, propColor: '#E6DCD6', ageLines: true },
-              },
-              expression: 'relieved',
-              overrides: {},
             },
           ];
 
@@ -638,10 +642,10 @@
             return { ...s, charObj: c };
           });
 
-          // Full-body head-to-shoes framing (zero clipping at top hair or shoes)
+          // Uniform full-body framing showing true relative heights from floor to top of Buff Bodyguard's head
           qaCam = new THREE.PerspectiveCamera(34, W / H, 0.1, 100);
-          qaCam.position.set(sx, 0.96, 3.62);
-          qaCam.lookAt(sx, 0.90, 0);
+          qaCam.position.set(sx, 1.00, 4.08);
+          qaCam.lookAt(sx, 0.92, 0);
           qaCam.updateMatrixWorld();
 
           setStageSun(sx, 0);

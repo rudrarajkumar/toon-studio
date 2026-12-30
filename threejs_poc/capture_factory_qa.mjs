@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Free GitHub Actions 4-character clone-and-tweak QA sheet for character_factory.js.
- * Loads index.html?mode=factoryqa, captures 4 panels (960x540 each)
- * stitched into a 1920x1080 2x2 grid at outDir/qa_character_factory_v1.png.
+ * Free GitHub Actions 5-character Part 3 Silhouette & Scale QA sheet.
+ * Loads index.html?mode=factoryqa, captures 5 full-body panels stitched into
+ * a 2500x640 strip at outDir/qa_part3_silhouettes_v1.png.
  */
 import fs from 'node:fs';
 import http from 'node:http';
@@ -204,8 +204,8 @@ async function main() {
         ctx.fillStyle = 'rgba(10, 12, 20, 0.84)';
         ctx.fillRect(x, 0, TW, 36);
         ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 16px monospace';
-        ctx.fillText(it.label, x + 10, 24);
+        ctx.font = 'bold 15px monospace';
+        ctx.fillText(it.label, x + 10, 23);
 
         ctx.strokeStyle = 'rgba(255,255,255,0.28)';
         ctx.lineWidth = 2;
@@ -233,7 +233,7 @@ async function main() {
       };
     }, results);
 
-    const gridPath = path.join(args.outDir, 'qa_part2_outfits_v1.png');
+    const gridPath = path.join(args.outDir, 'qa_part3_silhouettes_v1.png');
     fs.writeFileSync(gridPath, Buffer.from(gridData.base64, 'base64'));
     const metrics = {
       panelCount: results.length,

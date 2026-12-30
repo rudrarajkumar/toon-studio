@@ -14,30 +14,85 @@ import {
 
 export const LOCKED_INK = '#2B164A';
 
+// Part 3: Selectable Body Silhouette Builds (normalized cleanly to Hero's 1.74m standard height)
+export const SILHOUETTE_BUILDS = {
+  standard: {
+    heightScale: 1.00,
+    torsoScale: [1.00, 1.00, 1.00],
+    shoulderSpread: 1.00,
+    armScale: [1.00, 1.00, 1.00],
+    legScale: [1.00, 1.00, 1.00],
+    headScale: [1.00, 1.00, 1.00],
+    shoulderPads: false,
+  },
+  slim: {
+    heightScale: 0.96,
+    torsoScale: [0.91, 1.00, 0.93],
+    shoulderSpread: 0.92,
+    armScale: [0.91, 1.00, 0.91],
+    legScale: [0.93, 1.00, 0.93],
+    headScale: [0.98, 1.00, 0.98],
+    shoulderPads: false,
+  },
+  buff_broad: {
+    heightScale: 1.08,
+    torsoScale: [1.32, 1.04, 1.18],
+    shoulderSpread: 1.28,
+    armScale: [1.36, 1.02, 1.30],
+    legScale: [1.14, 1.02, 1.12],
+    headScale: [1.02, 0.98, 1.02],
+    shoulderPads: true,
+  },
+  short_round: {
+    heightScale: 0.87,
+    torsoScale: [1.15, 0.93, 1.16],
+    shoulderSpread: 1.08,
+    armScale: [1.03, 0.92, 1.03],
+    legScale: [1.04, 0.88, 1.04],
+    headScale: [1.05, 1.02, 1.05],
+    shoulderPads: false,
+  },
+  kid_pear: {
+    heightScale: 0.79,
+    torsoScale: [1.18, 0.94, 1.18],
+    shoulderSpread: 1.04,
+    armScale: [0.96, 0.90, 0.96],
+    legScale: [0.96, 0.86, 0.96],
+    headScale: [1.15, 1.13, 1.15],
+    shoulderPads: false,
+  },
+};
+
+export const HEAD_SHAPES = {
+  round:      [1.00, 1.00, 1.00],
+  square_jaw: [1.13, 0.92, 1.05],
+  tall_oval:  [0.93, 1.07, 0.96],
+};
+
 // Locked base templates cloned for every new script character (never mutates Hero or Female originals)
 export const LOCKED_BASE_SPECS = {
   male_base: {
     gender: 'male',
     skinHex: null, // null = locked pure-white TOI cel skin (makeWhiteSkinMat)
-    body: { heightScale: 1.0, torsoWidth: 1.0, shoulderScale: 1.0, headScale: [1.0, 1.0, 1.0] },
+    body: { build: 'standard', headShape: 'round' },
     faceCalibration: { ...FACE_CALIBRATION },
     faceDetails: null,
     hair: { style: 'parted_dome', color: '#3B2820', accessory: null, accessoryColor: '#E54B6B' },
     outfit: {
-      type: 'hoodie', // 'hoodie' | 'tshirt' | 'dress_aline' | 'skirt_top' | 'suit_tie' | 'long_coat' | 'lab_coat'
+      type: 'hoodie', // 'hoodie' | 'tshirt' | 'dress_aline' | 'skirt_top' | 'suit_tie' | 'suit_tux' | 'long_coat' | 'lab_coat'
       primaryColor: '#2E3440',
       secondaryColor: '#D8DEE9',
       accentColor: '#E54B4B',
       pantsColor: '#222633',
       shoeColor: '#1E202B',
-      sleeveLength: 'long', // 'long' | 'short'
+      sleeveLength: 'long',
     },
-    accessories: { glasses: null, hat: null, scarf: null }, // glasses: 'round' | 'square' | 'sunglasses'
+    accessories: { glasses: null, hat: null, scarf: null },
   },
   female_base: {
     gender: 'female',
     skinHex: null,
-    body: { heightScale: 0.96, torsoWidth: 0.92, shoulderScale: 0.90, headScale: [1.0, 1.0, 1.0] },
+    body: { build: 'slim', headShape: 'round' },
     faceCalibration: { ...FACE_CALIBRATION },
     faceDetails: null,
     hair: { style: 'long_wavy', color: '#3B241A', accessory: null, accessoryColor: '#E85B7A' },
@@ -67,6 +122,35 @@ function deepMerge(base, overrides = {}) {
   return out;
 }
 
+export function resolveBodyBuild(bodySpec = {}) {
+  const buildName = bodySpec.build || 'standard';
+  const preset = SILHOUETTE_BUILDS[buildName] || SILHOUETTE_BUILDS.standard;
+  const shapeMul = HEAD_SHAPES[bodySpec.headShape || 'round'] || HEAD_SHAPES.round;
+
+  const baseTorso = bodySpec.torsoScale || preset.torsoScale;
+  const tx = (bodySpec.torsoWidth ?? 1.0) * baseTorso[0];
+  const ty = baseTorso[1];
+  const tz = baseTorso[2];
+
+  const baseHead = bodySpec.headScale || preset.headScale;
+  const headScale = [
+    baseHead[0] * shapeMul[0],
+    baseHead[1] * shapeMul[1],
+    baseHead[2] * shapeMul[2],
+  ];
+
+  return {
+    buildName,
+    heightScale: bodySpec.heightScale ?? preset.heightScale,
+    torsoScale: [tx, ty, tz],
+    shoulderSpread: (bodySpec.shoulderScale ?? 1.0) * preset.shoulderSpread,
+    armScale: bodySpec.armScale || preset.armScale,
+    legScale: bodySpec.legScale || preset.legScale,
+    headScale,
+    shoulderPads: bodySpec.shoulderPads ?? preset.shoulderPads,
+  };
+}
+
 // Clone a locked base character and apply any script-described tweaks
 export function cloneCharacterSpec(basePreset = 'male_base', scriptTweaks = {}) {
   const base = LOCKED_BASE_SPECS[basePreset] || LOCKED_BASE_SPECS.male_base;
@@ -78,11 +162,10 @@ export function cloneCharacterSpec(basePreset = 'male_base', scriptTweaks = {}) 
   return spec;
 }
 
-// Crisp 2-band matte TOI cel material for outfits, dresses, and hairstyles
+// Crisp 2-band matte TOI cel material for accessories
 export function makeCleanToonMat(hex, shadowShift = 0.72) {
   const baseCol = new THREE.Color(hex);
   const shadowCol = baseCol.clone().multiplyScalar(shadowShift);
-  // Slight cool purple tint in shadows to harmonize with #2B164A outlines
   shadowCol.lerp(new THREE.Color('#3A285C'), 0.14);
 
   const mat = new THREE.MeshToonMaterial({ color: baseCol });
@@ -119,113 +202,87 @@ function addOutlined(parent, geom, mat, outlineT, createNormalOutlineMesh, pos =
   return g;
 }
 
-// Script-driven Hair Library (matte cel-shaded + #2B164A outline — never melts into white head)
+// Legacy alias kept for backward compatibility
 export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCenterY = 0.202) {
-  const g = new THREE.Group();
-  g.name = `script_hair_${hairSpec.style}`;
+  const g = buildSculptedHairV2(hairSpec, headR, createNormalOutlineMesh);
   g.position.y = headCenterY;
-  if (!hairSpec || hairSpec.style === 'bald') return g;
-
-  const mat = makeCleanToonMat(hairSpec.color || '#3B2820', 0.68);
-  const t = headR * 0.028;
-  const style = hairSpec.style;
-
-  // Base crown cap fitted to marshmallow head (HEAD_RX=0.214, HEAD_RY=0.200, HEAD_RZ=0.204)
-  const capGeom = new THREE.SphereGeometry(headR * 1.045, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.46);
-  capGeom.scale(1.07, 1.02, 1.04);
-
-  if (style === 'long_straight' || style === 'long_wavy') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.04]);
-    // Soft side-parted bangs framing forehead cleanly above eyebrows
-    const bangL = new THREE.SphereGeometry(headR * 0.44, 18, 14);
-    const bangR = new THREE.SphereGeometry(headR * 0.48, 18, 14);
-    addOutlined(g, bangL, mat, t, createNormalOutlineMesh, [-headR * 0.42, headR * 0.72, headR * 0.50], [0, 0, 0.25], [1.1, 0.55, 0.62]);
-    addOutlined(g, bangR, mat, t, createNormalOutlineMesh, [ headR * 0.36, headR * 0.74, headR * 0.53], [0, 0, -0.22], [1.25, 0.53, 0.62]);
-
-    // Back curtain cascading past shoulders behind head (-Z)
-    const backLen = headR * 2.15;
-    const backGeom = new THREE.CylinderGeometry(headR * 0.96, headR * 1.12, backLen, 20, 4, false, Math.PI * 0.55, Math.PI * 0.90);
-    addOutlined(g, backGeom, mat, t, createNormalOutlineMesh, [0, -headR * 0.85, -headR * 0.18]);
-
-    // Two sleek front-side framing locks
-    const sideGeom = new THREE.CapsuleGeometry(headR * 0.20, headR * 1.15, 8, 12);
-    addOutlined(g, sideGeom, mat, t, createNormalOutlineMesh, [-headR * 0.94, -headR * 0.32, headR * 0.04], [0, 0, -0.10]);
-    addOutlined(g, sideGeom, mat, t, createNormalOutlineMesh, [ headR * 0.94, -headR * 0.32, headR * 0.04], [0, 0,  0.10]);
-
-    if (style === 'long_wavy') {
-      const waveBall = new THREE.SphereGeometry(headR * 0.34, 16, 12);
-      addOutlined(g, waveBall, mat, t, createNormalOutlineMesh, [-headR * 0.96, -headR * 1.05, -headR * 0.06], null, [0.95, 1.15, 0.85]);
-      addOutlined(g, waveBall, mat, t, createNormalOutlineMesh, [ headR * 0.96, -headR * 1.05, -headR * 0.06], null, [0.95, 1.15, 0.85]);
-    }
-  } else if (style === 'bob_cut') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
-    const bobCurtain = new THREE.CylinderGeometry(headR * 1.04, headR * 1.12, headR * 1.15, 22, 1, false, Math.PI * 0.52, Math.PI * 0.96);
-    addOutlined(g, bobCurtain, mat, t, createNormalOutlineMesh, [0, -headR * 0.22, -headR * 0.10]);
-    const fringe = new THREE.SphereGeometry(headR * 0.52, 18, 12);
-    addOutlined(g, fringe, mat, t, createNormalOutlineMesh, [0, headR * 0.76, headR * 0.56], null, [1.55, 0.45, 0.55]);
-  } else if (style === 'ponytail') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.04]);
-    const bang = new THREE.SphereGeometry(headR * 0.46, 16, 12);
-    addOutlined(g, bang, mat, t, createNormalOutlineMesh, [headR * 0.22, headR * 0.76, headR * 0.55], [0, 0, -0.18], [1.35, 0.46, 0.55]);
-    const tie = new THREE.TorusGeometry(headR * 0.22, headR * 0.07, 10, 18);
-    addOutlined(g, tie, makeCleanToonMat(hairSpec.accessoryColor || '#E85B7A'), t * 0.8, createNormalOutlineMesh, [0, headR * 0.48, -headR * 1.02], [0.4, 0, 0]);
-    const tail = new THREE.CapsuleGeometry(headR * 0.26, headR * 1.15, 10, 14);
-    addOutlined(g, tail, mat, t, createNormalOutlineMesh, [0, -headR * 0.12, -headR * 1.28], [0.28, 0, 0]);
-  } else if (style === 'twin_pigtails') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
-    const puff = new THREE.CapsuleGeometry(headR * 0.24, headR * 0.92, 10, 14);
-    addOutlined(g, puff, mat, t, createNormalOutlineMesh, [-headR * 1.18, -headR * 0.08, -headR * 0.12], [0, 0, -0.22]);
-    addOutlined(g, puff, mat, t, createNormalOutlineMesh, [ headR * 1.18, -headR * 0.08, -headR * 0.12], [0, 0,  0.22]);
-  } else if (style === 'swept_bun') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.02]);
-    const bun = new THREE.SphereGeometry(headR * 0.44, 18, 14);
-    addOutlined(g, bun, mat, t, createNormalOutlineMesh, [0, headR * 1.08, -headR * 0.42]);
-  } else if (style === 'spiky_short') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.04]);
-    const spikeCoords = [
-      [-0.45, 0.98, 0.28,  0.38],
-      [-0.12, 1.10, 0.34,  0.10],
-      [ 0.26, 1.06, 0.30, -0.24],
-      [ 0.56, 0.90, 0.18, -0.52],
-    ];
-    for (const [sx, sy, sz, rz] of spikeCoords) {
-      const cone = new THREE.ConeGeometry(headR * 0.24, headR * 0.62, 14);
-      addOutlined(g, cone, mat, t, createNormalOutlineMesh, [headR * sx, headR * sy, headR * sz], [0.18, 0, rz]);
-    }
-  } else if (style === 'curly_afro') {
-    const puffCoords = [
-      [0, 0.96, -0.04, 0.56], [-0.58, 0.78, 0.04, 0.46], [0.58, 0.78, 0.04, 0.46],
-      [-0.84, 0.36, -0.08, 0.40], [0.84, 0.36, -0.08, 0.40], [0, 0.84, -0.55, 0.50],
-    ];
-    for (const [px, py, pz, pr] of puffCoords) {
-      const puff = new THREE.SphereGeometry(headR * pr, 16, 12);
-      addOutlined(g, puff, mat, t, createNormalOutlineMesh, [headR * px, headR * py, headR * pz]);
-    }
-  } else {
-    // 'parted_dome' default clean male hair
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
-    const puffL = new THREE.SphereGeometry(headR * 0.48, 18, 14);
-    const puffR = new THREE.SphereGeometry(headR * 0.52, 18, 14);
-    addOutlined(g, puffL, mat, t, createNormalOutlineMesh, [-headR * 0.38, headR * 0.82, headR * 0.36], null, [1.15, 0.62, 0.85]);
-    addOutlined(g, puffR, mat, t, createNormalOutlineMesh, [ headR * 0.36, headR * 0.84, headR * 0.36], null, [1.20, 0.65, 0.85]);
-  }
-
-  // Optional hair headband or bow
-  if (hairSpec.accessory === 'headband') {
-    const band = new THREE.TorusGeometry(headR * 1.07, headR * 0.065, 10, 28, Math.PI);
-    addOutlined(g, band, makeCleanToonMat(hairSpec.accessoryColor || '#E85B7A'), t * 0.7, createNormalOutlineMesh, [0, headR * 0.14, headR * 0.12], [-0.28, 0, 0]);
-  } else if (hairSpec.accessory === 'bow') {
-    const bowMat = makeCleanToonMat(hairSpec.accessoryColor || '#E85B7A');
-    const wing = new THREE.ConeGeometry(headR * 0.20, headR * 0.40, 12);
-    addOutlined(g, wing, bowMat, t * 0.7, createNormalOutlineMesh, [headR * 0.46, headR * 1.02, headR * 0.46], [0, 0, 1.35]);
-    addOutlined(g, wing, bowMat, t * 0.7, createNormalOutlineMesh, [headR * 0.76, headR * 0.96, headR * 0.46], [0, 0, -1.75]);
-  }
-
   return g;
 }
 
+// Apply Part 3 body & head silhouette scaling cleanly without distorting hands, shoes, or face overlays
+export function applyBodySilhouette(charObj, bodyResolved, matPrimary, headR, createNormalOutlineMesh) {
+  const [tx, ty, tz] = bodyResolved.torsoScale;
+  const [ax, ay, az] = bodyResolved.armScale;
+  const [lx, ly, lz] = bodyResolved.legScale;
+  const [hx, hy, hz] = bodyResolved.headScale;
+
+  const headGroup = charObj.parts?.headGroup || charObj.pivots?.head;
+  const hip = charObj.parts?.torsoGroup || charObj.pivots?.hip;
+
+  // 1. Scale torso mesh independently (do NOT scale hip, which would distort head & hands)
+  if (charObj.parts?.torsoMesh) {
+    charObj.parts.torsoMesh.scale.set(tx, ty, tz);
+  }
+  if (charObj.parts?.hoodieDetails) {
+    charObj.parts.hoodieDetails.scale.set(tx, ty, tz);
+  }
+
+  // 2. Align neck/head to scaled torso height & apply head silhouette shape
+  if (headGroup) {
+    headGroup.position.y = 0.388 * ty;
+    headGroup.scale.set(hx, hy, hz);
+  }
+
+  // 3. Reposition shoulders & scale arms while keeping hands/cuffs cleanly proportioned
+  const armMounts = charObj.parts?.armMounts || [];
+  const sideSigns = [1, -1];
+  armMounts.forEach((mount, i) => {
+    const armGroup = mount?.parent;
+    if (!armGroup) return;
+    const sx = sideSigns[i] ?? (armGroup.position.x >= 0 ? 1 : -1);
+    armGroup.position.set(sx * 0.154 * bodyResolved.shoulderSpread, 0.330 * ty, 0);
+    armGroup.scale.set(ax, ay, az);
+    const handBoost = bodyResolved.buildName === 'buff_broad' ? 1.12 : 1.0;
+    mount.scale.set(handBoost / ax, handBoost / ay, handBoost / az);
+
+    if (bodyResolved.shoulderPads && hip && matPrimary) {
+      const padGeom = new THREE.SphereGeometry(0.056, 14, 12);
+      addOutlined(
+        hip,
+        padGeom,
+        matPrimary,
+        headR * 0.028,
+        createNormalOutlineMesh,
+        [sx * 0.154 * bodyResolved.shoulderSpread, 0.326 * ty, 0],
+        null,
+        [1.12, 1.18, 1.08]
+      );
+    }
+  });
+
+  // 4. Scale legs & keep shoes planted flush on y = 0 with zero squashing
+  const legMounts = charObj.parts?.legMounts || [];
+  legMounts.forEach((mount, i) => {
+    const legGroup = mount?.parent;
+    if (!legGroup) return;
+    const sx = sideSigns[i] ?? (legGroup.position.x >= 0 ? 1 : -1);
+    const hipSpread = Math.max(0.95, tx * 0.94);
+    legGroup.position.set(sx * 0.066 * hipSpread, 0.015, 0);
+    legGroup.scale.set(lx, ly, lz);
+    const shoeScale = bodyResolved.buildName === 'buff_broad' ? 1.08 : 1.0;
+    mount.scale.set(shoeScale / lx, shoeScale / ly, shoeScale / lz);
+  });
+
+  if (hip) {
+    hip.position.y = 0.435 * ly + 0.055;
+  }
+}
+
 // Script-driven Dress / Suit / Coat / Casual Outfit Overlay applied onto the cloned torso group
-export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlineMesh, torsoCenterY = 0.22) {
+export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlineMesh, torsoCenterY = 0.22, bodyResolved = null) {
+  const b = bodyResolved || resolveBodyBuild({});
+  const [tx, ty, tz] = b.torsoScale;
+
   const type = outfitSpec.type || 'hoodie';
   const fabricType =
     outfitSpec.fabric ||
@@ -255,6 +312,9 @@ export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlin
     for (const m of charObj.parts.legMeshes) m.material = matPants;
   }
 
+  // Apply Part 3 body silhouette (including muscular shoulder pads when buff_broad)
+  applyBodySilhouette(charObj, b, matPrimary, headR, createNormalOutlineMesh);
+
   // Hide legacy hoodie drawstrings/pocket when switching away from hoodie
   if (type !== 'hoodie' && charObj.parts?.hoodieDetails) {
     charObj.parts.hoodieDetails.visible = false;
@@ -262,23 +322,33 @@ export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlin
 
   const parent = charObj.parts?.torsoGroup || charObj.torso || charObj.group;
 
-  // Crisp curved front-only illustrated torso art (collars, lapels, bow tie, gold vest, donut graphic, buttons, pockets)
+  // Crisp curved front-only illustrated torso art aligned cleanly to scaled torso
   const frontArt = createTorsoFrontArtShell(0.105, 0.110, 0.335, outfitSpec);
-  frontArt.position.set(0, 0.195, 0);
-  frontArt.scale.set(1.44, 1.0, 0.90);
+  frontArt.position.set(0, 0.195 * ty, 0);
+  frontArt.scale.set(1.44 * tx, ty, 0.90 * tz);
   frontArt.userData.noOutline = true;
   parent.add(frontArt);
 
   const outfitGroup = new THREE.Group();
   outfitGroup.name = `script_outfit_${type}`;
-  outfitGroup.position.y = torsoCenterY;
+  outfitGroup.position.y = torsoCenterY * ty;
+  outfitGroup.scale.set(tx, ty, tz);
 
   if (type === 'dress_aline' || type === 'skirt_top') {
-    // 3D flared A-line skirt + subtle waist belt + collar
+    // 3D flared A-line skirt tucked below waist + crisp 3D gold belt & buckle sitting cleanly OVER the skirt!
     const skirtH = type === 'dress_aline' ? headR * 1.42 : headR * 1.05;
     const skirtMat = type === 'dress_aline' ? matPrimary : matPants;
     const skirtGeom = new THREE.CylinderGeometry(headR * 0.62, headR * 1.08, skirtH, 24);
-    addOutlined(outfitGroup, skirtGeom, skirtMat, t, createNormalOutlineMesh, [0, -headR * 0.72, 0]);
+    addOutlined(outfitGroup, skirtGeom, skirtMat, t, createNormalOutlineMesh, [0, -headR * 0.78, 0]);
+
+    // Visible 3D outlined waist ribbon wrapping cleanly outside skirt waist
+    const beltGeom = new THREE.CylinderGeometry(headR * 0.66, headR * 0.70, headR * 0.16, 24);
+    addOutlined(outfitGroup, beltGeom, matAccent, t * 0.75, createNormalOutlineMesh, [0, -headR * 0.14, 0]);
+
+    // Crisp 3D outlined center belt buckle
+    const buckleMat = createOutfitToonMaterial('#FFF3B8', 'solid_seamed');
+    const buckleGeom = new THREE.BoxGeometry(headR * 0.24, headR * 0.21, headR * 0.08);
+    addOutlined(outfitGroup, buckleGeom, buckleMat, t * 0.65, createNormalOutlineMesh, [0, -headR * 0.14, headR * 0.68]);
 
     const collarGeom = new THREE.TorusGeometry(headR * 0.36, headR * 0.080, 10, 22);
     addOutlined(outfitGroup, collarGeom, matSecondary, t * 0.72, createNormalOutlineMesh, [0, headR * 0.76, 0.01], [Math.PI * 0.5, 0, 0]);
@@ -337,8 +407,10 @@ export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlin
 }
 
 // Optional head/neck accessories (glasses, sunglasses, scarf)
-export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, createNormalOutlineMesh, headCenterY = 0.202, torsoCenterY = 0.22) {
+export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, createNormalOutlineMesh, headCenterY = 0.202, torsoCenterY = 0.22, bodyResolved = null) {
   if (!accSpec) return;
+  const b = bodyResolved || resolveBodyBuild({});
+  const [tx, ty, tz] = b.torsoScale;
   const t = headR * 0.022;
 
   if (accSpec.glasses) {
@@ -351,7 +423,8 @@ export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, cr
     const scarfMat = makeCleanToonMat(accSpec.scarf);
     const sg = new THREE.Group();
     sg.name = 'script_scarf';
-    sg.position.y = torsoCenterY;
+    sg.position.y = torsoCenterY * ty;
+    sg.scale.set(tx, ty, tz);
     const ring = new THREE.TorusGeometry(headR * 0.44, headR * 0.14, 12, 24);
     addOutlined(sg, ring, scarfMat, t, createNormalOutlineMesh, [0, headR * 0.62, 0.02], [Math.PI * 0.5, 0, 0]);
     const tail = new THREE.BoxGeometry(headR * 0.22, headR * 0.68, headR * 0.10);
@@ -360,7 +433,7 @@ export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, cr
   }
 }
 
-// Master Cloner: copies locked base character and tweaks face, head shape, body, hair, dress, and accessories
+// Master Cloner: copies locked base character and tweaks silhouette, head shape, face, hair, outfit, and accessories
 export function createScriptCharacter(basePreset, scriptTweaks, deps) {
   const {
     createCharacter,
@@ -371,9 +444,11 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
     torsoCenterY = 0.22,
   } = deps;
   const spec = cloneCharacterSpec(basePreset, scriptTweaks);
+  const bodyResolved = resolveBodyBuild(spec.body);
 
-  // 1. Clone base locked character rig (inherits #2B164A normal-extruded outlines & pure-white cel skin)
+  // 1. Clone base locked character rig at TRUE normalized cast height (Hero = 1.74m)
   const charObj = createCharacter({
+    height: 1.74 * bodyResolved.heightScale,
     gender: spec.gender,
     hairStyle: 'bald', // replaced cleanly by buildSculptedHairV2 below
     hasHoodie: spec.outfit.type === 'hoodie',
@@ -381,20 +456,10 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
     pantsColor: spec.outfit.pantsColor,
   });
 
-  // 2. Apply custom body & facial head-structure scaling
-  charObj.group.scale.setScalar(spec.body.heightScale || 1.0);
   const headGroup = charObj.parts?.headGroup || charObj.head;
   const torsoGroup = charObj.parts?.torsoGroup || charObj.torso || charObj.group;
 
-  if (headGroup && spec.body.headScale) {
-    const [hx, hy, hz] = spec.body.headScale;
-    headGroup.scale.set(hx, hy, hz);
-  }
-  if (torsoGroup && spec.body.torsoWidth && spec.body.torsoWidth !== 1.0) {
-    torsoGroup.scale.x *= spec.body.torsoWidth;
-  }
-
-  // 3. Wire script-calibrated face controller (retains locked 4-way eye gaze + 12 expressions + optional facial details)
+  // 2. Wire script-calibrated face controller (retains locked 4-way eye gaze + 12 expressions + optional facial details)
   const faceCtrl = createFaceController12FPS(1024, spec.faceCalibration, spec.gender);
   const baseUpdate = faceCtrl.update;
   const details2D = spec.faceDetails
@@ -421,15 +486,15 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
   }
   charObj.faceCtrl = faceCtrl;
 
-  // 4. Attach sculpted v2 hair, dress/outfit, fitted glasses/accessories, and 3D facial props
+  // 3. Attach sculpted v2 hair, Part 3 silhouette + outfit, fitted glasses/accessories, and 3D facial props
   if (headGroup) {
     const hairGroup = buildSculptedHairV2(spec.hair, headR, createNormalOutlineMesh);
     hairGroup.position.y = headCenterY;
     headGroup.add(hairGroup);
   }
-  applyScriptOutfit(charObj, spec.outfit, headR, createNormalOutlineMesh, torsoCenterY);
+  applyScriptOutfit(charObj, spec.outfit, headR, createNormalOutlineMesh, torsoCenterY, bodyResolved);
   if (headGroup) {
-    applyScriptAccessories(headGroup, torsoGroup, spec.accessories, headR, createNormalOutlineMesh, headCenterY, torsoCenterY);
+    applyScriptAccessories(headGroup, torsoGroup, spec.accessories, headR, createNormalOutlineMesh, headCenterY, torsoCenterY, bodyResolved);
     if (spec.faceDetails?.mustache3D || spec.faceDetails?.bushyBrows || spec.faceDetails?.earpiece) {
       const propsGroup = buildFacialPropsV2(spec.faceDetails, headR, spec.hair?.color, createNormalOutlineMesh);
       propsGroup.position.y = headCenterY;
@@ -438,5 +503,6 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
   }
 
   charObj.spec = spec;
+  charObj.bodyResolved = bodyResolved;
   return charObj;
 }

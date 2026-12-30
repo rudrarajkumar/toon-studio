@@ -1,12 +1,14 @@
 {
-  "version": "1.0.0",
+  "version": "2.0.0",
   "status": "LOCKED",
   "hero_main_v1": {
     "status": "LOCKED",
     "module": "threejs_poc/character_rig.js",
-    "hair": "hero_white_cowlick",
+    "hair": "hero_white_cowlick (SIGNATURE LOCKED — NEVER MODIFY)",
+    "outfit": "outfit_engine_v2 hoodie_fleece + kangaroo pocket + red-striped cuffs + red/white sneakers",
     "outline": "#2B164A normal-extruded (head: headR * 0.044, body/hood/limbs/clothes/hair: headR * 0.030, toneMapped: false)",
     "skin": "toi_pure_white_skin_v3",
+    "height_m": 1.74,
     "reference_sheets": [
       "previews/locked_hero_expressions_v1.png",
       "previews/locked_hero_eye_gaze_v1.png"
@@ -42,10 +44,20 @@
       "female"
     ]
   },
-  "character_factory_v1": {
+  "hair_and_props_v2": {
     "status": "LOCKED",
+    "module": "threejs_poc/hair_and_props_v2.js",
+    "capability": "Sculpted brow-safe hairlines with 512x512 illustrated textures + 3-tone rim-light shading, fitted hollow glasses/sunglasses with temple arms, 3D handlebar mustache, bushy elder brows, and security earpiece."
+  },
+  "outfit_engine_v2": {
+    "status": "LOCKED",
+    "module": "threejs_poc/outfit_engine_v2.js",
+    "capability": "3-tone rim-lit illustrated fabrics (hoodie_fleece, pinstripe, plaid, knit), front torso art (kangaroo pocket, tux vest/bow tie, striped necktie, donut/chevron/star tees, coat buttons), 3D wrist cuffs, and detailed sneakers/dress shoes/Mary Janes."
+  },
+  "character_factory_v2": {
+    "status": "QA_PENDING",
     "module": "threejs_poc/character_factory.js",
-    "capability": "Clone & tweak locked male/female base rigs to match any script-described dress/outfit, facial structure, facial details, body scale, hairstyle, and accessories while keeping locked #2B164A outlines & 4-way movable eyes."
+    "capability": "Normalized 1.74m cast height scaling, 5 body silhouette builds (standard, slim, buff_broad, short_round, kid_pear), 3 head shapes (round, square_jaw, tall_oval), 3D A-line dress belt + buckle, and full script-driven cloning."
   },
   "universal_character_standard_v1": {
     "status": "LOCKED",
@@ -55,13 +67,17 @@
     "body_outline_ratio": 0.03,
     "skin_shader": "toi_pure_white_skin_v3",
     "hero_only_hair": "hero_white_cowlick",
-    "npc_crowd_hair_styles": [
-      "toi_dome_parted",
-      "toi_curly_afro",
-      "toi_wavy_fringe",
-      "toi_swept_bun",
-      "toi_slick_cap",
-      "toi_bald"
+    "silhouette_builds": [
+      "standard",
+      "slim",
+      "buff_broad",
+      "short_round",
+      "kid_pear"
+    ],
+    "head_shapes": [
+      "round",
+      "square_jaw",
+      "tall_oval"
     ]
   }
 }
