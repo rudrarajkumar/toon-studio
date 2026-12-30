@@ -242,7 +242,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     accessories: { glasses: 'square' },
   }, deps), false);
 
-  // 6. VIP Mayor Vance (short_round + square glasses + bushy brows + gold tie suit)
+  // 6. VIP Mayor Vance
   const mayorRec = prepChar(createScriptCharacter('male_base', {
     body: { build: 'short_round', headShape: 'round' },
     hair: { style: 'elder_side_tufts', color: '#D0CBD2' },
@@ -259,7 +259,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     faceDetails: { bushyBrows: true, propColor: '#D0CBD2', ageLines: true },
   }, deps), false);
 
-  // 7. Towering Bodyguards #1 & #2 (buff_broad + square_jaw + dark suits + red ties)
+  // 7. Towering Bodyguards #1 & #2
   const guardSpec = {
     body: { build: 'buff_broad', headShape: 'square_jaw' },
     hair: { style: 'parted_dome', color: '#2A2934' },
@@ -277,7 +277,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
   const guard1Rec = prepChar(createScriptCharacter('male_base', guardSpec, deps), false);
   const guard2Rec = prepChar(createScriptCharacter('male_base', guardSpec, deps), false);
 
-  // 8. Procedural 3D Lie Bubbles + Giant Eclipse Mega-Lie Orb
+  // 8. Procedural 3D Lie Bubbles + Giant Eclipse Mega-Lie Orb + Maya Finale Twist Bubble
   const bubble1 = createLieBubbleFX({ label: 'ATE IT', tier: 'big', width: 0.80, height: 0.39, depth: 0.14, createNormalOutlineMesh });
   const bubble2 = createLieBubbleFX({ label: 'LIE #2', tier: 'big', width: 0.86, height: 0.41, depth: 0.15, createNormalOutlineMesh });
   const bubble3 = createLieBubbleFX({ label: 'SO GUILTY', tier: 'big', width: 0.94, height: 0.41, depth: 0.15, createNormalOutlineMesh });
@@ -285,10 +285,17 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
   const ped1Bubble = createLieBubbleFX({ label: 'OMW', tier: 'small', width: 0.56, height: 0.28, depth: 0.12, createNormalOutlineMesh });
   const ped2Bubble = createLieBubbleFX({ label: 'BUSY', tier: 'small', width: 0.58, height: 0.28, depth: 0.12, createNormalOutlineMesh });
   const megaOrb = createMegaLieOrb({ label: '100% LIES', radius: 1.52, createNormalOutlineMesh });
+  const mayaLieBubble = createLieBubbleFX({ label: 'SO MAD!', tier: 'big', width: 0.96, height: 0.44, depth: 0.16, createNormalOutlineMesh });
   scene.add(
-    bubble1.root, bubble2.root, bubble3.root, bubble4.root,
-    ped1Bubble.root, ped2Bubble.root,
-    megaOrb.root, megaOrb.shadowMesh
+    bubble1.root,
+    bubble2.root,
+    bubble3.root,
+    bubble4.root,
+    ped1Bubble.root,
+    ped2Bubble.root,
+    megaOrb.root,
+    megaOrb.shadowMesh,
+    mayaLieBubble.root
   );
 
   const cam = new THREE.PerspectiveCamera(38, width / height, 0.1, 160);
@@ -347,6 +354,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     applyBubble(bubble4, st.bubble4, oz);
     applyBubble(ped1Bubble, st.ped1Bubble, oz);
     applyBubble(ped2Bubble, st.ped2Bubble, oz);
+    applyBubble(mayaLieBubble, st.mayaLie, oz);
 
     const mo = st.megaOrb || { visible: false };
     megaOrb.setState({
@@ -432,6 +440,22 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       grad.addColorStop(1, `rgba(18, 12, 34, ${(0.34 * dof).toFixed(3)})`);
       ctx.fillStyle = grad;
       ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    // 5. Final cut-to-black binge-loop sting
+    const blk = camSpec.fadeBlack || 0;
+    if (blk > 0.01) {
+      ctx.save();
+      ctx.fillStyle = `rgba(8, 6, 14, ${Math.min(1, blk).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+      if (blk > 0.85) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 48px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('WHO IS NEXT...?', W * 0.5, H * 0.5);
+      }
       ctx.restore();
     }
   }
