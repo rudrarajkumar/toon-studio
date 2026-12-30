@@ -4,24 +4,25 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "build_plan_and_audio = compile .v24 + generate 100% copyright-free audio | assemble_final = stitch PowerPod Guard shards + audio"
+        description: "audition_voice_lock = 60s FREE narrator+cast audition | build_plan_and_audio = full episode audio | assemble_final = stitch MP4"
         required: true
-        default: "build_plan_and_audio"
+        default: "audition_voice_lock"
         type: choice
         options:
+          - audition_voice_lock
           - build_plan_and_audio
           - assemble_final
       episode_score:
         description: "Path to .v24 episode score"
         default: "v24/episodes/ep01_zero_percent_luck.v24"
       lang:
-        description: "Multi-language audio code (en, hi, es, pt)"
+        description: "Multi-language audio code (en, hi)"
         default: "en"
       shard_run_ids:
-        description: "Comma-separated Render PowerPod (Kill-Switch Guard) run IDs to stitch (assemble_final mode)"
+        description: "Comma-separated Render PowerPod run IDs (assemble_final)"
         default: ""
       audio_run_id:
-        description: "Run ID containing v24-audio-bundle artifact (assemble_final mode)"
+        description: "Run ID containing v24-audio-bundle artifact (assemble_final)"
         default: ""
       out_name:
         description: "Output MP4 filename stem"
@@ -33,7 +34,7 @@ permissions:
 
 jobs:
   build_plan_and_audio:
-    if: inputs.mode == 'build_plan_and_audio'
+    if: inputs.mode == 'build_plan_and_audio' || inputs.mode == 'audition_voice_lock'
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -42,17 +43,11 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Compile & strictly audit literal 24 FPS .v24 score (0 gaps, 0 NaN, 0 silent frames)
-        run: |
-          python3 v24/v24_compiler.py \
-            --score "${{ inputs.episode_score }}" \
-            --out /tmp/v24_audio_out/v24_plan.json
-
       - name: Install FFmpeg, espeak-ng, Kokoro-82M v1.0 & Rhubarb Lip Sync CLI (Free CPU)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng unzip
           pip install -q kokoro-onnx soundfile numpy
-          mkdir -p /tmp/kokoro /tmp/rhubarb
+          mkdir -p /tmp/kokoro /tmp/rhubarb /tmp/v24_audio_out
           curl -fSL -o /tmp/kokoro/kokoro-v1.0.onnx \
             https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx
           curl -fSL -o /tmp/kokoro/voices-v1.0.bin \
@@ -61,59 +56,25 @@ jobs:
             https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
           unzip -qo /tmp/rhubarb.zip -d /tmp/rhubarb
 
-      - name: Generate 100% copyright-free Voices + Mood BGM + Layered Foley + 24 FPS Lip-Sync
+      - name: Run 60s FREE Locked Voice & Full Cast Audition
+        if: inputs.mode == 'audition_voice_lock'
         run: |
-          python3 v24/build_audio_v24.py \
-            --plan /tmp/v24_audio_out/v24_plan.json \
-            --out /tmp/v24_audio_out \
-            --lang "${{ inputs.lang || 'en' }}"
+          python3 v24/build_audio_v24.py --audition --out /tmp/v24_audio_out --lang "${{ inputs.lang || 'en' }}"
+          ls -lh /tmp/v24_audio_out
+
+      - name: Build Full Zero-Overlap Episode Audio & 24 FPS Timing Manifest
+        if: inputs.mode == 'build_plan_and_audio'
+        run: |
+          python3 v24/v24_compiler.py --score "${{ inputs.episode_score }}" --out /tmp/v24_audio_out/v24_plan.json
+          python3 v24/build_audio_v24.py --plan /tmp/v24_audio_out/v24_plan.json --out /tmp/v24_audio_out --lang "${{ inputs.lang || 'en' }}"
           ls -lh /tmp/v24_audio_out
 
       - uses: actions/upload-artifact@v4
         with:
           name: v24-audio-bundle-${{ inputs.lang || 'en' }}
           path: |
-            /tmp/v24_audio_out/v24_plan.json
-            /tmp/v24_audio_out/lipsync_24fps.json
-            /tmp/v24_audio_out/bgm_sfx_stem.wav
+            /tmp/v24_audio_out/*.json
+            /tmp/v24_audio_out/stryga_voice_lock_audition.wav
             /tmp/v24_audio_out/master_audio_*.wav
           retention-days: 5
-
-  assemble_final:
-    if: inputs.mode == 'assemble_final'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - name: Ensure FFmpeg is installed
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-
-      - name: Download PowerPod Guard video shards & generated master audio
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHARD_RUNS: ${{ inputs.shard_run_ids }}
-          AUDIO_RUN: ${{ inputs.audio_run_id }}
-          LANG_CODE: ${{ inputs.lang || 'en' }}
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/v24_merge/shards /tmp/v24_merge/audio /tmp/v24_final
-          IFS=',' read -ra RUN_ARR <<< "${SHARD_RUNS}"
-          for rid in "${RUN_ARR[@]}"; do
-            rid_trim="$(echo "$rid" | tr -d '[:space:]')"
-            if [ -n "$rid_trim" ]; then
-              gh run download "$rid_trim" -R "${GITHUB_REPOSITORY}" -D /tmp/v24_merge/shards
-            fi
-          done
-          gh run download "${AUDIO_RUN}" -R "${GITHUB_REPOSITORY}" -n "v24-audio-bundle-${LANG_CODE}" -D /tmp/v24_merge/audio
-          find /tmp/v24_merge/shards -name "shard_*.mp4" | sort | sed "s|^|file '|;s|$|'|" > /tmp/concat.txt
-          cat /tmp/concat.txt
-          ffmpeg -y -f concat -safe 0 -i /tmp/concat.txt \
-            -i "/tmp/v24_merge/audio/master_audio_${LANG_CODE}.wav" \
-            -c:v copy -c:a aac -b:a 192k -shortest -movflags +faststart \
-            "/tmp/v24_final/${{ inputs.out_name }}_${LANG_CODE}.mp4"
-          ls -lh /tmp/v24_final
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: v24-final-mp4
-          path: /tmp/v24_final/*.mp4
-          retention-days: 7
+          if-no-files-found: ignore

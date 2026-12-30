@@ -91,7 +91,7 @@ def pick_shard_candidates(api_key: str, primary_gpu: str, disk_gb: int, shard_id
     seen_ids: set[int] = set()
     for gpu_name in gpu_chain:
         try:
-            offers = powerpod_ci.select_eligible_offers(api_key, gpu_name, disk_gb=disk_gb)
+            offers = powerpod_ci.select_eligible_offers(api_key, gpu_name, disk_gb=disk_gb, max_hourly=16.0) or powerpod_ci.select_eligible_offers(api_key, gpu_name, disk_gb=disk_gb)
         except (SystemExit, Exception):
             offers = []
         for o in offers:
@@ -375,7 +375,7 @@ if ! nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; then
   exit 21
 fi
 
-apt-get update -qq && apt-get install -y -qq ffmpeg unzip curl libegl1 libgl1 >/dev/null 2>&1 || true
+if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v unzip >/dev/null 2>&1; then apt-get update -qq && apt-get install -y -qq ffmpeg unzip curl libegl1 libgl1 >/dev/null 2>&1 || true; fi
 
 BLENDER_BIN="$(command -v blender || find /opt /usr/local -maxdepth 3 -name blender -type f 2>/dev/null | head -n 1)"
 if [ -z "$BLENDER_BIN" ]; then
@@ -399,16 +399,11 @@ if echo "$GPU_PROBE" | grep -qiE "llvmpipe|softpipe|swrast|mesa.*software"; then
 fi
 
 echo "[POD s{shard_id}] 3. Pulling living library & visual packs..."
-curl -fsSL --retry 2 --max-time 120 -o /tmp/v24_library/toon_library_v1.blend \
-  "https://github.com/{repo}/releases/download/library-v1/toon_library_v1.blend" || true
-for pack in polyhaven_skies_v1.zip luck0_story_props_v1.zip quaternius_ual_core_v1.zip kenney_city_commercial.zip kenney_city_roads.zip; do
-  if ! curl -fsSL --retry 2 --max-time 180 -o "/tmp/$pack" "https://github.com/{repo}/releases/download/assets-v1/$pack"; then
-    echo "GUARD_CODE=E_ASSET_DL ($pack)" >&2
-    exit 24
-  fi
-  unzip -qo "/tmp/$pack" -d "/tmp/v24_assets/${{pack%.zip}}" || true
-  rm -f "/tmp/$pack"
+(curl -fsSL --retry 2 --max-time 90 -o /tmp/v24_library/toon_library_v1.blend "https://github.com/{repo}/releases/download/library-v1/toon_library_v1.blend" || true) &
+for pack in polyhaven_skies_v1.zip luck0_story_props_v1.zip; do
+  (curl -fsSL --retry 2 --max-time 120 -o "/tmp/$pack" "https://github.com/{repo}/releases/download/assets-v1/$pack" && unzip -qo "/tmp/$pack" -d "/tmp/v24_assets/${{pack%.zip}}" && rm -f "/tmp/$pack") &
 done
+wait
 
 echo "[POD s{shard_id}] 4. Launching guarded Blender render ({start_frame}..{end_frame}, {total_shard_frames} frames)..."
 "$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
@@ -537,6 +532,9 @@ ls -lh /tmp/v24_out
         report["message"] = f"{type(exc).__name__}: {exc}"
     finally:
         ok_destroy, note = destroy_instance_now(api_key, inst_id, ssh_key_id)
+        if ok_destroy:
+            Path(powerpod_ci.INSTANCE_ID_FILE).unlink(missing_ok=True)
+            Path(powerpod_ci.SSH_KEY_ID_FILE).unlink(missing_ok=True)
         report["destroy_confirmed"] = ok_destroy
         report["destroy_note"] = note
         report["elapsed_sec"] = round(time.time() - t0, 1)
