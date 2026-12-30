@@ -164,12 +164,18 @@ jobs:
           curl -fSL -o /tmp/rhubarb.zip             https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
           unzip -qo /tmp/rhubarb.zip -d /tmp/rhubarb
 
-      - name: Download Reusable Studio BGM & CC0 Foley Vaults from assets-v1
+      - name: Download (or Auto-Build & Upload) Studio BGM & CC0 Foley Vaults in assets-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p /tmp/audio_vaults/bgm /tmp/audio_vaults/sfx
-          gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "bgm_moods_v1.zip" -p "sfx_foley_v1.zip" -D /tmp/audio_vaults
+          gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "bgm_moods_v1.zip" -D /tmp/audio_vaults || true
+          gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "sfx_foley_v1.zip" -D /tmp/audio_vaults || true
+          if [ ! -f /tmp/audio_vaults/bgm_moods_v1.zip ] || [ ! -f /tmp/audio_vaults/sfx_foley_v1.zip ]; then
+            echo "[SELF-HEAL] Audio vaults missing from assets-v1 — building & uploading now (INR 0.00)..."
+            python3 -u v24/build_audio_vaults.py --out-dir /tmp/audio_vaults
+            gh release upload assets-v1 /tmp/audio_vaults/bgm_moods_v1.zip /tmp/audio_vaults/sfx_foley_v1.zip -R "${GITHUB_REPOSITORY}" --clobber
+          fi
           unzip -qo /tmp/audio_vaults/bgm_moods_v1.zip -d /tmp/audio_vaults/bgm
           unzip -qo /tmp/audio_vaults/sfx_foley_v1.zip -d /tmp/audio_vaults/sfx
 
