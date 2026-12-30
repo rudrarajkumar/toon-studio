@@ -27,23 +27,24 @@ function makeSkyBackdropTexture() {
   c.height = 512;
   const ctx = c.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0.0, '#6EB8F5');
-  grad.addColorStop(0.50, '#B9E2FF');
-  grad.addColorStop(0.78, '#FFE2B5');
-  grad.addColorStop(1.0, '#FFC48C');
+  grad.addColorStop(0.0, '#4FA3F7');
+  grad.addColorStop(0.45, '#9BD5FF');
+  grad.addColorStop(0.75, '#E4F2FF');
+  grad.addColorStop(1.0, '#FFD6A5');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 512);
 
   // Soft golden sun + stylized toon clouds
-  ctx.fillStyle = 'rgba(255, 248, 214, 0.92)';
+  ctx.fillStyle = 'rgba(255, 250, 218, 0.94)';
   ctx.beginPath();
-  ctx.arc(385, 130, 44, 0, Math.PI * 2);
+  ctx.arc(392, 162, 42, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
   const clouds = [
-    [95, 118, 42], [132, 112, 50], [172, 122, 38],
-    [290, 178, 36], [326, 170, 44], [362, 180, 34],
+    [90, 170, 42], [128, 160, 50], [168, 172, 38],
+    [295, 215, 34], [330, 206, 42], [364, 216, 32],
+    [195, 250, 28], [225, 244, 34], [255, 252, 26],
   ];
   for (const [cx, cy, r] of clouds) {
     ctx.beginPath();
@@ -64,8 +65,7 @@ function stylizeGlb(sceneObj, targetHeight, castShadow = true) {
     const oldMat = child.material;
     if (oldMat && !oldMat.isMeshToonMaterial) {
       const col = oldMat.color ? oldMat.color.clone() : new THREE.Color('#FFFFFF');
-      // Slightly lift dark PBR colors for bright golden-hour toon readability
-      col.lerp(new THREE.Color('#FFFFFF'), 0.14);
+      col.lerp(new THREE.Color('#FFFFFF'), 0.18);
       child.material = new THREE.MeshToonMaterial({
         color: col,
         map: oldMat.map || null,
@@ -141,38 +141,38 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
   root.name = 'lie60_street_stage';
   root.position.set(sx, 0, STREET_OFFSET_Z);
 
-  // 1. Stylized Sky Backdrop (fills full frame behind city skyline cleanly)
+  // 1. Wide Stylized Sky Backdrop (fills full frame even under low-angle eclipse shots)
   const skyPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(58, 28),
+    new THREE.PlaneGeometry(78, 38),
     new THREE.MeshBasicMaterial({ map: makeSkyBackdropTexture(), toneMapped: false })
   );
-  skyPlane.position.set(0, 11.2, -14.5);
+  skyPlane.position.set(0, 11.8, -16.8);
   skyPlane.userData.noOutline = true;
   root.add(skyPlane);
 
-  // 2. Crisp Toon Sidewalk (y = 0) + Asphalt Road (y = -0.06) + Curb + Lane Markings
-  const sidewalkMat = createOutfitToonMaterial('#E2D4BC', 'solid_seamed');
-  const curbMat = createOutfitToonMaterial('#C5B69E', 'solid_seamed');
+  // 2. Crisp Toon Sidewalk + Asphalt Road + Curb + Lane Markings
+  const sidewalkMat = createOutfitToonMaterial('#E5D7C0', 'solid_seamed');
+  const curbMat = createOutfitToonMaterial('#C8B9A1', 'solid_seamed');
   const roadMat = createOutfitToonMaterial('#4B5164', 'solid_seamed');
   const stripeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFE066'), toneMapped: false });
-  const whiteMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFF8EC'), toneMapped: false });
+  const seamMat = new THREE.MeshBasicMaterial({ color: '#B7A78E', transparent: true, opacity: 0.42, toneMapped: false });
 
-  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(44, 0.14, 5.2), sidewalkMat);
-  frontSidewalk.position.set(0, -0.07, 1.0);
+  const frontSidewalk = new THREE.Mesh(new THREE.BoxGeometry(46, 0.14, 5.4), sidewalkMat);
+  frontSidewalk.position.set(0, -0.07, 1.05);
   frontSidewalk.receiveShadow = true;
   root.add(frontSidewalk);
 
-  const curbFront = new THREE.Mesh(new THREE.BoxGeometry(44, 0.16, 0.20), curbMat);
+  const curbFront = new THREE.Mesh(new THREE.BoxGeometry(46, 0.16, 0.20), curbMat);
   curbFront.position.set(0, -0.065, -1.62);
   curbFront.receiveShadow = true;
   root.add(curbFront);
 
-  const road = new THREE.Mesh(new THREE.BoxGeometry(44, 0.10, 4.4), roadMat);
+  const road = new THREE.Mesh(new THREE.BoxGeometry(46, 0.10, 4.4), roadMat);
   road.position.set(0, -0.11, -3.85);
   road.receiveShadow = true;
   root.add(road);
 
-  for (let x = -14; x <= 14; x += 2.6) {
+  for (let x = -15; x <= 15; x += 2.6) {
     const dash = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.15), stripeMat);
     dash.rotation.x = -Math.PI * 0.5;
     dash.position.set(x, -0.055, -3.85);
@@ -180,40 +180,37 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
     root.add(dash);
   }
 
-  // Far sidewalk behind the road
-  const backSidewalk = new THREE.Mesh(new THREE.BoxGeometry(44, 0.16, 8.0), sidewalkMat);
-  backSidewalk.position.set(0, -0.06, -9.8);
+  const backSidewalk = new THREE.Mesh(new THREE.BoxGeometry(46, 0.16, 10.5), sidewalkMat);
+  backSidewalk.position.set(0, -0.06, -11.0);
   backSidewalk.receiveShadow = true;
   root.add(backSidewalk);
 
-  // Subtle sidewalk paving seams
   for (let x = -12; x <= 12; x += 2.0) {
-    const seam = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 4.8), whiteMat);
+    const seam = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 4.8), seamMat);
     seam.rotation.x = -Math.PI * 0.5;
     seam.position.set(x, 0.002, 0.8);
-    seam.material = new THREE.MeshBasicMaterial({ color: '#B7A78E', transparent: true, opacity: 0.45, toneMapped: false });
     seam.userData.noOutline = true;
     root.add(seam);
   }
 
-  // 3. Toon Streetlamps along curb
+  // 3. Toon Streetlamps along curb (spread wider for clean VIP entrance stage)
   const poleMat = createOutfitToonMaterial('#34394A', 'solid_seamed');
   const lampGlowMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#FFF3B0'), toneMapped: false });
-  for (const lx of [-5.2, 5.2]) {
+  for (const lx of [-5.6, 5.6]) {
     const lamp = new THREE.Group();
     lamp.position.set(lx, 0, -1.42);
-    addOutlinedProp(lamp, new THREE.CylinderGeometry(0.055, 0.08, 3.6, 10), poleMat, 0.010, createNormalOutlineMesh, [0, 1.8, 0]);
-    addOutlinedProp(lamp, new THREE.BoxGeometry(0.55, 0.09, 0.12), poleMat, 0.008, createNormalOutlineMesh, [lx < 0 ? 0.24 : -0.24, 3.55, 0]);
-    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), lampGlowMat);
-    bulb.position.set(lx < 0 ? 0.44 : -0.44, 3.45, 0);
+    addOutlinedProp(lamp, new THREE.CylinderGeometry(0.055, 0.08, 3.3, 10), poleMat, 0.010, createNormalOutlineMesh, [0, 1.65, 0]);
+    addOutlinedProp(lamp, new THREE.BoxGeometry(0.55, 0.09, 0.12), poleMat, 0.008, createNormalOutlineMesh, [lx < 0 ? 0.24 : -0.24, 3.25, 0]);
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), lampGlowMat);
+    bulb.position.set(lx < 0 ? 0.44 : -0.44, 3.16, 0);
     bulb.userData.noOutline = true;
     lamp.add(bulb);
     root.add(lamp);
   }
 
-  // 4. Foreground Hedge Shrub (Hero ducks beside it in Batch 4 while his bubbles poke cleanly above it!)
+  // 4. Side Hedge Shrub framing left/right edges (moved right so center VIP spot stays spotless)
   const bushGroup = new THREE.Group();
-  bushGroup.position.set(1.55, 0, -0.58);
+  bushGroup.position.set(3.45, 0, -0.78);
   const bushMat = createOutfitToonMaterial('#55A65E', 'solid_seamed');
   const potMat = createOutfitToonMaterial('#C46747', 'solid_seamed');
   addOutlinedProp(bushGroup, new THREE.BoxGeometry(0.95, 0.44, 0.56), potMat, 0.012, createNormalOutlineMesh, [0, 0.22, 0]);
@@ -222,7 +219,7 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
   }
   root.add(bushGroup);
 
-  // 5. Dynamic Containers filled asynchronously with real CC0 Kenney GLBs (+ immediate procedural fallbacks)
+  // 5. Dynamic GLB containers
   const buildingsGroup = new THREE.Group();
   const natureGroup = new THREE.Group();
   const car1 = new THREE.Group();
@@ -231,7 +228,7 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
   car2.position.set(7.5, -0.05, -4.75);
   root.add(buildingsGroup, natureGroup, car1, car2);
 
-  // 6. Toby's Cafeteria Lunch Tray + 3 Individually Animated 3D Food Props (for Batch 5-6 drop gag!)
+  // 6. Toby's Cafeteria Lunch Tray + 3 Animated Food Props
   const trayGroup = new THREE.Group();
   trayGroup.visible = false;
   const trayMat = createOutfitToonMaterial('#3B82C4', 'solid_seamed');
@@ -246,7 +243,6 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
   food3.visible = false;
   root.add(food1, food2, food3);
 
-  // Populate clean procedural fallbacks first (replaced seamlessly if GLBs load)
   const fallbackCar1 = buildFallbackCar('#F5B841', createNormalOutlineMesh);
   const fallbackCar2 = buildFallbackCar('#4D9DE0', createNormalOutlineMesh);
   car1.add(fallbackCar1);
@@ -259,13 +255,12 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
   food2.add(fbFood2);
   food3.add(fbFood3);
 
-  // Fallback stylized buildings (replaced when Kenney city GLBs load)
   const fbBldColors = ['#F2C98A', '#8AB8E6', '#E8958A', '#9ED2B5', '#D9B8F0', '#F4D47C'];
   const fbBlds = new THREE.Group();
-  [-9.5, -5.8, -2.1, 1.8, 5.6, 9.4].forEach((bx, idx) => {
-    const h = 4.6 + (idx % 3) * 1.4;
+  [-11.0, -6.8, -2.6, 1.8, 6.2, 10.6].forEach((bx, idx) => {
+    const h = 3.1 + (idx % 3) * 0.65;
     const mat = createOutfitToonMaterial(fbBldColors[idx % fbBldColors.length], 'solid_seamed');
-    addOutlinedProp(fbBlds, new THREE.BoxGeometry(3.1, h, 2.8), mat, 0.020, createNormalOutlineMesh, [bx, h * 0.5, -8.2]);
+    addOutlinedProp(fbBlds, new THREE.BoxGeometry(3.2, h, 2.8), mat, 0.020, createNormalOutlineMesh, [bx, h * 0.5, -11.4]);
   });
   buildingsGroup.add(fbBlds);
 
@@ -287,37 +282,33 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
               })
             : Promise.resolve(null);
 
-        // A. Load Kenney City Buildings along far sidewalk
-        const cityPool = [
-          ...(manifest.apartments || []),
-          ...(manifest.suburban || []),
-          ...(manifest.skyscrapers || []),
+        // A. Mix suburban, apartments, and skyscrapers far back so sky fills the upper 50%!
+        const sub = manifest.suburban || [];
+        const apt = manifest.apartments || [];
+        const sky = manifest.skyscrapers || [];
+        const slots = [
+          { pool: sub, idx: 0, x: -11.2, z: -11.2, h: 3.4 },
+          { pool: apt, idx: 2, x: -7.0,  z: -11.8, h: 4.3 },
+          { pool: sub, idx: 5, x: -2.9,  z: -11.4, h: 3.1 },
+          { pool: sky, idx: 0, x:  1.6,  z: -12.8, h: 4.6 },
+          { pool: sub, idx: 9, x:  6.1,  z: -11.3, h: 3.3 },
+          { pool: apt, idx: 8, x: 10.6,  z: -11.8, h: 4.2 },
         ];
-        if (cityPool.length > 0) {
-          const bldSlots = [
-            [-9.6, -8.4, 5.8],
-            [-6.0, -8.2, 6.8],
-            [-2.4, -8.5, 5.4],
-            [ 1.4, -8.2, 7.2],
-            [ 5.2, -8.5, 5.6],
-            [ 9.0, -8.3, 6.4],
-          ];
-          const loadedBlds = await Promise.all(
-            bldSlots.map((_, i) => loadSafe(cityPool[(i * 3) % cityPool.length]))
-          );
-          if (loadedBlds.some(Boolean)) {
-            fbBlds.visible = false;
-            loadedBlds.forEach((scn, i) => {
-              if (!scn) return;
-              const [bx, bz, th] = bldSlots[i];
-              const wrap = stylizeGlb(scn, th, true);
-              wrap.position.set(bx, 0, bz);
-              buildingsGroup.add(wrap);
-            });
-          }
+        const loadedBlds = await Promise.all(
+          slots.map((s) => loadSafe(s.pool.length ? s.pool[s.idx % s.pool.length] : (apt[0] || null)))
+        );
+        if (loadedBlds.some(Boolean)) {
+          fbBlds.visible = false;
+          loadedBlds.forEach((scn, i) => {
+            if (!scn) return;
+            const s = slots[i];
+            const wrap = stylizeGlb(scn, s.h, true);
+            wrap.position.set(s.x, 0, s.z);
+            buildingsGroup.add(wrap);
+          });
         }
 
-        // B. Load Kenney Nature Kit Trees & Bushes along sidewalk & plaza
+        // B. Kenney Nature Kit Trees & Bushes
         const naturePool = manifest.nature || [];
         if (naturePool.length > 0) {
           const treeUrlA = pickUrl(naturePool, ['tree_oak', 'tree_simple', 'tree_detailed', 'tree_round', 'tree'], 0);
@@ -325,12 +316,12 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
           const bushUrl = pickUrl(naturePool, ['bush', 'plant', 'flower'], 2);
           const [tA, tB, bA] = await Promise.all([loadSafe(treeUrlA), loadSafe(treeUrlB), loadSafe(bushUrl)]);
           const treePlacements = [
-            [tA, -7.8, -6.2, 3.0],
-            [tB, -3.9, -6.3, 2.7],
-            [tA,  3.6, -6.3, 2.9],
-            [tB,  7.6, -6.2, 3.1],
-            [bA, -3.4, -1.25, 0.85],
-            [bA,  3.7, -1.25, 0.85],
+            [tA, -8.8, -6.9, 2.7],
+            [tB, -4.6, -7.2, 2.5],
+            [tA,  4.4, -7.2, 2.6],
+            [tB,  8.6, -6.9, 2.8],
+            [bA, -4.2, -1.25, 0.78],
+            [bA,  4.4, -1.25, 0.78],
           ];
           for (const [src, nx, nz, nh] of treePlacements) {
             if (!src) continue;
@@ -340,7 +331,7 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
           }
         }
 
-        // C. Load Kenney Cars for animated road traffic
+        // C. Kenney Cars
         const carPool = manifest.cars || [];
         if (carPool.length > 0) {
           const urlC1 = pickUrl(carPool, ['taxi', 'sedan', 'hatchback'], 0);
@@ -360,25 +351,16 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
           }
         }
 
-        // D. Load Kenney Food Kit 3D models onto Toby's Cafeteria Lunch Tray!
+        // D. Kenney Food Kit Props
         const foodPool = manifest.food || [];
         if (foodPool.length > 0) {
           const uBurger = pickUrl(foodPool, ['burger', 'sandwich', 'hotdog'], 0);
           const uCup = pickUrl(foodPool, ['soda', 'cup', 'drink', 'bottle', 'carton'], 1);
           const uDonut = pickUrl(foodPool, ['donut', 'cupcake', 'cake', 'muffin', 'cookie'], 2);
           const [sB, sC, sD] = await Promise.all([loadSafe(uBurger), loadSafe(uCup), loadSafe(uDonut)]);
-          if (sB) {
-            fbFood1.visible = false;
-            food1.add(stylizeGlb(sB, 0.20, true));
-          }
-          if (sC) {
-            fbFood2.visible = false;
-            food2.add(stylizeGlb(sC, 0.24, true));
-          }
-          if (sD) {
-            fbFood3.visible = false;
-            food3.add(stylizeGlb(sD, 0.14, true));
-          }
+          if (sB) { fbFood1.visible = false; food1.add(stylizeGlb(sB, 0.20, true)); }
+          if (sC) { fbFood2.visible = false; food2.add(stylizeGlb(sC, 0.24, true)); }
+          if (sD) { fbFood3.visible = false; food3.add(stylizeGlb(sD, 0.14, true)); }
         }
       } catch (err) {
         console.warn('[STREET] Optional GLB load warning (fallbacks active):', err?.message || err);
@@ -401,12 +383,7 @@ export function createStreetStage({ sx, createNormalOutlineMesh }) {
       trayGroup.visible = false;
     }
 
-    const foods = [
-      [food1, props.food1],
-      [food2, props.food2],
-      [food3, props.food3],
-    ];
-    for (const [obj, spec] of foods) {
+    for (const [obj, spec] of [[food1, props.food1], [food2, props.food2], [food3, props.food3]]) {
       if (spec && spec.visible) {
         obj.visible = true;
         obj.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);

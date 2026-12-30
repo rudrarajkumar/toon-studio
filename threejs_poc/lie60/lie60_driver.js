@@ -10,6 +10,7 @@ import { createScriptCharacter } from '../character_factory.js';
 import { createOutfitToonMaterial } from '../outfit_engine_v2.js';
 import { createLieBubbleFX, LOCKED_INK } from '../lie_bubble_fx.js';
 import { createStreetStage, STREET_OFFSET_Z } from './stage_street.js';
+import { createMegaLieOrb } from './mega_lie_orb.js';
 import { getLie60FrameState } from './timeline_master.js';
 
 function addPropOutlined(parent, geom, mat, outlineT, pos, rot = null, scale = null) {
@@ -159,14 +160,15 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     torsoCenterY: 0.22,
   };
 
-  function prepChar(c) {
+  function prepChar(c, visible = true) {
     if (c.badge) c.badge.visible = false;
     if (c.levelBadge) c.levelBadge.visible = false;
+    c.root.visible = visible;
     scene.add(c.root);
     return { obj: c, baseHipY: c.pivots.hip.position.y };
   }
 
-  // 1. Locked Hero (signature white cowlick + hoodie + red/white sneakers)
+  // 1. Locked Hero
   const heroRec = prepChar(createCharacter({
     gender: 'male',
     hairStyle: 'hero_white_cowlick',
@@ -174,10 +176,10 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     skinHex: '#FFFFFF',
     height: 1.74,
     expression: 'smug',
-  }));
+  }), true);
   const heroCowlick = heroRec.obj.root.getObjectByName('hero_white_cowlick_hair');
 
-  // 2. Locked Maya (female_base + slim + 3D belt)
+  // 2. Locked Maya
   const mayaRec = prepChar(createScriptCharacter('female_base', {
     body: { build: 'slim', headShape: 'round' },
     hair: { style: 'long_wavy', color: '#5A3322', accessory: 'bow', accessoryColor: '#F5C451' },
@@ -190,9 +192,9 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       shoeStyle: 'mary_jane',
       shoeColor: '#2B164A',
     },
-  }, deps));
+  }, deps), true);
 
-  // 3. Toby (Cafeteria Kid — kid_pear + mint donut tee + afro + freckles)
+  // 3. Toby (Cafeteria Kid)
   const tobyRec = prepChar(createScriptCharacter('male_base', {
     body: { build: 'kid_pear', headShape: 'round' },
     hair: { style: 'curly_afro', color: '#6A3D24' },
@@ -206,10 +208,9 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       shoeColor: '#EE7B30',
     },
     faceDetails: { freckles: true },
-  }, deps));
-  tobyRec.obj.root.visible = false;
+  }, deps), false);
 
-  // 4. Street Pedestrian #1 (Elder Commuter with yellow "OMW" bubble)
+  // 4. Pedestrian #1 ("OMW")
   const ped1Rec = prepChar(createScriptCharacter('male_base', {
     body: { build: 'short_round', headShape: 'round' },
     hair: { style: 'elder_side_tufts', color: '#E6DCD6' },
@@ -223,10 +224,9 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     },
     accessories: { glasses: 'round', glassesColor: '#5A3A28', scarf: '#1E7C83' },
     faceDetails: { bushyBrows: true, propColor: '#E6DCD6', ageLines: true },
-  }, deps));
-  ped1Rec.obj.root.visible = false;
+  }, deps), false);
 
-  // 5. Street Pedestrian #2 (Office Commuter with yellow "BUSY" bubble)
+  // 5. Pedestrian #2 ("BUSY")
   const ped2Rec = prepChar(createScriptCharacter('male_base', {
     body: { build: 'standard', headShape: 'tall_oval' },
     hair: { style: 'parted_dome', color: '#3B2820' },
@@ -240,19 +240,58 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       shoeColor: '#1E1A2A',
     },
     accessories: { glasses: 'square' },
-  }, deps));
-  ped2Rec.obj.root.visible = false;
+  }, deps), false);
 
-  // 6. Procedural 3D Lie Bubbles (4 stacked crimson Hero lies + 2 small yellow pedestrian white-lies)
+  // 6. VIP Mayor Vance (short_round + square glasses + bushy brows + gold tie suit)
+  const mayorRec = prepChar(createScriptCharacter('male_base', {
+    body: { build: 'short_round', headShape: 'round' },
+    hair: { style: 'elder_side_tufts', color: '#D0CBD2' },
+    outfit: {
+      type: 'suit_tie',
+      primaryColor: '#232432',
+      secondaryColor: '#FFFFFF',
+      accentColor: '#F5C451',
+      pantsColor: '#1A1B27',
+      shoeStyle: 'dress_shoe',
+      shoeColor: '#171522',
+    },
+    accessories: { glasses: 'square', glassesColor: '#2B164A' },
+    faceDetails: { bushyBrows: true, propColor: '#D0CBD2', ageLines: true },
+  }, deps), false);
+
+  // 7. Towering Bodyguards #1 & #2 (buff_broad + square_jaw + dark suits + red ties)
+  const guardSpec = {
+    body: { build: 'buff_broad', headShape: 'square_jaw' },
+    hair: { style: 'parted_dome', color: '#2A2934' },
+    outfit: {
+      type: 'suit_tie',
+      primaryColor: '#1E1F2A',
+      secondaryColor: '#FFFFFF',
+      accentColor: '#E63946',
+      pantsColor: '#171822',
+      shoeStyle: 'dress_shoe',
+      shoeColor: '#121218',
+    },
+    accessories: { glasses: 'square', glassesColor: '#14111D' },
+  };
+  const guard1Rec = prepChar(createScriptCharacter('male_base', guardSpec, deps), false);
+  const guard2Rec = prepChar(createScriptCharacter('male_base', guardSpec, deps), false);
+
+  // 8. Procedural 3D Lie Bubbles + Giant Eclipse Mega-Lie Orb
   const bubble1 = createLieBubbleFX({ label: 'ATE IT', tier: 'big', width: 0.80, height: 0.39, depth: 0.14, createNormalOutlineMesh });
   const bubble2 = createLieBubbleFX({ label: 'LIE #2', tier: 'big', width: 0.86, height: 0.41, depth: 0.15, createNormalOutlineMesh });
   const bubble3 = createLieBubbleFX({ label: 'SO GUILTY', tier: 'big', width: 0.94, height: 0.41, depth: 0.15, createNormalOutlineMesh });
   const bubble4 = createLieBubbleFX({ label: 'NOPE!', tier: 'big', width: 0.86, height: 0.41, depth: 0.15, createNormalOutlineMesh });
-  const ped1Bubble = createLieBubbleFX({ label: 'OMW', tier: 'small', width: 0.62, height: 0.31, depth: 0.12, createNormalOutlineMesh });
-  const ped2Bubble = createLieBubbleFX({ label: 'BUSY', tier: 'small', width: 0.64, height: 0.31, depth: 0.12, createNormalOutlineMesh });
-  scene.add(bubble1.root, bubble2.root, bubble3.root, bubble4.root, ped1Bubble.root, ped2Bubble.root);
+  const ped1Bubble = createLieBubbleFX({ label: 'OMW', tier: 'small', width: 0.56, height: 0.28, depth: 0.12, createNormalOutlineMesh });
+  const ped2Bubble = createLieBubbleFX({ label: 'BUSY', tier: 'small', width: 0.58, height: 0.28, depth: 0.12, createNormalOutlineMesh });
+  const megaOrb = createMegaLieOrb({ label: '100% LIES', radius: 1.52, createNormalOutlineMesh });
+  scene.add(
+    bubble1.root, bubble2.root, bubble3.root, bubble4.root,
+    ped1Bubble.root, ped2Bubble.root,
+    megaOrb.root, megaOrb.shadowMesh
+  );
 
-  const cam = new THREE.PerspectiveCamera(38, width / height, 0.1, 140);
+  const cam = new THREE.PerspectiveCamera(38, width / height, 0.1, 160);
 
   function applyCharPose(rec, spec, oz) {
     if (!spec || spec.visible === false) {
@@ -293,13 +332,14 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     streetStage.root.visible = isStreet;
 
     applyCharPose(heroRec, st.hero, oz);
-    if (heroCowlick && st.hero) {
-      heroCowlick.rotation.z = st.hero.cowlickRotZ || 0;
-    }
+    if (heroCowlick && st.hero) heroCowlick.rotation.z = st.hero.cowlickRotZ || 0;
     applyCharPose(mayaRec, st.maya, oz);
     applyCharPose(tobyRec, st.toby, oz);
     applyCharPose(ped1Rec, st.ped1, oz);
     applyCharPose(ped2Rec, st.ped2, oz);
+    applyCharPose(mayorRec, st.mayor, oz);
+    applyCharPose(guard1Rec, st.guard1, oz);
+    applyCharPose(guard2Rec, st.guard2, oz);
 
     applyBubble(bubble1, st.bubble, oz);
     applyBubble(bubble2, st.bubble2, oz);
@@ -308,9 +348,14 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     applyBubble(ped1Bubble, st.ped1Bubble, oz);
     applyBubble(ped2Bubble, st.ped2Bubble, oz);
 
-    if (isStreet && st.streetProps) {
-      streetStage.updateStreetProps(st.streetProps);
-    }
+    const mo = st.megaOrb || { visible: false };
+    megaOrb.setState({
+      ...mo,
+      pos: mo.pos ? [sx + mo.pos[0], mo.pos[1], oz + mo.pos[2]] : undefined,
+      shadowPos: mo.shadowPos ? [sx + mo.shadowPos[0], mo.shadowPos[1], oz + mo.shadowPos[2]] : undefined,
+    });
+
+    if (isStreet && st.streetProps) streetStage.updateStreetProps(st.streetProps);
 
     const c = st.cam;
     const sh = c.shake || [0, 0];
@@ -319,9 +364,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     cam.position.set(sx + c.pos[0] + sh[0], c.pos[1] + sh[1], oz + c.pos[2]);
     cam.up.set(0, 1, 0);
     cam.lookAt(sx + c.look[0] + sh[0] * 0.5, c.look[1] + sh[1] * 0.5, oz + c.look[2]);
-    if (c.rollDeg) {
-      cam.rotateZ(THREE.MathUtils.degToRad(c.rollDeg));
-    }
+    if (c.rollDeg) cam.rotateZ(THREE.MathUtils.degToRad(c.rollDeg));
     cam.updateMatrixWorld();
 
     setStageSun(sx, oz);
@@ -330,16 +373,29 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
   }
 
   function drawFxOverlay(ctx, W, H, camSpec = {}) {
+    // 1. Ominous crimson-violet eclipse atmospheric wash during Mega-Lie climax
+    const ecl = camSpec.eclipse || 0;
+    if (ecl > 0.01) {
+      ctx.save();
+      const eg = ctx.createRadialGradient(W * 0.62, H * 0.25, H * 0.08, W * 0.50, H * 0.45, W * 0.80);
+      eg.addColorStop(0, `rgba(195, 22, 62, ${(0.28 * ecl).toFixed(3)})`);
+      eg.addColorStop(1, `rgba(24, 10, 42, ${(0.68 * ecl).toFixed(3)})`);
+      ctx.fillStyle = eg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.restore();
+    }
+
+    // 2. Impact speedlines
     const speed = camSpec.speedlines || 0;
     if (speed > 0.01) {
       ctx.save();
-      const cx = W * 0.48;
-      const cy = H * 0.34;
-      ctx.strokeStyle = `rgba(255, 250, 224, ${(0.55 * speed).toFixed(3)})`;
+      const cx = W * (ecl > 0.1 ? 0.60 : 0.48);
+      const cy = H * 0.30;
+      ctx.strokeStyle = `rgba(255, 250, 224, ${(0.58 * speed).toFixed(3)})`;
       for (let i = 0; i < 36; i++) {
         const a = (i / 36) * Math.PI * 2;
         const inner = 210 + (i % 3) * 55;
-        const outer = Math.max(W, H) * 0.85;
+        const outer = Math.max(W, H) * 0.88;
         ctx.lineWidth = i % 2 === 0 ? 4 : 2;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
@@ -349,6 +405,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       ctx.restore();
     }
 
+    // 3. Whip-pan horizontal streaks
     const whip = camSpec.whipBlur || 0;
     if (whip > 0.01) {
       ctx.save();
@@ -357,7 +414,7 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       ctx.strokeStyle = `rgba(255, 252, 240, ${(0.68 * whip).toFixed(3)})`;
       for (let i = 0; i < 28; i++) {
         const y = ((i + 0.5) / 28) * H;
-        ctx.lineWidth = (i % 3 === 0 ? 7 : 3);
+        ctx.lineWidth = i % 3 === 0 ? 7 : 3;
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(W, y);
@@ -366,10 +423,11 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       ctx.restore();
     }
 
+    // 4. Selective DOF vignette
     const dof = camSpec.dof || 0;
     if (dof > 0.01) {
       ctx.save();
-      const grad = ctx.createRadialGradient(W * 0.48, H * 0.44, H * 0.28, W * 0.50, H * 0.50, W * 0.72);
+      const grad = ctx.createRadialGradient(W * 0.52, H * 0.44, H * 0.28, W * 0.50, H * 0.50, W * 0.72);
       grad.addColorStop(0, 'rgba(18, 12, 34, 0)');
       grad.addColorStop(1, `rgba(18, 12, 34, ${(0.34 * dof).toFixed(3)})`);
       ctx.fillStyle = grad;
