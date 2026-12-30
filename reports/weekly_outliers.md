@@ -1,20 +1,20 @@
 # Weekly YouTube Outlier Scout (<1.7K Subs)
 
-- **Run UTC:** `2026-12-30T00:03:56Z`
+- **Run UTC:** `2026-12-30T15:04:05Z`
 - **Window:** Last `7` day(s)
 - **Filters:** `hiddenSubscriberCount == False`, `subs < 1700`, `views >= 5000`
-- **API calls:** `8` `search.list` calls | **Candidates scanned:** `377` | **Matched:** `73`
+- **API calls:** `8` `search.list` calls | **Candidates scanned:** `379` | **Matched:** `82`
 - **Score formula:** `round((multiplier * 0.55) + (views_per_hour * 0.08) + (engagement_rate * 1000 * 0.37), 2)`
 
 | Rank | Title | URL | Channel | Subs | Views | Multiplier | Views/hr | Duration | Score |
 |---:|---|---|---|---:|---:|---:|---:|---:|---:|
-| 1 | 👻True Horror Story \| bhoot wala \| bhoot wala cartoon \| bhutiya cartoon \| Horror cartoon story Hindi | https://www.youtube.com/watch?v=R9uDjs64woI | Foxe 🦊 | 1,480 | 2,707,767 | 1829.57x | 16380.6 | 0:11 | **2318.39** |
-| 2 | This Hug Was All He Wanted | https://www.youtube.com/watch?v=ly8Xl1hNR7k | Cracked Up Eggs. | 440 | 1,019,138 | 2316.22x | 9985.3 | 0:12 | **2073.39** |
-| 3 | He Never Asked Who Built His Bridge 💔#shorts | https://www.youtube.com/watch?v=5bMKrOoOj0w | Mansu Animates | 802 | 1,409,514 | 1757.50x | 11117.7 | 0:36 | **1856.05** |
-| 4 | What If Messi and Ronaldo Swapped Careers? 🐐 | https://www.youtube.com/watch?v=UNJE0jzEHao | Stories With Stick | 507 | 924,634 | 1823.74x | 7758.4 | 0:59 | **1629.58** |
-| 5 | Santa Gift Dene Aaya Tha Ya lootne ? 😱🎅 \| Christmas Comedy🤣🤣🤣 | https://www.youtube.com/watch?v=y-_XklQskdI | Sanuki Ghibli stories | 748 | 1,135,584 | 1518.16x | 9679.9 | 0:29 | **1612.09** |
-| 6 | Khali Plot Se Paise Kamane Ke 5 Zabardast Tarike! 💰 \| Smart Business Ideas | https://www.youtube.com/watch?v=zeIULdH--gY | TUBE 3D TEST | 528 | 951,314 | 1801.73x | 7124.7 | 0:52 | **1560.94** |
-| 7 | What If Every Country Could Bring Back One Dead Leader?  #history #facts #animation #maps #europe | https://www.youtube.com/watch?v=tvWJAMIgo_g | Historical Horse | 478 | 672,628 | 1407.17x | 9270.0 | 0:46 | **1518.99** |
-| 8 | What If You Had Brain Surgery In The Stone Age? 🧠 | https://www.youtube.com/watch?v=INFmn8qxB5Y | What If Theory | 743 | 1,066,558 | 1435.48x | 6794.4 | 0:49 | **1339.89** |
-| 9 | Usne kaha tha, kabhi bye mat bolna 💔 | https://www.youtube.com/watch?v=4GP9j23Fw4k | Pixel 2D Kahani | 505 | 740,318 | 1465.98x | 4775.1 | 1:34 | **1201.87** |
-| 10 | A Shocking Family Story! 😢⚡ \| Emotional 3D Cartoon Animation #shorts | https://www.youtube.com/watch?v=JT-yQXYKPmc | X2G Factz | 1,600 | 664,984 | 415.62x | 11258.8 | 1:27 | **1133.14** |
+| 1 | He Built a Building With 20 Floors... But There's a Twist! 😱🏢.       #youtubeshorts #animation | https://www.youtube.com/watch?v=2NqSXqqSF74 | Genzfacts-creative | 1,020 | 1,065,735 | 1044.84x | 186304.8 | 1:08 | **15480.69** |
+| 2 | What If Sentry Saved Both Earths In Doomsday #sentry #marvel #avengersdoomsday #mcu #animation | https://www.youtube.com/watch?v=jfleK74GgfU | Rift3D Animations | 1,040 | 2,386,032 | 2294.26x | 17732.6 | 0:50 | **2690.19** |
+| 3 | This Hug Was All He Wanted | https://www.youtube.com/watch?v=ly8Xl1hNR7k | Cracked Up Eggs. | 449 | 1,045,353 | 2328.18x | 8929.6 | 0:12 | **1995.50** |
+| 4 | If an Elephant Charges You, DON'T Run! (3D Animation by @WonderWikiAnimation ) | https://www.youtube.com/watch?v=Ban5vHa5RjE | Wonder Wiki | 449 | 992,310 | 2210.04x | 8230.8 | 1:05 | **1874.01** |
+| 5 | He Never Asked Who Built His Bridge 💔#shorts | https://www.youtube.com/watch?v=5bMKrOoOj0w | Mansu Animates | 838 | 1,438,044 | 1716.04x | 10142.5 | 0:36 | **1755.23** |
+| 6 | What If Messi and Ronaldo Swapped Careers? 🐐 | https://www.youtube.com/watch?v=UNJE0jzEHao | Stories With Stick | 515 | 930,194 | 1806.20x | 6932.4 | 0:59 | **1553.87** |
+| 7 | Khali Plot Se Paise Kamane Ke 5 Zabardast Tarike! 💰 \| Smart Business Ideas | https://www.youtube.com/watch?v=zeIULdH--gY | TUBE 3D TEST | 548 | 960,885 | 1753.44x | 6469.5 | 0:52 | **1481.96** |
+| 8 | What If Every Country Could Bring Back One Dead Leader?  #history #facts #animation #maps #europe | https://www.youtube.com/watch?v=tvWJAMIgo_g | Historical Horse | 564 | 746,452 | 1323.50x | 8524.9 | 0:46 | **1413.41** |
+| 9 | A Giant Protects Our City 🛡️😱 \| Animated Story | https://www.youtube.com/watch?v=EPxMG75Sfa8 | TVZ Akash | 1,490 | 1,190,385 | 798.92x | 9704.4 | 2:06 | **1218.54** |
+| 10 | Everyone Wore The Same Smile… Until His Mask Broke 🎭💔 #animation #shorts | https://www.youtube.com/watch?v=LEgZggAtwVE | NobodySpoke | 823 | 404,865 | 491.94x | 9859.1 | 0:49 | **1061.82** |
