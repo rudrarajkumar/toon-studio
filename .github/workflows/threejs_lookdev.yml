@@ -57,7 +57,7 @@ jobs:
               unzip -qo "/tmp/kenney_zips/$pack" "*.glb" "*Textures/*" "*colormap*.png" -d "$out" || true
             fi
           done
-          for pack in kenney_furniture_kit.zip kaykit_furniture_bits.zip; do
+          for pack in kenney_furniture_kit.zip kaykit_furniture_bits.zip kenney_food_kit.zip kenney_nature_kit.zip; do
             gh release download assets-v1 -R "${{ github.repository }}" -p "$pack" -D /tmp/kenney_zips || true
             if [ -f "/tmp/kenney_zips/$pack" ]; then
               out="/tmp/kenney_assets/${pack%.zip}"

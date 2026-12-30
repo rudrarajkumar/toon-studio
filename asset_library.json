@@ -4,7 +4,7 @@
   "hero_main_v1": {
     "status": "LOCKED",
     "module": "threejs_poc/character_rig.js",
-    "hair": "hero_white_cowlick (SIGNATURE LOCKED — NEVER MODIFY)",
+    "hair": "hero_white_cowlick (SIGNATURE LOCKED \u2014 NEVER MODIFY)",
     "outfit": "outfit_engine_v2 hoodie_fleece + kangaroo pocket + red-striped cuffs + red/white sneakers",
     "outline": "#2B164A normal-extruded (head: headR * 0.044, body/hood/limbs/clothes/hair: headR * 0.030, toneMapped: false)",
     "skin": "toi_pure_white_skin_v3",
@@ -39,7 +39,10 @@
       "blushY": 0.655,
       "movable_eyes": "4-way independent eye-gaze travel"
     },
-    "genders": ["male", "female"]
+    "genders": [
+      "male",
+      "female"
+    ]
   },
   "hair_and_props_v2": {
     "status": "LOCKED",
@@ -67,7 +70,33 @@
     "body_outline_ratio": 0.03,
     "skin_shader": "toi_pure_white_skin_v3",
     "hero_only_hair": "hero_white_cowlick",
-    "silhouette_builds": ["standard", "slim", "buff_broad", "short_round", "kid_pear"],
-    "head_shapes": ["round", "square_jaw", "tall_oval"]
+    "silhouette_builds": [
+      "standard",
+      "slim",
+      "buff_broad",
+      "short_round",
+      "kid_pear"
+    ],
+    "head_shapes": [
+      "round",
+      "square_jaw",
+      "tall_oval"
+    ]
+  },
+  "kenney_food_kit_v1": {
+    "status": "LOCKED",
+    "category": "visual_props_3d",
+    "license": "CC0 1.0 Universal (Kenney.nl)",
+    "release_tag": "assets-v1",
+    "release_asset": "kenney_food_kit.zip",
+    "usage": "Cafeteria Kid dropped lunch tray, donuts, burgers, drinks, and bento props"
+  },
+  "kenney_nature_kit_v1": {
+    "status": "LOCKED",
+    "category": "visual_environment_3d",
+    "license": "CC0 1.0 Universal (Kenney.nl)",
+    "release_tag": "assets-v1",
+    "release_asset": "kenney_nature_kit.zip",
+    "usage": "Stylized trees, bushes, rocks, and greenery for city streets and courtyards"
   }
 }
