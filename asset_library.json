@@ -39,10 +39,7 @@
       "blushY": 0.655,
       "movable_eyes": "4-way independent eye-gaze travel"
     },
-    "genders": [
-      "male",
-      "female"
-    ]
+    "genders": ["male", "female"]
   },
   "hair_and_props_v2": {
     "status": "LOCKED",
@@ -55,9 +52,12 @@
     "capability": "3-tone rim-lit illustrated fabrics (hoodie_fleece, pinstripe, plaid, knit), front torso art (kangaroo pocket, tux vest/bow tie, striped necktie, donut/chevron/star tees, coat buttons), 3D wrist cuffs, and detailed sneakers/dress shoes/Mary Janes."
   },
   "character_factory_v2": {
-    "status": "QA_PENDING",
+    "status": "LOCKED",
     "module": "threejs_poc/character_factory.js",
-    "capability": "Normalized 1.74m cast height scaling, 5 body silhouette builds (standard, slim, buff_broad, short_round, kid_pear), 3 head shapes (round, square_jaw, tall_oval), 3D A-line dress belt + buckle, and full script-driven cloning."
+    "capability": "Normalized 1.74m cast height scaling, 5 body silhouette builds (standard, slim, buff_broad, short_round, kid_pear), 3 head shapes (round, square_jaw, tall_oval), 3D A-line dress belt + buckle, and full script-driven cloning.",
+    "reference_sheets": [
+      "previews/locked_character_factory_v2.png"
+    ]
   },
   "universal_character_standard_v1": {
     "status": "LOCKED",
@@ -67,17 +67,7 @@
     "body_outline_ratio": 0.03,
     "skin_shader": "toi_pure_white_skin_v3",
     "hero_only_hair": "hero_white_cowlick",
-    "silhouette_builds": [
-      "standard",
-      "slim",
-      "buff_broad",
-      "short_round",
-      "kid_pear"
-    ],
-    "head_shapes": [
-      "round",
-      "square_jaw",
-      "tall_oval"
-    ]
+    "silhouette_builds": ["standard", "slim", "buff_broad", "short_round", "kid_pear"],
+    "head_shapes": ["round", "square_jaw", "tall_oval"]
   }
 }
