@@ -134,7 +134,7 @@ export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCe
     // Back curtain cascading past shoulders behind head (-Z)
     const backLen = headR * 2.15;
     const backGeom = new THREE.CylinderGeometry(headR * 0.96, headR * 1.12, backLen, 20, 4, false, Math.PI * 0.55, Math.PI * 0.90);
-    addOutlined(g, backGeom, mat, t, createNormalOutlineMesh, [0, -headR * 0.85, -headR * 0.18], [0, Math.PI, 0]);
+    addOutlined(g, backGeom, mat, t, createNormalOutlineMesh, [0, -headR * 0.85, -headR * 0.18]);
 
     // Two sleek front-side framing locks
     const sideGeom = new THREE.CapsuleGeometry(headR * 0.20, headR * 1.15, 8, 12);
@@ -149,7 +149,7 @@ export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCe
   } else if (style === 'bob_cut') {
     addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
     const bobCurtain = new THREE.CylinderGeometry(headR * 1.04, headR * 1.12, headR * 1.15, 22, 1, false, Math.PI * 0.52, Math.PI * 0.96);
-    addOutlined(g, bobCurtain, mat, t, createNormalOutlineMesh, [0, -headR * 0.22, -headR * 0.10], [0, Math.PI, 0]);
+    addOutlined(g, bobCurtain, mat, t, createNormalOutlineMesh, [0, -headR * 0.22, -headR * 0.10]);
     const fringe = new THREE.SphereGeometry(headR * 0.52, 18, 12);
     addOutlined(g, fringe, mat, t, createNormalOutlineMesh, [0, headR * 0.76, headR * 0.56], null, [1.55, 0.45, 0.55]);
   } else if (style === 'ponytail') {
