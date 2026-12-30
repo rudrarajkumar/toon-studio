@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { createFaceController12FPS, FACE_CALIBRATION } from './face_engine_12fps.js';
+import {
+  buildSculptedHairV2,
+  buildFittedGlassesV2,
+  buildFacialPropsV2,
+} from './hair_and_props_v2.js';
 
 export const LOCKED_INK = '#2B164A';
 
@@ -285,52 +290,9 @@ export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, cr
   const t = headR * 0.022;
 
   if (accSpec.glasses) {
-    const g = new THREE.Group();
-    g.name = `script_glasses_${accSpec.glasses}`;
-    g.position.y = headCenterY;
-    const frameMat = new THREE.MeshBasicMaterial({ color: LOCKED_INK, toneMapped: false });
-    const isSun = accSpec.glasses === 'sunglasses';
-    const lensMat = new THREE.MeshBasicMaterial({
-      color: isSun ? '#1A132A' : '#FFFFFF',
-      transparent: !isSun,
-      opacity: isSun ? 0.94 : 0.14,
-      toneMapped: false,
-    });
-
-    for (const side of [-1, 1]) {
-      const gx = side * headR * 0.38;
-      const gy = headR * 0.02;
-      const gz = headR * 1.07;
-      if (accSpec.glasses === 'square') {
-        const fw = headR * 0.46;
-        const fh = headR * 0.34;
-        const bt = headR * 0.044;
-        const hBar = new THREE.BoxGeometry(fw + bt, bt, bt);
-        const vBar = new THREE.BoxGeometry(bt, fh + bt, bt);
-        const top = new THREE.Mesh(hBar, frameMat); top.position.set(gx, gy + fh * 0.5, gz); g.add(top);
-        const bot = new THREE.Mesh(hBar, frameMat); bot.position.set(gx, gy - fh * 0.5, gz); g.add(bot);
-        const lft = new THREE.Mesh(vBar, frameMat); lft.position.set(gx - fw * 0.5, gy, gz); g.add(lft);
-        const rgt = new THREE.Mesh(vBar, frameMat); rgt.position.set(gx + fw * 0.5, gy, gz); g.add(rgt);
-      } else {
-        const rim = new THREE.TorusGeometry(headR * 0.23, headR * 0.036, 10, 24);
-        const rimMesh = new THREE.Mesh(rim, frameMat);
-        rimMesh.position.set(gx, gy, gz);
-        g.add(rimMesh);
-      }
-
-      const lensGeom = accSpec.glasses === 'square'
-        ? new THREE.PlaneGeometry(headR * 0.42, headR * 0.30)
-        : new THREE.CircleGeometry(headR * 0.21, 20);
-      const lens = new THREE.Mesh(lensGeom, lensMat);
-      lens.position.set(gx, gy, gz + headR * 0.01);
-      g.add(lens);
-    }
-
-    const bridge = new THREE.BoxGeometry(headR * 0.26, headR * 0.05, headR * 0.05);
-    const bridgeMesh = new THREE.Mesh(bridge, frameMat);
-    bridgeMesh.position.set(0, headR * 0.04, headR * 1.08);
-    g.add(bridgeMesh);
-    headGroup.add(g);
+    const glassesGroup = buildFittedGlassesV2(accSpec.glasses, headR, createNormalOutlineMesh, accSpec.glassesColor);
+    glassesGroup.position.y = headCenterY;
+    headGroup.add(glassesGroup);
   }
 
   if (accSpec.scarf) {
@@ -361,7 +323,7 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
   // 1. Clone base locked character rig (inherits #2B164A normal-extruded outlines & pure-white cel skin)
   const charObj = createCharacter({
     gender: spec.gender,
-    hairStyle: 'bald', // replaced cleanly by buildScriptHair below
+    hairStyle: 'bald', // replaced cleanly by buildSculptedHairV2 below
     hasHoodie: spec.outfit.type === 'hoodie',
     outfitColor: spec.outfit.primaryColor,
     pantsColor: spec.outfit.pantsColor,
@@ -383,10 +345,17 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
   // 3. Wire script-calibrated face controller (retains locked 4-way eye gaze + 12 expressions + optional facial details)
   const faceCtrl = createFaceController12FPS(1024, spec.faceCalibration, spec.gender);
   const baseUpdate = faceCtrl.update;
+  const details2D = spec.faceDetails
+    ? {
+        hairColor: spec.hair.color,
+        ...spec.faceDetails,
+        ...(spec.faceDetails.mustache3D ? { facialHair: null } : {}),
+      }
+    : null;
   faceCtrl.update = (presetName = 'neutral', overrides = {}) =>
     baseUpdate(presetName, {
       gender: spec.gender,
-      faceDetails: spec.faceDetails ? { hairColor: spec.hair.color, ...spec.faceDetails } : null,
+      faceDetails: details2D,
       ...overrides,
     });
   faceCtrl.update('neutral');
@@ -400,13 +369,20 @@ export function createScriptCharacter(basePreset, scriptTweaks, deps) {
   }
   charObj.faceCtrl = faceCtrl;
 
-  // 4. Attach script hair, dress/outfit, and accessories
+  // 4. Attach sculpted v2 hair, dress/outfit, fitted glasses/accessories, and 3D facial props
   if (headGroup) {
-    headGroup.add(buildScriptHair(spec.hair, headR, createNormalOutlineMesh, headCenterY));
+    const hairGroup = buildSculptedHairV2(spec.hair, headR, createNormalOutlineMesh);
+    hairGroup.position.y = headCenterY;
+    headGroup.add(hairGroup);
   }
   applyScriptOutfit(charObj, spec.outfit, headR, createNormalOutlineMesh, torsoCenterY);
   if (headGroup) {
     applyScriptAccessories(headGroup, torsoGroup, spec.accessories, headR, createNormalOutlineMesh, headCenterY, torsoCenterY);
+    if (spec.faceDetails?.mustache3D || spec.faceDetails?.bushyBrows || spec.faceDetails?.earpiece) {
+      const propsGroup = buildFacialPropsV2(spec.faceDetails, headR, spec.hair?.color, createNormalOutlineMesh);
+      propsGroup.position.y = headCenterY;
+      headGroup.add(propsGroup);
+    }
   }
 
   charObj.spec = spec;

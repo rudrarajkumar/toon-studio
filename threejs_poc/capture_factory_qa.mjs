@@ -234,7 +234,7 @@ async function main() {
       };
     }, results);
 
-    const gridPath = path.join(args.outDir, 'qa_character_factory_v1.png');
+    const gridPath = path.join(args.outDir, 'qa_part1_hair_props_v1.png');
     fs.writeFileSync(gridPath, Buffer.from(gridData.base64, 'base64'));
     const metrics = {
       panelCount: results.length,
