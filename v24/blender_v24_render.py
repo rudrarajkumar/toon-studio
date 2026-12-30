@@ -97,25 +97,66 @@ def add_uniform_ink(obj, thickness=0.016):
     mod.material_offset = len(obj.data.materials) - 1
 
 
+def _set_socket(node, name, val):
+    sock = node.inputs.get(name)
+    if sock is not None:
+        try:
+            sock.default_value = val
+        except Exception:
+            pass
+
+
 def setup_compositor_bloom_flare(scene):
-    scene.use_nodes = True
-    nt = scene.node_tree
-    nt.nodes.clear()
-    rl = nt.nodes.new("CompositorNodeRLayers")
-    bloom = nt.nodes.new("CompositorNodeGlare")
-    bloom.glare_type = "FOG_GLOW"
-    bloom.quality = "MEDIUM"
-    bloom.threshold = 0.85
-    bloom.size = 7
-    flare = nt.nodes.new("CompositorNodeGlare")
-    flare.glare_type = "GHOSTS"
-    flare.quality = "LOW"
-    flare.threshold = 1.18
-    flare.mix = -0.60
-    comp = nt.nodes.new("CompositorNodeComposite")
-    nt.links.new(rl.outputs["Image"], bloom.inputs["Image"])
-    nt.links.new(bloom.outputs["Image"], flare.inputs["Image"])
-    nt.links.new(flare.outputs["Image"], comp.inputs["Image"])
+    """Blender 5.0/5.2 LTS native compositor (scene.compositing_node_group + NodeGroupOutput) with 4.x fallback."""
+    try:
+        scene.render.use_compositing = True
+        if hasattr(scene.render, "compositor_device"):
+            scene.render.compositor_device = "CPU"
+
+        if hasattr(scene, "compositing_node_group"):
+            nt = bpy.data.node_groups.get("V24_Compositor")
+            if nt is None:
+                nt = bpy.data.node_groups.new("V24_Compositor", "CompositorNodeTree")
+            else:
+                nt.nodes.clear()
+            if not any(it.in_out == "OUTPUT" for it in nt.interface.items_tree):
+                nt.interface.new_socket(name="Image", in_out="OUTPUT", socket_type="NodeSocketColor")
+            scene.compositing_node_group = nt
+
+            rl = nt.nodes.new("CompositorNodeRLayers")
+            bloom = nt.nodes.new("CompositorNodeGlare")
+            _set_socket(bloom, "Type", "Fog Glow")
+            _set_socket(bloom, "Quality", "Medium")
+            _set_socket(bloom, "Threshold", 0.85)
+            _set_socket(bloom, "Size", 7)
+
+            flare = nt.nodes.new("CompositorNodeGlare")
+            _set_socket(flare, "Type", "Ghosts")
+            _set_socket(flare, "Quality", "Low")
+            _set_socket(flare, "Threshold", 1.18)
+            _set_socket(flare, "Mix", -0.60)
+
+            out_n = nt.nodes.new("NodeGroupOutput")
+            nt.links.new(rl.outputs["Image"], bloom.inputs["Image"])
+            nt.links.new(bloom.outputs["Image"], flare.inputs["Image"])
+            nt.links.new(flare.outputs["Image"], out_n.inputs[0])
+            print("[V24-BLENDER] Configured Blender 5.x compositing_node_group (Fog Glow + Ghosts lens flare)")
+            return
+
+        # Legacy Blender 4.x path
+        scene.use_nodes = True
+        nt = scene.node_tree
+        nt.nodes.clear()
+        rl = nt.nodes.new("CompositorNodeRLayers")
+        bloom = nt.nodes.new("CompositorNodeGlare")
+        bloom.glare_type = "FOG_GLOW"
+        bloom.threshold = 0.85
+        comp = nt.nodes.new("CompositorNodeComposite")
+        nt.links.new(rl.outputs["Image"], bloom.inputs["Image"])
+        nt.links.new(bloom.outputs["Image"], comp.inputs["Image"])
+    except Exception as exc:
+        print(f"[V24-BLENDER] Warn: compositor skipped ({exc}); disabling compositing so render succeeds cleanly")
+        scene.render.use_compositing = False
 
 
 def apply_hdri_sky(scene, assets_dir: Path, sky_name: str, cache: dict):
@@ -449,18 +490,19 @@ def main():
     if ep_col.name not in scene.collection.children:
         scene.collection.children.link(ep_col)
 
-    if t30_rs and hasattr(t30_rs, "select_eevee_engine"):
-        t30_rs.select_eevee_engine(scene)
-    else:
-        engines = [e.identifier for e in scene.render.bl_rna.properties["engine"].enum_items]
-        scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines else "BLENDER_EEVEE"
-
-    scene.eevee.taa_render_samples = args.samples
+    engines = [e.identifier for e in scene.render.bl_rna.properties["engine"].enum_items]
+    scene.render.engine = "BLENDER_EEVEE" if "BLENDER_EEVEE" in engines else "BLENDER_EEVEE_NEXT"
+    if hasattr(scene.eevee, "taa_render_samples"):
+        scene.eevee.taa_render_samples = args.samples
+    if hasattr(scene.eevee, "use_raytracing"):
+        scene.eevee.use_raytracing = False
     scene.render.fps = 24
     w, h = map(int, plan["meta"].get("res", "1920x1080").split("x"))
     scene.render.resolution_x = w
     scene.render.resolution_y = h
     scene.render.resolution_percentage = 100
+    if hasattr(scene.render.image_settings, "media_type"):
+        scene.render.image_settings.media_type = "IMAGE"
     scene.render.image_settings.file_format = "PNG"
     scene.view_settings.view_transform = "Standard"
 

@@ -385,11 +385,11 @@ fi
 echo "[POD s{shard_id}] Blender: $("$BLENDER_BIN" --version | head -n 1)"
 
 BACKEND_ARGS=""
-GPU_PROBE="$("$BLENDER_BIN" -b --factory-startup --python-expr "import sys; sys.path.insert(0,'/tmp/v24_work'); from trailer30.core.render_settings import detect_gpu_renderer; print('GPU_RENDERER=' + detect_gpu_renderer())" 2>&1 || true)"
+GPU_PROBE="$("$BLENDER_BIN" -b --factory-startup --python-expr "import sys; sys.path.insert(0,'/tmp/v24_work'); import gpu; gpu.init(); print('GPU_RENDERER=' + gpu.platform.renderer_get())" 2>&1 || true)"
 echo "$GPU_PROBE" | grep -E "GPU_RENDERER|ERROR|EGL" | tail -n 10
 if echo "$GPU_PROBE" | grep -qiE "llvmpipe|softpipe|swrast|mesa.*software"; then
   echo "[POD s{shard_id}] OpenGL hit software llvmpipe; probing Vulkan GPU backend..."
-  GPU_PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --python-expr "import sys; sys.path.insert(0,'/tmp/v24_work'); from trailer30.core.render_settings import detect_gpu_renderer; print('GPU_RENDERER=' + detect_gpu_renderer())" 2>&1 || true)"
+  GPU_PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --python-expr "import sys; sys.path.insert(0,'/tmp/v24_work'); import gpu; gpu.init(); print('GPU_RENDERER=' + gpu.platform.renderer_get())" 2>&1 || true)"
   echo "$GPU_PROBE2" | grep -E "GPU_RENDERER|ERROR" | tail -n 10
   if echo "$GPU_PROBE2" | grep -qiE "llvmpipe|softpipe|swrast|unavailable"; then
     echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
@@ -411,7 +411,7 @@ for pack in polyhaven_skies_v1.zip luck0_story_props_v1.zip quaternius_ual_core_
 done
 
 echo "[POD s{shard_id}] 4. Launching guarded Blender render ({start_frame}..{end_frame}, {total_shard_frames} frames)..."
-"$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS \
+"$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
   --python /tmp/v24_work/v24/blender_v24_render.py -- \
   --plan /tmp/v24_work/v24_plan.json \
   --assets-dir /tmp/v24_assets \
@@ -430,7 +430,7 @@ STALL_CODE=""
 while kill -0 "$BPID" 2>/dev/null; do
   sleep 8
   NOW="$(date +%s)"
-  CUR_COUNT="$(ls -1 /tmp/v24_frames/frame_*.png 2>/dev/null | wc -l || echo 0)"
+  CUR_COUNT="$(find /tmp/v24_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
   if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
     ELAP="$((NOW - START_TS))"
     echo "[POD s{shard_id}] Progress: $CUR_COUNT / {total_shard_frames} frames rendered (${{ELAP}}s elapsed)"
@@ -464,7 +464,7 @@ if [ "$BRC" -ne 0 ]; then
   exit 26
 fi
 
-FINAL_COUNT="$(ls -1 /tmp/v24_frames/frame_*.png 2>/dev/null | wc -l || echo 0)"
+FINAL_COUNT="$(find /tmp/v24_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
 if [ "$FINAL_COUNT" -lt 1 ]; then
   echo "GUARD_CODE=E_ZERO_FRAMES" >&2
   tail -n 35 /tmp/v24_blender.log >&2
