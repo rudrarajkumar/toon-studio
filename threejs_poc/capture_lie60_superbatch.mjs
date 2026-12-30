@@ -16,8 +16,12 @@ import {
   TOTAL_FRAMES,
   VO_CUES,
   SFX_CUES,
-  getLie60FrameState,
 } from './lie60/timeline_master.js';
+
+const WHITE_1X1_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=',
+  'base64'
+);
 
 function parseArgs(argv) {
   const args = {
@@ -49,22 +53,18 @@ function pickSmartQaFrames(start, end, maxPanels = 24) {
   }
   const picked = new Set([start, end]);
 
-  // Always prioritize SFX impact frames & beat exclamation frames so zero pops/twists are ever missed
+  // 1. Prioritize every SFX impact frame in range
   for (const s of SFX_CUES) {
     if (s.frame >= start && s.frame <= end) picked.add(s.frame);
   }
-  for (let f = start; f <= end; f++) {
-    try {
-      const st = getLie60FrameState(f);
-      if (st?.beat && /!|SNAP|SLAM|POP|TWIST|ECLIPSE/i.test(st.beat)) {
-        picked.add(f);
-      }
-    } catch {
-      break;
-    }
+
+  // 2. Include the midpoint of every VO dialogue cue in range (prevents clustering on one line)
+  for (const v of VO_CUES) {
+    const mid = Math.round((v.startFrame + v.endFrame) * 0.5);
+    if (mid >= start && mid <= end) picked.add(mid);
   }
 
-  // Fill remaining slots evenly across the full Super-Batch range
+  // 3. Fill remaining slots evenly across the entire Super-Batch
   for (let i = 0; i < maxPanels && picked.size < maxPanels; i++) {
     const idx = Math.round(start + (i / Math.max(1, maxPanels - 1)) * (end - start));
     picked.add(idx);
@@ -123,6 +123,33 @@ function scanAssets(assetsDir) {
   return buckets;
 }
 
+// Build a case-insensitive texture index per pack to resolve relative GLB texture paths (e.g. Textures/colormap.png)
+function buildPackTextureIndex(assetsDir) {
+  const index = new Map();
+  if (!assetsDir || !fs.existsSync(assetsDir)) return index;
+  for (const packEnt of fs.readdirSync(assetsDir, { withFileTypes: true })) {
+    if (!packEnt.isDirectory()) continue;
+    const packDir = path.join(assetsDir, packEnt.name);
+    const byName = new Map();
+    let anyColormap = null;
+    const walk = (d) => {
+      for (const ent of fs.readdirSync(d, { withFileTypes: true })) {
+        if (ent.name === '__MACOSX' || ent.name.startsWith('._')) continue;
+        const fp = path.join(d, ent.name);
+        if (ent.isDirectory()) walk(fp);
+        else if (/\.(png|jpe?g|webp)$/i.test(ent.name)) {
+          const low = ent.name.toLowerCase();
+          if (!byName.has(low)) byName.set(low, fp);
+          if (!anyColormap && low.includes('colormap')) anyColormap = fp;
+        }
+      }
+    };
+    walk(packDir);
+    index.set(packEnt.name, { byName, anyColormap });
+  }
+  return index;
+}
+
 const MIME = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
@@ -131,6 +158,7 @@ const MIME = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.bin': 'application/octet-stream',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
@@ -138,6 +166,7 @@ const MIME = {
 
 function startStaticServer(pocDir, repoRoot, assetsDir, manifest) {
   const manifestJson = JSON.stringify(manifest);
+  const packTexIndex = buildPackTextureIndex(assetsDir);
   const logoFile = [
     path.join(repoRoot, 'trailer30', 'assets', 'kei_logo.png'),
     path.join(repoRoot, 'kei_logo.png'),
@@ -166,6 +195,27 @@ function startStaticServer(pocDir, repoRoot, assetsDir, manifest) {
       else if (pathname.startsWith('/kenney/')) filePath = path.join(assetsDir, pathname.slice('/kenney/'.length));
       else if (pathname.startsWith('/node_modules/')) filePath = path.join(pocDir, pathname);
       else filePath = path.join(pocDir, pathname === '/' ? 'index.html' : pathname);
+
+      // Smart case-insensitive & sibling-folder texture resolver for Kenney GLBs
+      if ((!filePath || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) &&
+          pathname.startsWith('/kenney/') && /\.(png|jpe?g|webp)$/i.test(pathname)) {
+        const rel = pathname.slice('/kenney/'.length);
+        const packName = rel.split('/')[0];
+        const baseLow = path.basename(rel).toLowerCase();
+        const packRec = packTexIndex.get(packName);
+        const resolved = packRec?.byName.get(baseLow) || (baseLow.includes('colormap') ? packRec?.anyColormap : null);
+        if (resolved && fs.existsSync(resolved)) {
+          console.log(`[ASSET-RESOLVE] ${pathname} -> ${path.relative(assetsDir, resolved)}`);
+          const ext = path.extname(resolved).toLowerCase();
+          res.writeHead(200, { 'Content-Type': MIME[ext] || 'image/png' });
+          fs.createReadStream(resolved).pipe(res);
+          return;
+        }
+        console.log(`[ASSET-RESOLVE] Clean 1x1 white PNG fallback for missing ${pathname}`);
+        res.writeHead(200, { 'Content-Type': 'image/png' });
+        res.end(WHITE_1X1_PNG);
+        return;
+      }
 
       if (!filePath || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
         res.writeHead(404);
