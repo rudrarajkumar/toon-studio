@@ -47,7 +47,7 @@ case "$CMD" in
     echo "Dispatching 5-second 1080p 24 FPS Look-Dev Preview (1 Guarded GPU, ~INR 0.50 + auto-mux audio #$AUDIO_RUN)..."
     gh workflow run powerpod_guard.yml -R "$REPO" \
       -f mode=v24_render_3gpu -f shards=01 -f total_frames=120 \
-      -f stop_after_minutes=15 -f disk_gb=15 -f publish_world_build=true \
+      -f stop_after_minutes=15 -f disk_gb=20 -f max_wait_minutes=4 -f publish_world_build=true \
       -f audio_run_id="$AUDIO_RUN" -f lang=en </dev/null
     ;;
   full)

@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """
 Per-GPU Independent Kill-Switch Guard for Stryga V24 (Strictly Zero Kaggle).
-Hooks directly into scripts/powerpod_ci.py (/tmp/pp_ci_key, proxy_jump,
-POST /instances/{id}/destroy) + rotated offers + NVIDIA/EGL hardware gate +
-live frame-heartbeat anti-idle watchdog + instant finally: destroy.
+Includes:
+  - Broken-host blacklist + rotated per-shard offers
+  - Instant Docker daemon error kill (last_error check) + 4-min boot cap
+  - Automatic 2-host failover (destroys failed Host #1 -> rents Host #2 cleanly)
+  - NVIDIA/EGL hardware gate (blocks silent llvmpipe CPU fallback)
+  - Live frame-heartbeat anti-idle watchdog + instant POST /instances/{id}/destroy
 """
 import json
 import os
@@ -18,6 +21,19 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import powerpod_ci  # noqa: E402
+
+BAD_OFFER_IDS = {
+    58936607079966,  # BC, CA RTX 4060 Ti: "Error response from daemon: No such container"
+}
+
+FATAL_BOOT_ERRORS = (
+    "no such container",
+    "error response from daemon",
+    "manifest unknown",
+    "pull access denied",
+    "no space left",
+    "failed to create",
+)
 
 
 class GuardError(RuntimeError):
@@ -53,7 +69,7 @@ def destroy_instance_now(api_key: str, inst_id: str, ssh_key_id: int | None) -> 
             if attempt < 3:
                 time.sleep(3)
     else:
-        notes.append("No instance created (INR 0.00 spent).")
+        notes.append("No active instance.")
 
     if ssh_key_id is not None:
         try:
@@ -80,17 +96,18 @@ def pick_shard_candidates(api_key: str, primary_gpu: str, disk_gb: int, shard_id
             offers = []
         for o in offers:
             oid = int(o["id"])
-            if oid not in seen_ids:
-                seen_ids.add(oid)
-                pool.append(o)
-        if len(pool) >= 6:
+            if oid in BAD_OFFER_IDS or oid in seen_ids:
+                continue
+            seen_ids.add(oid)
+            pool.append(o)
+        if len(pool) >= 8:
             break
 
     if not pool:
         raise GuardError("E_NO_OFFERS", f"No reliable eligible PowerPod offers found across {gpu_chain}")
 
     shift = shard_idx % len(pool)
-    return (pool[shift:] + pool[:shift])[:6]
+    return (pool[shift:] + pool[:shift])[:8]
 
 
 def write_report(out_dir: Path, report: dict):
@@ -109,11 +126,127 @@ def write_report(out_dir: Path, report: dict):
         f"SHARD_MP4_BYTES:   {report['mp4_bytes']}",
         f"MESSAGE:           {report['message']}",
     ]
+    if report.get("failover_notes"):
+        lines.append("FAILOVER_LOG:      " + " ; ".join(report["failover_notes"]))
     if report.get("stderr_tail"):
         lines.append("--- ERROR / LOG TAIL ---")
         lines.append(report["stderr_tail"])
     (out_dir / f"shard_{sid}_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
+
+
+def boot_and_verify_ssh(
+    api_key: str,
+    shard_id: str,
+    candidates: list[dict],
+    tried_offers: set[int],
+    template_id: int,
+    disk_gb: int,
+    stop_min: int,
+    boot_cap_min: int,
+    ssh_key_id: int,
+    id_path: Path,
+    report: dict,
+):
+    """Rents 1 un-tried offer, waits <= boot_cap_min with instant Docker error detection, and verifies SSH."""
+    inst_id = ""
+    rent_data = None
+    for cand in candidates:
+        oid = int(cand["id"])
+        if oid in tried_offers:
+            continue
+        tried_offers.add(oid)
+        report["offer_id"] = str(oid)
+        report["gpu"] = str(cand.get("gpu") or report["gpu"])
+        report["hourly_rate"] = str(cand.get("npr_per_hour") or cand.get("inr_per_hour") or "?")
+        payload = {
+            "offer_id": oid,
+            "template_id": template_id,
+            "disk_gb": disk_gb,
+            "stop_after_minutes": max(10, stop_min),
+            "ssh_key_ids": [ssh_key_id],
+        }
+        print(f"[GUARD s{shard_id}] Renting offer_id={oid} ({report['gpu']} @ {report['hourly_rate']}/h, disk={disk_gb}GB, stop={stop_min}m)")
+        code, data = powerpod_ci.api_request("POST", "/instances", api_key, payload=payload, timeout=30)
+        if 200 <= code < 300:
+            rent_data = data
+            break
+        if code == 410:
+            print(f"[GUARD s{shard_id}] Offer {oid} gone (HTTP 410, INR 0 spent); skipping...")
+            continue
+        raise GuardError("E_RENT_HTTP", f"PowerPod rent HTTP {code}", str(data)[:400])
+
+    if not rent_data:
+        raise GuardError("E_RENT_EXHAUSTED", "No remaining eligible GPU offers available to rent.")
+
+    inst_obj = rent_data.get("instance", rent_data) if isinstance(rent_data, dict) else {}
+    inst_id = str(inst_obj.get("id") or rent_data.get("id") or "").strip()
+    if not inst_id:
+        raise GuardError("E_RENT_NO_ID", f"Rent response missing instance id: {rent_data}")
+
+    report["instance_id"] = inst_id
+    Path(powerpod_ci.INSTANCE_ID_FILE).write_text(inst_id, encoding="utf-8")
+    Path(powerpod_ci.SSH_KEY_ID_FILE).write_text(str(ssh_key_id), encoding="utf-8")
+    print(f"[GUARD s{shard_id}] Instance created: id={inst_id}")
+
+    deadline = time.time() + boot_cap_min * 60
+    ssh_meta = None
+    last_seen_err = ""
+    while time.time() < deadline:
+        code, data = powerpod_ci.api_request("GET", f"/instances/{urllib.parse.quote(inst_id, safe='')}", api_key, timeout=20)
+        if 200 <= code < 300 and isinstance(data, dict):
+            inst = data.get("instance", data)
+            st = str(inst.get("status", "unknown")).lower()
+            last_err = str(inst.get("last_error") or inst.get("error") or "").strip()
+            if last_err:
+                last_seen_err = last_err
+            if any(tok in last_err.lower() for tok in FATAL_BOOT_ERRORS):
+                raise GuardError("E_HOST_DOCKER_ERR", f"Host container error on instance {inst_id}: {last_err}", last_err)
+            if st == "running":
+                access = inst.get("access") if isinstance(inst.get("access"), dict) else {}
+                ssh_meta = powerpod_ci.parse_ssh_metadata(access)
+                if ssh_meta:
+                    break
+            elif st not in powerpod_ci.BOOT_STATES:
+                raise GuardError("E_BOOT_FAILED", f"Instance {inst_id} entered status={st}", last_err)
+            print(f"[GUARD s{shard_id}] id={inst_id} status={st}" + (f" err={last_err[:80]}" if last_err else ""))
+        time.sleep(8)
+
+    if not ssh_meta:
+        raise GuardError("E_BOOT_TIMEOUT", f"Instance {inst_id} did not become SSH-ready within {boot_cap_min}m", last_seen_err)
+
+    host = str(ssh_meta["host"])
+    port = str(ssh_meta.get("port") or 22)
+    user = str(ssh_meta.get("user") or "root")
+    proxy_jump = str(ssh_meta.get("proxy_jump") or "").strip()
+
+    base_opts = [
+        "-i", str(id_path),
+        "-o", "IdentitiesOnly=yes",
+        "-o", "BatchMode=yes",
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "UserKnownHostsFile=/dev/null",
+        "-o", "ConnectTimeout=12",
+        "-o", "ServerAliveInterval=15",
+        "-o", "ServerAliveCountMax=3",
+    ]
+    if proxy_jump:
+        base_opts.extend(["-J", proxy_jump])
+    ssh_opts = [*base_opts, "-p", port]
+    scp_opts = [*base_opts, "-P", port]
+    target = f"{user}@{host}"
+
+    last_ssh_err = ""
+    for attempt in range(1, 9):
+        r = subprocess.run(["ssh", *ssh_opts, target, "echo SSH_OK"], capture_output=True, text=True, timeout=25)
+        if r.returncode == 0 and "SSH_OK" in r.stdout:
+            print(f"[GUARD s{shard_id}] SSH connected cleanly to {target}:{port}")
+            return inst_id, target, ssh_opts, scp_opts
+        last_ssh_err = r.stderr.strip() or r.stdout.strip()
+        print(f"[GUARD s{shard_id}] SSH attempt {attempt}/8 waiting...")
+        time.sleep(8)
+
+    raise GuardError("E_SSH_UNREACHABLE", f"SSH unreachable on {target}:{port}", tail_text(last_ssh_err))
 
 
 def main():
@@ -125,9 +258,9 @@ def main():
     episode_score = os.environ.get("EPISODE_SCORE", "v24/episodes/ep01_zero_percent_luck.v24")
     gpu_filter = os.environ.get("GPU_FILTER", "RTX 4060 Ti").strip()
     template_id = int(os.environ.get("TEMPLATE_ID", "18"))
-    disk_gb = int(os.environ.get("DISK_GB", "15"))
+    disk_gb = max(20, int(os.environ.get("DISK_GB", "20")))
     stop_min = int(os.environ.get("STOP_AFTER_MINUTES", "15"))
-    max_wait_min = int(os.environ.get("MAX_WAIT_MINUTES", "8"))
+    boot_cap_min = min(4, int(os.environ.get("MAX_WAIT_MINUTES", "4")))
     publish_world = os.environ.get("PUBLISH_WORLD_BUILD", "false").lower() == "true"
     repo = os.environ.get("GITHUB_REPOSITORY", "rudrarajkumar/toon-studio")
     audio_run_id = os.environ.get("AUDIO_RUN_ID", "").strip()
@@ -150,6 +283,7 @@ def main():
         "elapsed_sec": 0,
         "mp4_bytes": 0,
         "message": "",
+        "failover_notes": [],
         "stderr_tail": "",
     }
 
@@ -168,7 +302,6 @@ def main():
             raise GuardError("E_V24_COMPILE", "Local .v24 audit failed before GPU rent", tail_text(comp.stdout + "\n" + comp.stderr))
 
         if shard_idx > 0:
-            print(f"[GUARD s{shard_id}] Staggering {shard_idx * 7}s to prevent offer race...")
             time.sleep(shard_idx * 7)
 
         ssh_key_env = os.environ.get("POWERPOD_SSH_KEY", "").strip()
@@ -178,66 +311,6 @@ def main():
             ssh_key_id = powerpod_ci.generate_and_register_ssh_key(api_key)
         except SystemExit as exc:
             raise GuardError("E_SSH_KEY_REG", f"Ephemeral SSH key registration failed: {exc}")
-
-        candidates = pick_shard_candidates(api_key, gpu_filter, disk_gb, shard_idx)
-        rent_data = None
-        for cand in candidates:
-            oid = int(cand["id"])
-            report["offer_id"] = str(oid)
-            report["gpu"] = str(cand.get("gpu") or gpu_filter)
-            report["hourly_rate"] = str(cand.get("npr_per_hour") or cand.get("inr_per_hour") or "?")
-            payload = {
-                "offer_id": oid,
-                "template_id": template_id,
-                "disk_gb": disk_gb,
-                "stop_after_minutes": max(10, stop_min),
-                "ssh_key_ids": [ssh_key_id],
-            }
-            print(f"[GUARD s{shard_id}] Renting offer_id={oid} ({report['gpu']} @ {report['hourly_rate']}/h, stop={stop_min}m)")
-            code, data = powerpod_ci.api_request("POST", "/instances", api_key, payload=payload, timeout=30)
-            if 200 <= code < 300:
-                rent_data = data
-                break
-            if code == 410:
-                print(f"[GUARD s{shard_id}] Offer {oid} gone (HTTP 410, INR 0 spent); trying next host...")
-                continue
-            raise GuardError("E_RENT_HTTP", f"PowerPod rent HTTP {code}", str(data)[:400])
-
-        if not rent_data:
-            raise GuardError("E_RENT_EXHAUSTED", "All rotated GPU offers returned 410 offer_gone.")
-
-        inst_obj = rent_data.get("instance", rent_data) if isinstance(rent_data, dict) else {}
-        inst_id = str(inst_obj.get("id") or rent_data.get("id") or "").strip()
-        if not inst_id:
-            raise GuardError("E_RENT_NO_ID", f"Rent response missing instance id: {rent_data}")
-        report["instance_id"] = inst_id
-        Path(powerpod_ci.INSTANCE_ID_FILE).write_text(inst_id, encoding="utf-8")
-        Path(powerpod_ci.SSH_KEY_ID_FILE).write_text(str(ssh_key_id), encoding="utf-8")
-        print(f"[GUARD s{shard_id}] Instance created: id={inst_id}")
-
-        deadline = time.time() + max_wait_min * 60
-        ssh_meta = None
-        while time.time() < deadline:
-            code, data = powerpod_ci.api_request("GET", f"/instances/{urllib.parse.quote(inst_id, safe='')}", api_key, timeout=20)
-            if 200 <= code < 300 and isinstance(data, dict):
-                inst = data.get("instance", data)
-                st = str(inst.get("status", "unknown")).lower()
-                if st == "running":
-                    access = inst.get("access") if isinstance(inst.get("access"), dict) else {}
-                    ssh_meta = powerpod_ci.parse_ssh_metadata(access)
-                    if ssh_meta:
-                        break
-                elif st not in powerpod_ci.BOOT_STATES:
-                    raise GuardError("E_BOOT_FAILED", f"Instance entered status={st}", str(inst.get("last_error", "")))
-                print(f"[GUARD s{shard_id}] status={st}")
-            time.sleep(8)
-        if not ssh_meta:
-            raise GuardError("E_BOOT_TIMEOUT", f"Instance {inst_id} did not become SSH-ready within {max_wait_min}m")
-
-        host = str(ssh_meta["host"])
-        port = str(ssh_meta.get("port") or 22)
-        user = str(ssh_meta.get("user") or "root")
-        proxy_jump = str(ssh_meta.get("proxy_jump") or "").strip()
 
         if ssh_key_env:
             fd, tmp_name = tempfile.mkstemp(prefix="pp_v24_id_", dir="/tmp")
@@ -250,34 +323,34 @@ def main():
             id_path = Path(powerpod_ci.EPHEMERAL_KEY_PATH)
             os.chmod(id_path, 0o600)
 
-        base_opts = [
-            "-i", str(id_path),
-            "-o", "IdentitiesOnly=yes",
-            "-o", "BatchMode=yes",
-            "-o", "StrictHostKeyChecking=no",
-            "-o", "UserKnownHostsFile=/dev/null",
-            "-o", "ConnectTimeout=12",
-            "-o", "ServerAliveInterval=15",
-            "-o", "ServerAliveCountMax=3",
-        ]
-        if proxy_jump:
-            base_opts.extend(["-J", proxy_jump])
-        ssh_opts = [*base_opts, "-p", port]
-        scp_opts = [*base_opts, "-P", port]
-        target = f"{user}@{host}"
+        candidates = pick_shard_candidates(api_key, gpu_filter, disk_gb, shard_idx)
+        tried_offers: set[int] = set()
+        target = ""
+        ssh_opts: list[str] = []
+        scp_opts: list[str] = []
 
-        ssh_ok = False
-        last_ssh_err = ""
-        for attempt in range(1, 10):
-            r = subprocess.run(["ssh", *ssh_opts, target, "echo SSH_OK"], capture_output=True, text=True, timeout=25)
-            if r.returncode == 0 and "SSH_OK" in r.stdout:
-                ssh_ok = True
+        # Automatic 2-Host Failover: if Host #1 fails boot/SSH, destroy immediately & try Host #2!
+        for host_try in range(1, 3):
+            try:
+                inst_id, target, ssh_opts, scp_opts = boot_and_verify_ssh(
+                    api_key, shard_id, candidates, tried_offers,
+                    template_id, disk_gb, stop_min, boot_cap_min,
+                    ssh_key_id, id_path, report,
+                )
                 break
-            last_ssh_err = r.stderr.strip() or r.stdout.strip()
-            print(f"[GUARD s{shard_id}] SSH attempt {attempt}/9 waiting...")
-            time.sleep(10)
-        if not ssh_ok:
-            raise GuardError("E_SSH_UNREACHABLE", f"SSH failed on {target}:{port}", tail_text(last_ssh_err))
+            except GuardError as exc:
+                failed_id = report.get("instance_id", "")
+                failed_offer = report.get("offer_id", "")
+                if failed_id:
+                    ok_d, note_d = destroy_instance_now(api_key, failed_id, None)
+                    report["failover_notes"].append(f"Host#{host_try} offer={failed_offer} id={failed_id} failed ({exc.code}) -> destroyed={ok_d}")
+                    inst_id = ""
+                    report["instance_id"] = ""
+                    Path(powerpod_ci.INSTANCE_ID_FILE).unlink(missing_ok=True)
+                if host_try < 2 and exc.code in ("E_HOST_DOCKER_ERR", "E_BOOT_FAILED", "E_BOOT_TIMEOUT", "E_SSH_UNREACHABLE"):
+                    print(f"[GUARD s{shard_id}] Host#{host_try} failed ({exc.code}) & destroyed. Failing over to Host#{host_try + 1}...")
+                    continue
+                raise
 
         lipsync_local = Path("/tmp/v24_lipsync/lipsync_24fps.json")
         if audio_run_id:
@@ -311,7 +384,6 @@ if [ -z "$BLENDER_BIN" ]; then
 fi
 echo "[POD s{shard_id}] Blender: $("$BLENDER_BIN" --version | head -n 1)"
 
-# 2. Hardware EGL GPU Context Probe (catches silent llvmpipe CPU fallback BEFORE Frame 1)
 BACKEND_ARGS=""
 GPU_PROBE="$("$BLENDER_BIN" -b --factory-startup --python-expr "import sys; sys.path.insert(0,'/tmp/v24_work'); from trailer30.core.render_settings import detect_gpu_renderer; print('GPU_RENDERER=' + detect_gpu_renderer())" 2>&1 || true)"
 echo "$GPU_PROBE" | grep -E "GPU_RENDERER|ERROR|EGL" | tail -n 10
@@ -326,7 +398,6 @@ if echo "$GPU_PROBE" | grep -qiE "llvmpipe|softpipe|swrast|mesa.*software"; then
   BACKEND_ARGS="--gpu-backend vulkan"
 fi
 
-# 3. Pull living library-v1 & required visual packs from assets-v1
 echo "[POD s{shard_id}] 3. Pulling living library & visual packs..."
 curl -fsSL --retry 2 --max-time 120 -o /tmp/v24_library/toon_library_v1.blend \
   "https://github.com/{repo}/releases/download/library-v1/toon_library_v1.blend" || true
@@ -339,7 +410,6 @@ for pack in polyhaven_skies_v1.zip luck0_story_props_v1.zip quaternius_ual_core_
   rm -f "/tmp/$pack"
 done
 
-# 4. Launch Blender EEVEE + ACTIVE ANTI-IDLE FRAME-PROGRESS WATCHDOG
 echo "[POD s{shard_id}] 4. Launching guarded Blender render ({start_frame}..{end_frame}, {total_shard_frames} frames)..."
 "$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS \
   --python /tmp/v24_work/v24/blender_v24_render.py -- \
