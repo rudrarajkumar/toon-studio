@@ -92,17 +92,64 @@ function headPoint(theta, phi, extra = 0) {
   );
 }
 
+const _rawOutlineMatCache = new Map();
+function getRawOutlineMaterial(inkHex) {
+  if (!_rawOutlineMatCache.has(inkHex)) {
+    _rawOutlineMatCache.set(
+      inkHex,
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(inkHex),
+        side: THREE.BackSide,
+        toneMapped: false,
+      })
+    );
+  }
+  return _rawOutlineMatCache.get(inkHex);
+}
+
+// 1. Uniform, razor-sharp vertex-normal extruded outline (never washed out by tone mapping)
+export function createNormalOutlineMesh(sourceGeometry, thickness, inkHex = '#2B164A') {
+  const geom = sourceGeometry.clone();
+  geom.computeVertexNormals();
+  const pos = geom.attributes.position;
+  const norm = geom.attributes.normal;
+  for (let i = 0; i < pos.count; i++) {
+    pos.setXYZ(
+      i,
+      pos.getX(i) + norm.getX(i) * thickness,
+      pos.getY(i) + norm.getY(i) * thickness,
+      pos.getZ(i) + norm.getZ(i) * thickness
+    );
+  }
+  pos.needsUpdate = true;
+  const mat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(inkHex),
+    side: THREE.BackSide,
+    toneMapped: false,
+  });
+  const hull = new THREE.Mesh(geom, mat);
+  hull.castShadow = false;
+  hull.receiveShadow = false;
+  hull.userData.noOutline = true;
+  return hull;
+}
+
 function makeOutlinedPart(geomKey, geom, mat, outlineThickness = 0.0078, castShadow = true, inkHex = INK_HEX) {
   const mesh = new THREE.Mesh(geom, mat);
   mesh.castShadow = castShadow;
   mesh.receiveShadow = true;
   if (outlineThickness > 0) {
-    const outGeom = cachedOutlineGeom(geomKey, geom, outlineThickness);
-    const outMesh = new THREE.Mesh(outGeom, getOutlineMaterial(inkHex));
-    outMesh.castShadow = false;
-    outMesh.receiveShadow = false;
-    outMesh.userData.noOutline = true;
-    mesh.add(outMesh);
+    if (String(inkHex).toUpperCase() === '#2B164A') {
+      const hull = createNormalOutlineMesh(geom, outlineThickness, '#2B164A');
+      mesh.add(hull);
+    } else {
+      const outGeom = cachedOutlineGeom(geomKey, geom, outlineThickness);
+      const outMesh = new THREE.Mesh(outGeom, getOutlineMaterial(inkHex));
+      outMesh.castShadow = false;
+      outMesh.receiveShadow = false;
+      outMesh.userData.noOutline = true;
+      mesh.add(outMesh);
+    }
   }
   return mesh;
 }
@@ -1420,26 +1467,66 @@ function buildHeroCrownTuftHair(hairMat, outlineT, inkHex = INK_HEX) {
   return group;
 }
 
-function createCurvedTuftGeometry(length, baseRadius, bendX, bendZ, segsLen = 14, segsRad = 14) {
+// 2. Dedicated white-hair cel material (white lit top-left + cool silver-grey lower-right shadow so hair separates cleanly from the head)
+export function makeWhiteHairMat() {
+  const mat = new THREE.MeshToonMaterial({ color: new THREE.Color('#FFFFFF') });
+  mat.onBeforeCompile = (shader) => {
+    const marker = '#include <opaque_fragment>';
+    if (!shader.fragmentShader.includes(marker)) {
+      throw new Error('makeWhiteHairMat: missing #include <opaque_fragment>');
+    }
+    shader.fragmentShader = shader.fragmentShader.replace(
+      marker,
+      `${marker}
+      vec3 hairKeyDir = normalize(vec3(-0.55, 0.70, 0.46));
+      float hairNdotL = dot(normalize(normal), hairKeyDir);
+      float hairLit = smoothstep(0.06, 0.14, hairNdotL);
+      vec3 hairShadowCol = vec3(0.46, 0.48, 0.58);
+      vec3 hairLitCol = vec3(0.96, 0.99, 1.08);
+      gl_FragColor.rgb = mix(hairShadowCol, hairLitCol, hairLit);
+      `
+    );
+  };
+  mat.customProgramCacheKey = () => 'toi_white_cowlick_hair_v2';
+  return mat;
+}
+
+// 3. Smooth, plump, rounded comma-petal tuft geometry (NOT sharp needle spikes!)
+function createPlumpCowlickTuftGeometry(length, maxRad, bendX, bendZ, segsLen = 18, segsRad = 16) {
   const positions = [];
   const indices = [];
   const ref = new THREE.Vector3(0, 0, 1);
 
   for (let i = 0; i <= segsLen; i++) {
     const u = i / segsLen;
-    const cx = bendX * u * u;
-    const cy = length * u;
-    const cz = bendZ * u * u;
+    // Cubic ease sweep so tuft curves smoothly sideways like a soft paintbrush stroke
+    const curve = u * u * (1.25 - 0.25 * u);
+    const cx = bendX * curve;
+    const cy = length * Math.pow(u, 0.92);
+    const cz = bendZ * curve;
 
-    const tx = 2 * bendX * u;
-    const ty = length;
-    const tz = 2 * bendZ * u;
-    const T = new THREE.Vector3(tx, ty, tz).normalize();
+    const uNext = Math.min(1, u + 0.01);
+    const cNext = uNext * uNext * (1.25 - 0.25 * uNext);
+    const T = new THREE.Vector3(
+      bendX * (cNext - curve),
+      length * (Math.pow(uNext, 0.92) - Math.pow(u, 0.92)),
+      bendZ * (cNext - curve)
+    ).normalize();
     const N = new THREE.Vector3().crossVectors(ref, T).normalize();
     const B = new THREE.Vector3().crossVectors(T, N).normalize();
 
-    const profile = (1 - u) * (0.72 + 1.15 * Math.sin(u * Math.PI));
-    const rx = Math.max(0.0008, baseRadius * profile);
+    // Plump belly in lower-mid section, soft rounded tip (zero razor-spike pinch)
+    let profile;
+    if (u <= 0.0) {
+      profile = 0.02;
+    } else if (u >= 1.0) {
+      profile = 0.02;
+    } else {
+      const tipCap = u > 0.85 ? Math.cos(((u - 0.85) / 0.15) * (Math.PI * 0.5)) : 1.0;
+      const baseCap = u < 0.10 ? Math.sin((u / 0.10) * (Math.PI * 0.5)) : 1.0;
+      profile = (0.48 + 0.62 * Math.sin(u * Math.PI)) * (1.06 - 0.34 * u) * tipCap * baseCap;
+    }
+    const rx = Math.max(0.002, maxRad * profile);
     const rz = rx * 0.72;
 
     for (let j = 0; j <= segsRad; j++) {
@@ -1472,31 +1559,73 @@ function createCurvedTuftGeometry(length, baseRadius, bendX, bendZ, segsLen = 14
   return geom;
 }
 
-function buildHeroWhiteCowlickHair(headR, whiteMat, outlineT, inkHex = '#2A1748') {
+// 4. Exact 3-tuft rightward-sweeping cowlick + crisp base-separation contour
+export function buildHeroWhiteCowlickHair(headR, inkHex = '#2B164A') {
   const g = new THREE.Group();
   g.name = 'hero_white_cowlick_hair';
   g.position.y = HEAD_YC;
+  const hairMat = makeWhiteHairMat();
+  const hairContourHex = '#5B5672'; // Sleek cool grey-indigo contour matching reference hair
+  const hairOutlineT = headR * 0.026;
 
   const specs = [
-    // Left smaller curved tuft
-    { len: headR * 0.44, rad: headR * 0.135, bx: -headR * 0.17, bz: -headR * 0.04, pos: [-headR * 0.10, headR * 0.87, headR * 0.02], rz:  0.28 },
-    // Center dominant tall curved tuft sweeping slightly right
-    { len: headR * 0.62, rad: headR * 0.175, bx:  headR * 0.24, bz: -headR * 0.05, pos: [-headR * 0.01, headR * 0.90, headR * 0.04], rz: -0.05 },
-    // Right secondary tuft tucked cleanly behind/right
-    { len: headR * 0.39, rad: headR * 0.125, bx:  headR * 0.21, bz: -headR * 0.06, pos: [ headR * 0.13, headR * 0.84, -headR * 0.01], rz: -0.46 },
+    // Left smaller petal curving smoothly up-left
+    { len: headR * 0.36, rad: headR * 0.135, bx: -headR * 0.21, bz: -headR * 0.03, pos: [-headR * 0.07, headR * 0.90, headR * 0.04], rz:  0.34 },
+    // Center dominant plump petal sweeping boldly up & right
+    { len: headR * 0.50, rad: headR * 0.175, bx:  headR * 0.33, bz: -headR * 0.04, pos: [-headR * 0.01, headR * 0.92, headR * 0.07], rz: -0.08 },
+    // Right secondary petal sweeping cleanly right
+    { len: headR * 0.38, rad: headR * 0.130, bx:  headR * 0.30, bz: -headR * 0.05, pos: [ headR * 0.11, headR * 0.87, headR * 0.02], rz: -0.56 },
   ];
 
-  for (let i = 0; i < specs.length; i++) {
-    const s = specs[i];
-    const key = `hero_white_cowlick_${i}`;
-    const geom = cachedGeom(key, () => createCurvedTuftGeometry(s.len, s.rad, s.bx, s.bz));
-    const part = makeOutlinedPart(key, geom, whiteMat, outlineT * 1.15, true, inkHex);
+  for (const s of specs) {
+    const geom = createPlumpCowlickTuftGeometry(s.len, s.rad, s.bx, s.bz);
+    const part = new THREE.Group();
+    const mesh = new THREE.Mesh(geom, hairMat);
+    const hull = createNormalOutlineMesh(geom, hairOutlineT, hairContourHex);
+    part.add(mesh, hull);
     part.position.set(s.pos[0], s.pos[1], s.pos[2]);
     part.rotation.z = s.rz;
     g.add(part);
   }
+
+  // Subtle curved root seam crease right under the tuft cluster so hair NEVER melts into the white skull
+  const rootCreaseGeom = new THREE.TorusGeometry(headR * 0.21, headR * 0.014, 8, 20, Math.PI * 0.72);
+  const rootCreaseMat = new THREE.MeshBasicMaterial({ color: new THREE.Color('#7C7A94'), toneMapped: false });
+  const rootCrease = new THREE.Mesh(rootCreaseGeom, rootCreaseMat);
+  rootCrease.position.set(headR * 0.02, headR * 0.935, headR * 0.18);
+  rootCrease.rotation.set(Math.PI * 0.42, 0, Math.PI * 0.14);
+  g.add(rootCrease);
+
   g.userData.hairLocks = [];
   return g;
+}
+
+// 5. Full-coverage front spherical cap face overlay (1:1 mathematical match with FACE_CALIBRATION)
+export function createFullFaceOverlayMesh(headR, texture) {
+  const phiLength = 1.80;   // ±51.6 deg horizontally (~78.3% of head diameter)
+  const thetaLength = 1.70; // ±48.7 deg vertically (~75.1% of head diameter)
+  const geom = new THREE.SphereGeometry(
+    headR * 1.018,
+    36,
+    28,
+    Math.PI * 0.5 - phiLength * 0.5,
+    phiLength,
+    Math.PI * 0.5 - thetaLength * 0.5,
+    thetaLength
+  );
+  const mat = new THREE.MeshBasicMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(geom, mat);
+  mesh.name = 'hero_face_overlay_12fps';
+  mesh.position.y = HEAD_YC;
+  mesh.scale.set((HEAD_RX / HEAD_RY) * 1.028, 1.028, (HEAD_RZ / HEAD_RY) * 1.028);
+  mesh.renderOrder = 2;
+  mesh.userData.noOutline = true;
+  return mesh;
 }
 
 /**
@@ -1530,7 +1659,7 @@ function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX, whiteMa
     elder_waves: 'toi_swept_bun',
   };
   const resolved = aliases[style] || style;
-  if (resolved === 'hero_white_cowlick') return buildHeroWhiteCowlickHair(HEAD_RY, whiteMat, outlineT, inkHex);
+  if (resolved === 'hero_white_cowlick') return buildHeroWhiteCowlickHair(HEAD_RY, inkHex);
 
   const group = new THREE.Group();
   group.userData.hairLocks = [];
@@ -2055,8 +2184,9 @@ export function createCharacter(opts = {}) {
     hairStyle === 'hero_crown_tuft' ||
     hairStyle === 'hero_slick_tendrils';
   const isWhiteSkin = String(skinHex).trim().toUpperCase() === '#FFFFFF';
-  const inkHex = inkHexOpt !== undefined ? inkHexOpt : ((isHeroStyle || isWhiteSkin) ? '#2A1748' : INK_HEX);
-  const outlineT = isHeroStyle ? 0.0078 * 1.32 : 0.0078;
+  const inkHex = inkHexOpt !== undefined ? inkHexOpt : ((isHeroStyle || isWhiteSkin) ? '#2B164A' : INK_HEX);
+  const outlineT = isHeroStyle ? HEAD_RY * 0.030 : 0.0078;
+  const headOutlineT = isHeroStyle ? HEAD_RY * 0.044 : outlineT;
 
   const skinMat = clayMode
     ? new THREE.MeshPhysicalMaterial({ color: new THREE.Color(skinHex), roughness: 0.56, metalness: 0.0, sheen: 0.25, sheenRoughness: 0.65 })
@@ -2151,7 +2281,7 @@ export function createCharacter(opts = {}) {
   hip.add(headPivot);
 
   const headGeom = cachedGeom('char_head_v2', buildMarshmallowHeadGeom);
-  const headMesh = makeOutlinedPart('char_head_v2', headGeom, skinMat, outlineT, true, inkHex);
+  const headMesh = makeOutlinedPart('char_head_v2', headGeom, skinMat, headOutlineT, true, inkHex);
   headPivot.add(headMesh);
 
   const resolvedExpr = hasFullBeard ? 'sad_bearded' : expression;
@@ -2164,7 +2294,7 @@ export function createCharacter(opts = {}) {
 
   let hairGroup = null;
   if (isHeroStyle) {
-    hairGroup = buildHeroWhiteCowlickHair(HEAD_RY, skinMat, clayMode ? 0 : outlineT, inkHex);
+    hairGroup = buildHeroWhiteCowlickHair(HEAD_RY, inkHex);
     headPivot.add(hairGroup);
   } else if (hairStyle && hairStyle !== 'none') {
     hairGroup = buildCrowdHairGroup(hairStyle, hairMat, clayMode ? 0 : outlineT, inkHex, skinMat);
