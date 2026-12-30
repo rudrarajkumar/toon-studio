@@ -1,5 +1,6 @@
 import { BATCH_001_FRAMES, BATCH_001_META } from './batch_001_f0001_f0024.js';
 import { BATCH_002_FRAMES, BATCH_002_META } from './batch_002_f0025_f0048.js';
+import { SUPERBATCH_A_FRAMES, SUPERBATCH_A_META } from './superbatch_A_f0049_f0192.js';
 
 export const FPS = 12;
 export const TOTAL_FRAMES = 720;
@@ -18,6 +19,7 @@ function registerBatch(frames, meta) {
 
 registerBatch(BATCH_001_FRAMES, BATCH_001_META);
 registerBatch(BATCH_002_FRAMES, BATCH_002_META);
+registerBatch(SUPERBATCH_A_FRAMES, SUPERBATCH_A_META);
 
 export function getLie60FrameState(frameIdx) {
   const idx = Math.max(0, Math.min(TOTAL_FRAMES - 1, Math.floor(frameIdx)));

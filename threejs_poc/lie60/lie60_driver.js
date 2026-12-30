@@ -9,6 +9,7 @@ import {
 import { createScriptCharacter } from '../character_factory.js';
 import { createOutfitToonMaterial } from '../outfit_engine_v2.js';
 import { createLieBubbleFX, LOCKED_INK } from '../lie_bubble_fx.js';
+import { createStreetStage, STREET_OFFSET_Z } from './stage_street.js';
 import { getLie60FrameState } from './timeline_master.js';
 
 function addPropOutlined(parent, geom, mat, outlineT, pos, rot = null, scale = null) {
@@ -33,7 +34,6 @@ function createNoticeboardTexture() {
   ctx.fillStyle = '#D9A773';
   ctx.fillRect(0, 0, 512, 320);
 
-  // Subtle cork speckles
   ctx.fillStyle = 'rgba(110, 68, 34, 0.22)';
   for (let i = 0; i < 90; i++) {
     const x = (i * 73) % 500;
@@ -41,7 +41,6 @@ function createNoticeboardTexture() {
     ctx.fillRect(x, y, 6, 4);
   }
 
-  // Pinned cream cafe flyer
   ctx.fillStyle = '#FFF8E7';
   ctx.strokeStyle = LOCKED_INK;
   ctx.lineWidth = 7;
@@ -54,7 +53,6 @@ function createNoticeboardTexture() {
   ctx.fillRect(56, 156, 118, 14);
   ctx.fillRect(56, 186, 146, 14);
 
-  // Pinned blue note
   ctx.fillStyle = '#D7F3FF';
   ctx.fillRect(274, 54, 196, 164);
   ctx.strokeRect(274, 54, 196, 164);
@@ -63,7 +61,6 @@ function createNoticeboardTexture() {
   ctx.fillRect(296, 114, 120, 14);
   ctx.fillRect(296, 144, 140, 14);
 
-  // Red pushpins
   ctx.fillStyle = '#E63946';
   for (const [px, py] of [[136, 46], [372, 64]]) {
     ctx.beginPath();
@@ -77,7 +74,6 @@ function createNoticeboardTexture() {
   return tex;
 }
 
-// Clean Toon Courtyard Props layered onto Alley Stage (without modifying locked scenes.js)
 function buildCourtyardDressing(sx) {
   const g = new THREE.Group();
   g.name = 'lie60_courtyard_dressing';
@@ -91,7 +87,6 @@ function buildCourtyardDressing(sx) {
   const creamMat = createOutfitToonMaterial('#FFF6EC', 'solid_seamed');
   const crumbMat = createOutfitToonMaterial('#E8B86D', 'solid_seamed');
 
-  // 1. Wooden Courtyard Bench sitting cleanly behind Hero & Maya (z = -0.58)
   const bench = new THREE.Group();
   bench.position.set(0.0, 0, -0.58);
   addPropOutlined(bench, new THREE.BoxGeometry(1.76, 0.08, 0.44), woodMat, 0.012, [0, 0.46, 0]);
@@ -102,21 +97,17 @@ function buildCourtyardDressing(sx) {
   }
   g.add(bench);
 
-  // 2. Open Empty Pink Bento Lunchbox on center of bench (visual storytelling for "I didn't touch your lunch!")
   const bento = new THREE.Group();
   bento.position.set(0.02, 0.505, -0.52);
   bento.rotation.y = 0.18;
-  // Base tray + white inner divider + popped-open lid
   addPropOutlined(bento, new THREE.BoxGeometry(0.32, 0.09, 0.22), bentoMat, 0.009, [0, 0.045, 0]);
   addPropOutlined(bento, new THREE.BoxGeometry(0.28, 0.02, 0.18), creamMat, 0.005, [0, 0.088, 0]);
   addPropOutlined(bento, new THREE.BoxGeometry(0.32, 0.03, 0.22), bentoMat, 0.009, [0, 0.16, -0.14], [-1.18, 0, 0]);
-  // Tiny leftover sandwich crumbs inside
   for (const [cx, cz] of [[-0.06, 0.02], [0.05, -0.02], [0.01, 0.04]]) {
     addPropOutlined(bento, new THREE.SphereGeometry(0.016, 8, 6), crumbMat, 0.004, [cx, 0.105, cz]);
   }
   g.add(bento);
 
-  // 3. Twin Potted Shrubs framing left & right edges (keeps center silhouettes 100% clean)
   for (const px of [-1.52, 1.52]) {
     const planter = new THREE.Group();
     planter.position.set(px, 0, -0.52);
@@ -134,7 +125,6 @@ function buildCourtyardDressing(sx) {
     g.add(planter);
   }
 
-  // 4. Courtyard Noticeboard on brick wall upper-right (away from Hero's left bubble zone!)
   const board = new THREE.Group();
   board.position.set(1.22, 1.88, -0.82);
   addPropOutlined(board, new THREE.BoxGeometry(0.92, 0.58, 0.05), woodMat, 0.012, [0, 0, 0]);
@@ -154,9 +144,11 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
   const sx = stageOffsets.sx;
   heroFront.root.visible = false;
 
-  // Add clean courtyard props to stage
-  const dressing = buildCourtyardDressing(sx);
-  scene.add(dressing);
+  const courtyardDressing = buildCourtyardDressing(sx);
+  scene.add(courtyardDressing);
+
+  const streetStage = createStreetStage({ sx, createNormalOutlineMesh });
+  scene.add(streetStage.root);
 
   const deps = {
     createCharacter,
@@ -167,126 +159,182 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     torsoCenterY: 0.22,
   };
 
-  // Locked Hero (signature white 3-tuft cowlick hair + upgraded hoodie/sneakers)
-  const hero = createCharacter({
+  function prepChar(c) {
+    if (c.badge) c.badge.visible = false;
+    if (c.levelBadge) c.levelBadge.visible = false;
+    scene.add(c.root);
+    return { obj: c, baseHipY: c.pivots.hip.position.y };
+  }
+
+  // 1. Locked Hero (signature white cowlick + hoodie + red/white sneakers)
+  const heroRec = prepChar(createCharacter({
     gender: 'male',
     hairStyle: 'hero_white_cowlick',
     hasHoodie: true,
     skinHex: '#FFFFFF',
     height: 1.74,
     expression: 'smug',
-  });
-  if (hero.badge) hero.badge.visible = false;
-  if (hero.levelBadge) hero.levelBadge.visible = false;
-  scene.add(hero.root);
-  const heroCowlick = hero.root.getObjectByName('hero_white_cowlick_hair');
+  }));
+  const heroCowlick = heroRec.obj.root.getObjectByName('hero_white_cowlick_hair');
 
-  // Locked Maya (female_base + slim build + 3D belt + winged lashes)
-  const maya = createScriptCharacter(
-    'female_base',
-    {
-      body: { build: 'slim', headShape: 'round' },
-      hair: { style: 'long_wavy', color: '#5A3322', accessory: 'bow', accessoryColor: '#F5C451' },
-      outfit: {
-        type: 'dress_aline',
-        primaryColor: '#E04F67',
-        secondaryColor: '#FFFFFF',
-        accentColor: '#F5C451',
-        pantsColor: '#2B2F42',
-        shoeStyle: 'mary_jane',
-        shoeColor: '#2B164A',
-      },
+  // 2. Locked Maya (female_base + slim + 3D belt)
+  const mayaRec = prepChar(createScriptCharacter('female_base', {
+    body: { build: 'slim', headShape: 'round' },
+    hair: { style: 'long_wavy', color: '#5A3322', accessory: 'bow', accessoryColor: '#F5C451' },
+    outfit: {
+      type: 'dress_aline',
+      primaryColor: '#E04F67',
+      secondaryColor: '#FFFFFF',
+      accentColor: '#F5C451',
+      pantsColor: '#2B2F42',
+      shoeStyle: 'mary_jane',
+      shoeColor: '#2B164A',
     },
-    deps
-  );
-  if (maya.badge) maya.badge.visible = false;
-  if (maya.levelBadge) maya.levelBadge.visible = false;
-  scene.add(maya.root);
+  }, deps));
 
-  // Crimson 3D Lie Bubble #1 ("ATE IT")
-  const bubble1 = createLieBubbleFX({
-    label: 'ATE IT',
-    tier: 'big',
-    width: 0.80,
-    height: 0.39,
-    depth: 0.14,
-    createNormalOutlineMesh,
-  });
-  scene.add(bubble1.root);
+  // 3. Toby (Cafeteria Kid — kid_pear + mint donut tee + afro + freckles)
+  const tobyRec = prepChar(createScriptCharacter('male_base', {
+    body: { build: 'kid_pear', headShape: 'round' },
+    hair: { style: 'curly_afro', color: '#6A3D24' },
+    outfit: {
+      type: 'tshirt',
+      primaryColor: '#5CC8B8',
+      secondaryColor: '#E8F7F7',
+      graphic: 'donut',
+      pantsColor: '#222838',
+      shoeStyle: 'sneaker',
+      shoeColor: '#EE7B30',
+    },
+    faceDetails: { freckles: true },
+  }, deps));
+  tobyRec.obj.root.visible = false;
 
-  // Crimson 3D Lie Bubble #2 ("LIE #2") stacked above #1 in Batch 2+
-  const bubble2 = createLieBubbleFX({
-    label: 'LIE #2',
-    tier: 'big',
-    width: 0.86,
-    height: 0.41,
-    depth: 0.15,
-    createNormalOutlineMesh,
-  });
-  scene.add(bubble2.root);
+  // 4. Street Pedestrian #1 (Elder Commuter with yellow "OMW" bubble)
+  const ped1Rec = prepChar(createScriptCharacter('male_base', {
+    body: { build: 'short_round', headShape: 'round' },
+    hair: { style: 'elder_side_tufts', color: '#E6DCD6' },
+    outfit: {
+      type: 'long_coat',
+      primaryColor: '#8FB5B8',
+      secondaryColor: '#F4F1EA',
+      pantsColor: '#2D3040',
+      shoeStyle: 'dress_shoe',
+      shoeColor: '#5C3A28',
+    },
+    accessories: { glasses: 'round', glassesColor: '#5A3A28', scarf: '#1E7C83' },
+    faceDetails: { bushyBrows: true, propColor: '#E6DCD6', ageLines: true },
+  }, deps));
+  ped1Rec.obj.root.visible = false;
 
-  const cam = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
-  const baseHipYHero = hero.pivots.hip.position.y;
-  const baseHipYMaya = maya.pivots.hip.position.y;
+  // 5. Street Pedestrian #2 (Office Commuter with yellow "BUSY" bubble)
+  const ped2Rec = prepChar(createScriptCharacter('male_base', {
+    body: { build: 'standard', headShape: 'tall_oval' },
+    hair: { style: 'parted_dome', color: '#3B2820' },
+    outfit: {
+      type: 'suit_tie',
+      primaryColor: '#3A4A6B',
+      secondaryColor: '#FFFFFF',
+      accentColor: '#F4A261',
+      pantsColor: '#263047',
+      shoeStyle: 'dress_shoe',
+      shoeColor: '#1E1A2A',
+    },
+    accessories: { glasses: 'square' },
+  }, deps));
+  ped2Rec.obj.root.visible = false;
 
-  function applyCharPose(charObj, baseHipY, spec) {
-    charObj.root.position.set(sx + spec.pos[0], spec.pos[1], spec.pos[2]);
-    charObj.root.rotation.y = spec.rotY || 0;
-    charObj.pivots.hip.position.y = baseHipY + (spec.hipY || 0);
+  // 6. Procedural 3D Lie Bubbles (4 stacked crimson Hero lies + 2 small yellow pedestrian white-lies)
+  const bubble1 = createLieBubbleFX({ label: 'ATE IT', tier: 'big', width: 0.80, height: 0.39, depth: 0.14, createNormalOutlineMesh });
+  const bubble2 = createLieBubbleFX({ label: 'LIE #2', tier: 'big', width: 0.86, height: 0.41, depth: 0.15, createNormalOutlineMesh });
+  const bubble3 = createLieBubbleFX({ label: 'SO GUILTY', tier: 'big', width: 0.94, height: 0.41, depth: 0.15, createNormalOutlineMesh });
+  const bubble4 = createLieBubbleFX({ label: 'NOPE!', tier: 'big', width: 0.86, height: 0.41, depth: 0.15, createNormalOutlineMesh });
+  const ped1Bubble = createLieBubbleFX({ label: 'OMW', tier: 'small', width: 0.62, height: 0.31, depth: 0.12, createNormalOutlineMesh });
+  const ped2Bubble = createLieBubbleFX({ label: 'BUSY', tier: 'small', width: 0.64, height: 0.31, depth: 0.12, createNormalOutlineMesh });
+  scene.add(bubble1.root, bubble2.root, bubble3.root, bubble4.root, ped1Bubble.root, ped2Bubble.root);
+
+  const cam = new THREE.PerspectiveCamera(38, width / height, 0.1, 140);
+
+  function applyCharPose(rec, spec, oz) {
+    if (!spec || spec.visible === false) {
+      rec.obj.root.visible = false;
+      return;
+    }
+    rec.obj.root.visible = true;
+    rec.obj.root.position.set(sx + spec.pos[0], spec.pos[1], oz + spec.pos[2]);
+    rec.obj.root.rotation.y = spec.rotY || 0;
+    rec.obj.pivots.hip.position.y = rec.baseHipY + (spec.hipY || 0);
     const hr = spec.headRot || [0, 0, 0];
-    charObj.pivots.head.rotation.set(hr[0], hr[1], hr[2]);
-    if (spec.armL) charObj.setArmPose('l', spec.armL);
-    if (spec.armR) charObj.setArmPose('r', spec.armR);
-    if (spec.legL) charObj.setLegPose('l', spec.legL);
-    if (spec.legR) charObj.setLegPose('r', spec.legR);
-    charObj.faceCtrl.update(spec.expr || 'neutral', spec.face || {});
+    rec.obj.pivots.head.rotation.set(hr[0], hr[1], hr[2]);
+    if (spec.armL) rec.obj.setArmPose('l', spec.armL);
+    if (spec.armR) rec.obj.setArmPose('r', spec.armR);
+    if (spec.legL) rec.obj.setLegPose('l', spec.legL);
+    if (spec.legR) rec.obj.setLegPose('r', spec.legR);
+    rec.obj.faceCtrl.update(spec.expr || 'neutral', spec.face || {});
+  }
+
+  function applyBubble(fxObj, spec, oz) {
+    const b = spec || { visible: false };
+    fxObj.setState({
+      ...b,
+      pos: b.pos ? [sx + b.pos[0], b.pos[1], oz + b.pos[2]] : undefined,
+    });
+  }
+
+  async function init() {
+    await streetStage.initAssets();
   }
 
   function renderFrame(frameIdx) {
     const st = getLie60FrameState(frameIdx);
+    const isStreet = st.stage === 'street';
+    const oz = isStreet ? STREET_OFFSET_Z : 0;
 
-    applyCharPose(hero, baseHipYHero, st.hero);
-    if (heroCowlick) {
+    courtyardDressing.visible = !isStreet;
+    streetStage.root.visible = isStreet;
+
+    applyCharPose(heroRec, st.hero, oz);
+    if (heroCowlick && st.hero) {
       heroCowlick.rotation.z = st.hero.cowlickRotZ || 0;
     }
-    applyCharPose(maya, baseHipYMaya, st.maya);
+    applyCharPose(mayaRec, st.maya, oz);
+    applyCharPose(tobyRec, st.toby, oz);
+    applyCharPose(ped1Rec, st.ped1, oz);
+    applyCharPose(ped2Rec, st.ped2, oz);
 
-    const b = st.bubble || { visible: false };
-    bubble1.setState({
-      ...b,
-      pos: b.pos ? [sx + b.pos[0], b.pos[1], b.pos[2]] : undefined,
-    });
+    applyBubble(bubble1, st.bubble, oz);
+    applyBubble(bubble2, st.bubble2, oz);
+    applyBubble(bubble3, st.bubble3, oz);
+    applyBubble(bubble4, st.bubble4, oz);
+    applyBubble(ped1Bubble, st.ped1Bubble, oz);
+    applyBubble(ped2Bubble, st.ped2Bubble, oz);
 
-    const b2 = st.bubble2 || { visible: false };
-    bubble2.setState({
-      ...b2,
-      pos: b2.pos ? [sx + b2.pos[0], b2.pos[1], b2.pos[2]] : undefined,
-    });
+    if (isStreet && st.streetProps) {
+      streetStage.updateStreetProps(st.streetProps);
+    }
 
     const c = st.cam;
     const sh = c.shake || [0, 0];
     cam.fov = c.fov || 38;
     cam.updateProjectionMatrix();
-    cam.position.set(sx + c.pos[0] + sh[0], c.pos[1] + sh[1], c.pos[2]);
+    cam.position.set(sx + c.pos[0] + sh[0], c.pos[1] + sh[1], oz + c.pos[2]);
     cam.up.set(0, 1, 0);
-    cam.lookAt(sx + c.look[0] + sh[0] * 0.5, c.look[1] + sh[1] * 0.5, c.look[2]);
+    cam.lookAt(sx + c.look[0] + sh[0] * 0.5, c.look[1] + sh[1] * 0.5, oz + c.look[2]);
     if (c.rollDeg) {
       cam.rotateZ(THREE.MathUtils.degToRad(c.rollDeg));
     }
     cam.updateMatrixWorld();
 
-    setStageSun(sx, 0);
+    setStageSun(sx, oz);
     renderViewWithInk(scene, cam);
     return st;
   }
 
-  // Deterministic 2D comic post overlay (pop speedlines + subtle selective DOF vignette)
   function drawFxOverlay(ctx, W, H, camSpec = {}) {
     const speed = camSpec.speedlines || 0;
     if (speed > 0.01) {
       ctx.save();
-      const cx = W * 0.44;
-      const cy = H * 0.30;
+      const cx = W * 0.48;
+      const cy = H * 0.34;
       ctx.strokeStyle = `rgba(255, 250, 224, ${(0.55 * speed).toFixed(3)})`;
       for (let i = 0; i < 36; i++) {
         const a = (i / 36) * Math.PI * 2;
@@ -301,10 +349,27 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
       ctx.restore();
     }
 
+    const whip = camSpec.whipBlur || 0;
+    if (whip > 0.01) {
+      ctx.save();
+      ctx.fillStyle = `rgba(255, 245, 225, ${(0.22 * whip).toFixed(3)})`;
+      ctx.fillRect(0, 0, W, H);
+      ctx.strokeStyle = `rgba(255, 252, 240, ${(0.68 * whip).toFixed(3)})`;
+      for (let i = 0; i < 28; i++) {
+        const y = ((i + 0.5) / 28) * H;
+        ctx.lineWidth = (i % 3 === 0 ? 7 : 3);
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(W, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     const dof = camSpec.dof || 0;
     if (dof > 0.01) {
       ctx.save();
-      const grad = ctx.createRadialGradient(W * 0.45, H * 0.44, H * 0.28, W * 0.50, H * 0.50, W * 0.72);
+      const grad = ctx.createRadialGradient(W * 0.48, H * 0.44, H * 0.28, W * 0.50, H * 0.50, W * 0.72);
       grad.addColorStop(0, 'rgba(18, 12, 34, 0)');
       grad.addColorStop(1, `rgba(18, 12, 34, ${(0.34 * dof).toFixed(3)})`);
       ctx.fillStyle = grad;
@@ -313,5 +378,5 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     }
   }
 
-  return { renderFrame, drawFxOverlay };
+  return { init, renderFrame, drawFxOverlay };
 }

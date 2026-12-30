@@ -699,6 +699,7 @@
             width: W,
             height: H,
           });
+          if (driver.init) await driver.init();
           outCanvas = document.createElement('canvas');
           outCanvas.width = W;
           outCanvas.height = H;
