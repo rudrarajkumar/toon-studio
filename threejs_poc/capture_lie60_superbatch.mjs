@@ -10,7 +10,6 @@ import http from 'node:http';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { chromium } from 'playwright';
 import {
   FPS,
   TOTAL_FRAMES,
@@ -253,6 +252,7 @@ async function main() {
   const { server, port } = await startStaticServer(pocDir, repoRoot, args.assetsDir, manifest);
   const url = `http://127.0.0.1:${port}/index.html?mode=lie60`;
 
+  const { chromium } = await import('playwright');
   const browser = await chromium.launch({
     headless: true,
     args: [
@@ -304,7 +304,10 @@ async function main() {
       ], { stdio: 'inherit' });
       fs.rmSync(framesDir, { recursive: true, force: true });
       console.log('[CHUNK] Encoded:', chunkMp4);
-      if (errors.length > 0) process.exitCode = 1;
+      if (errors.length > 0) {
+        console.error('[CHUNK] Console errors:', errors);
+        process.exitCode = 1;
+      }
       return;
     }
 

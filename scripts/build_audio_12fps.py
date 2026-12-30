@@ -122,12 +122,17 @@ def generate_vo_lines(vo_cues, out_dir: Path, model_path: Path, voices_path: Pat
         raise RuntimeError(f"Kokoro voices bin missing or corrupt: {voices_path}")
 
     kokoro = Kokoro(str(model_path), str(voices_path))
-    print(f"[AUDIO] Kokoro-82M loaded: {model_path.name} ({model_path.stat().st_size / 1e6:.1f} MB)")
+    avail_voices = list(kokoro.get_voices()) if hasattr(kokoro, "get_voices") else []
+    print(f"[AUDIO] Kokoro-82M loaded: {model_path.name} ({model_path.stat().st_size / 1e6:.1f} MB, {len(avail_voices)} voices)")
 
     out_files = []
     for idx, cue in enumerate(vo_cues):
         wav_path = out_dir / f"vo_{idx:03d}_{cue['id']}.wav"
         voice, speed = SPEAKER_VOICES.get(cue.get("speaker", "hero"), ("am_michael", 1.05))
+        if avail_voices and voice not in avail_voices:
+            fallback = "af_bella" if voice.startswith("af_") and "af_bella" in avail_voices else ("am_michael" if "am_michael" in avail_voices else avail_voices[0])
+            print(f"[AUDIO] Voice '{voice}' not in bin; falling back to '{fallback}'")
+            voice = fallback
         samples, sr = kokoro.create(cue["text"], voice=voice, speed=speed, lang="en-us")
         sf.write(str(wav_path), samples, sr, subtype="PCM_16")
         dur = wav_duration(wav_path)
@@ -178,7 +183,7 @@ def main():
         delay_ms = int(round((cue["startFrame"] / fps) * 1000))
         lbl = f"[v{in_idx}]"
         tempo_str = f"atempo={tempo:.3f}," if tempo > 1.01 else ""
-        filter_parts.append(f"[{in_idx}:a]aresample={SR},{tempo_str}adelay={delay_ms}|{delay_ms},volume=1.22{lbl}")
+        filter_parts.append(f"[{in_idx}:a]aresample={SR},{tempo_str}adelay={delay_ms}:all=1,volume=1.22{lbl}")
         mix_labels.append(lbl)
         in_idx += 1
 
@@ -187,7 +192,7 @@ def main():
         delay_ms = int(round((sfx["frame"] / fps) * 1000))
         gain_db = float(sfx.get("gainDb", 0))
         lbl = f"[s{in_idx}]"
-        filter_parts.append(f"[{in_idx}:a]aresample={SR},adelay={delay_ms}|{delay_ms},volume={gain_db}dB{lbl}")
+        filter_parts.append(f"[{in_idx}:a]aresample={SR},adelay={delay_ms}:all=1,volume={gain_db}dB{lbl}")
         mix_labels.append(lbl)
         in_idx += 1
 
