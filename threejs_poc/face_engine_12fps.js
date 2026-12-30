@@ -534,6 +534,107 @@ function drawMouth(ctx, cx, cy, s, style) {
   ctx.restore();
 }
 
+// Optional script-driven facial structure details (freckles, mustache, beard, ageLines, beautyMark, scar, lipColor)
+function drawScriptFaceDetails(ctx, W, H, sBase, oy, details) {
+  if (!details) return;
+  ctx.save();
+  ctx.strokeStyle = INK;
+  ctx.fillStyle = INK;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (details.freckles) {
+    ctx.fillStyle = 'rgba(130, 74, 92, 0.58)';
+    const pts = [
+      [0.19, 0.62], [0.23, 0.64], [0.26, 0.61],
+      [0.81, 0.62], [0.77, 0.64], [0.74, 0.61],
+    ];
+    for (const [fx, fy] of pts) {
+      ctx.beginPath();
+      ctx.arc(W * fx, H * fy + oy, 7.5 * sBase, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  if (details.beautyMark) {
+    ctx.fillStyle = INK;
+    ctx.beginPath();
+    ctx.arc(W * 0.68, H * 0.67 + oy, 8.5 * sBase, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (details.scar) {
+    ctx.strokeStyle = '#9D4B66';
+    ctx.lineWidth = 10 * sBase;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.72, H * 0.34 + oy);
+    ctx.lineTo(W * 0.78, H * 0.58 + oy);
+    ctx.stroke();
+  }
+
+  if (details.ageLines) {
+    ctx.strokeStyle = 'rgba(43, 22, 74, 0.45)';
+    ctx.lineWidth = 10 * sBase;
+    // Forehead + under-eye laugh creases
+    ctx.beginPath();
+    ctx.moveTo(W * 0.38, H * 0.16 + oy);
+    ctx.quadraticCurveTo(W * 0.50, H * 0.14 + oy, W * 0.62, H * 0.16 + oy);
+    ctx.moveTo(W * 0.15, H * 0.58 + oy);
+    ctx.quadraticCurveTo(W * 0.22, H * 0.61 + oy, W * 0.28, H * 0.59 + oy);
+    ctx.moveTo(W * 0.85, H * 0.58 + oy);
+    ctx.quadraticCurveTo(W * 0.78, H * 0.61 + oy, W * 0.72, H * 0.59 + oy);
+    ctx.stroke();
+  }
+
+  if (details.nose === 'button') {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 14 * sBase;
+    ctx.beginPath();
+    ctx.arc(W * 0.50, H * 0.61 + oy, 16 * sBase, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+  } else if (details.nose === 'pointed') {
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 14 * sBase;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, H * 0.56 + oy);
+    ctx.lineTo(W * 0.47, H * 0.64 + oy);
+    ctx.lineTo(W * 0.52, H * 0.65 + oy);
+    ctx.stroke();
+  }
+
+  if (details.facialHair === 'mustache' || details.facialHair === 'beard') {
+    ctx.fillStyle = details.hairColor || INK;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 11 * sBase;
+    // Clean cartoon handlebar/classic mustache sitting neatly above mouth
+    ctx.beginPath();
+    ctx.moveTo(W * 0.50, H * 0.685 + oy);
+    ctx.bezierCurveTo(W * 0.42, H * 0.645 + oy, W * 0.34, H * 0.68 + oy, W * 0.33, H * 0.72 + oy);
+    ctx.bezierCurveTo(W * 0.38, H * 0.735 + oy, W * 0.45, H * 0.72 + oy, W * 0.50, H * 0.71 + oy);
+    ctx.bezierCurveTo(W * 0.55, H * 0.72 + oy, W * 0.62, H * 0.735 + oy, W * 0.67, H * 0.72 + oy);
+    ctx.bezierCurveTo(W * 0.66, H * 0.68 + oy, W * 0.58, H * 0.645 + oy, W * 0.50, H * 0.685 + oy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  if (details.facialHair === 'goatee' || details.facialHair === 'beard') {
+    ctx.fillStyle = details.hairColor || INK;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 11 * sBase;
+    const bw = details.facialHair === 'beard' ? 0.24 : 0.10;
+    ctx.beginPath();
+    ctx.moveTo(W * (0.50 - bw), H * 0.82 + oy);
+    ctx.quadraticCurveTo(W * 0.50, H * 0.96 + oy, W * (0.50 + bw), H * 0.82 + oy);
+    ctx.quadraticCurveTo(W * 0.50, H * 0.86 + oy, W * (0.50 - bw), H * 0.82 + oy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   ctx.clearRect(0, 0, W, H);
   const sBase = W / 1024;
@@ -584,6 +685,9 @@ export function drawFaceCanvas12FPS(ctx, W, H, state, cal = FACE_CALIBRATION) {
   drawBrow(ctx, rightX, H * cal.browY + oy, s, state.brows || 'flat_neutral', true,  isFemale);
 
   drawMouth(ctx, W * 0.5, H * cal.mouthY + oy, s, state.viseme || state.mouth || 'flat');
+  if (state.faceDetails) {
+    drawScriptFaceDetails(ctx, W, H, sBase, oy, state.faceDetails);
+  }
 }
 
 export function createFaceController12FPS(size = 1024, cal = FACE_CALIBRATION, defaultGender = 'male') {

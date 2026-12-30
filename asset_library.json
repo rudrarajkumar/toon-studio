@@ -12,6 +12,18 @@
       "previews/locked_hero_eye_gaze_v1.png"
     ]
   },
+  "female_base_v1": {
+    "status": "LOCKED",
+    "module": "threejs_poc/character_rig.js + threejs_poc/face_engine_12fps.js",
+    "gender": "female",
+    "lashes": "sculpted tapered 3-lash winged eyelashes across all 12 expressions & 4-way eye gaze",
+    "outline": "#2B164A normal-extruded (head: headR * 0.044, body/hood/limbs/clothes/hair: headR * 0.030, toneMapped: false)",
+    "skin": "toi_pure_white_skin_v3",
+    "reference_sheets": [
+      "previews/locked_female_expressions_v1.png",
+      "previews/locked_female_eye_gaze_v1.png"
+    ]
+  },
   "face_engine_12fps_v1": {
     "status": "LOCKED",
     "module": "threejs_poc/face_engine_12fps.js",
@@ -29,6 +41,11 @@
       "male",
       "female"
     ]
+  },
+  "character_factory_v1": {
+    "status": "LOCKED",
+    "module": "threejs_poc/character_factory.js",
+    "capability": "Clone & tweak locked male/female base rigs to match any script-described dress/outfit, facial structure, facial details, body scale, hairstyle, and accessories while keeping locked #2B164A outlines & 4-way movable eyes."
   },
   "universal_character_standard_v1": {
     "status": "LOCKED",

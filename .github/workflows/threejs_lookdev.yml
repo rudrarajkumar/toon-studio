@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Capture mode: lookdev (8-panel), trailer60_storyboard (16-panel 4x4 grid), or facecal12 (12-panel 4x3 face calibration grid)"
+        description: "Capture mode: lookdev (8-panel), trailer60_storyboard (16-panel 4x4 grid), facecal12 (12-panel 4x3 face calibration grid), or factoryqa (4-character 2x2 factory QA)"
         required: false
         default: "lookdev"
       frames:
@@ -64,7 +64,7 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Capture 8-panel Three.js look-dev sheet
-        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa'
         run: |
           FRAMES="${{ github.event.inputs.frames }}"
           if [ -z "$FRAMES" ]; then FRAMES="0"; fi
@@ -96,8 +96,17 @@ jobs:
           ls -lh /tmp/facecal12_out
           cat /tmp/facecal12_out/facecal12_metrics.json
 
+      - name: Capture 4-character factory QA sheet
+        if: github.event.inputs.mode == 'factoryqa'
+        run: |
+          node threejs_poc/capture_factory_qa.mjs \
+            --assets-dir /tmp/kenney_assets \
+            --out /tmp/factoryqa_out
+          ls -lh /tmp/factoryqa_out
+          cat /tmp/factoryqa_out/factoryqa_metrics.json
+
       - name: Upload threejs-lookdev-a artifact
-        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa'
         uses: actions/upload-artifact@v4
         with:
           name: threejs-lookdev-a
@@ -118,4 +127,12 @@ jobs:
         with:
           name: facecal12-qa
           path: /tmp/facecal12_out
+          retention-days: 3
+
+      - name: Upload factoryqa artifact
+        if: github.event.inputs.mode == 'factoryqa'
+        uses: actions/upload-artifact@v4
+        with:
+          name: factoryqa
+          path: /tmp/factoryqa_out
           retention-days: 3

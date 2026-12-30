@@ -23,7 +23,8 @@ export const CROWD_HAIR_STYLES = [
 const HEAD_RX = 0.214;
 const HEAD_RY = 0.200;
 const HEAD_RZ = 0.204;
-const HEAD_YC = 0.202;
+export const HEAD_YC = 0.202;
+export const HEAD_R = HEAD_RY;
 
 const TORSO_PROFILE = [
   [0.000, 0.142, 0.090],
@@ -1665,7 +1666,7 @@ function buildCrowdHairGroup(style, hairMat, outlineT, inkHex = INK_HEX, whiteMa
   const group = new THREE.Group();
   group.userData.hairLocks = [];
 
-  if (resolved === 'toi_bald' || resolved === 'none') {
+  if (resolved === 'toi_bald' || resolved === 'bald' || resolved === 'none') {
     return group;
   }
 
@@ -2213,7 +2214,12 @@ export function createCharacter(opts = {}) {
   root.add(hip);
 
   const torsoGeom = cachedGeom('char_torso', buildTorsoGeom);
-  hip.add(makeOutlinedPart('char_torso', torsoGeom, shirtMat, outlineT, true, inkHex));
+  const torsoMesh = makeOutlinedPart('char_torso', torsoGeom, shirtMat, outlineT, true, inkHex);
+  hip.add(torsoMesh);
+
+  const hoodieDetails = new THREE.Group();
+  hoodieDetails.name = 'hoodie_details';
+  hip.add(hoodieDetails);
 
   if (hasHoodie) {
     const hemGeom = cachedGeom('char_hem', () => {
@@ -2224,12 +2230,12 @@ export function createCharacter(opts = {}) {
     });
     const hem = makeOutlinedPart('char_hem', hemGeom, pocketMat, outlineT * 0.65, true, inkHex);
     hem.position.set(0, 0.015, 0);
-    hip.add(hem);
+    hoodieDetails.add(hem);
 
     const pocketGeom = cachedGeom('char_pocket', () => new THREE.BoxGeometry(0.175, 0.095, 0.032));
     const pocket = makeOutlinedPart('char_pocket', pocketGeom, pocketMat, outlineT * 0.6, true, inkHex);
     pocket.position.set(0, 0.086, 0.082);
-    hip.add(pocket);
+    hoodieDetails.add(pocket);
 
     const hoodGeom = cachedGeom('char_hood', () => {
       const g = new THREE.SphereGeometry(0.115, 16, 12);
@@ -2239,7 +2245,7 @@ export function createCharacter(opts = {}) {
     const hood = makeOutlinedPart('char_hood', hoodGeom, shirtMat, outlineT * 0.78, true, inkHex);
     hood.position.set(0, 0.348, -0.078);
     hood.rotation.x = THREE.MathUtils.degToRad(16);
-    hip.add(hood);
+    hoodieDetails.add(hood);
 
     const collarGeom = cachedGeom('char_collar', () => {
       const g = new THREE.TorusGeometry(0.082, 0.024, 10, 20);
@@ -2249,13 +2255,13 @@ export function createCharacter(opts = {}) {
     const collar = makeOutlinedPart('char_collar', collarGeom, shirtMat, outlineT * 0.65, true, inkHex);
     collar.position.set(0, 0.382, -0.008);
     collar.rotation.x = THREE.MathUtils.degToRad(-10);
-    hip.add(collar);
+    hoodieDetails.add(collar);
 
     const strGeom = cachedGeom('char_string', () => new THREE.CapsuleGeometry(0.0044, 0.060, 4, 8));
     for (const sx of [-1, 1]) {
       const st = makeOutlinedPart('char_string', strGeom, stringMat, 0.0020, true, inkHex);
       st.position.set(sx * 0.025, 0.332, 0.091);
-      hip.add(st);
+      hoodieDetails.add(st);
     }
   }
 
@@ -2437,9 +2443,26 @@ export function createCharacter(opts = {}) {
     headPivot.add(levelBadge);
   }
 
+  const armMeshes = Object.values(arms)
+    .map((r) => r.limb.group.children.find((ch) => ch.isMesh && !ch.userData.noOutline))
+    .filter(Boolean);
+  const legMeshes = Object.values(legs)
+    .map((r) => r.limb.group.children.find((ch) => ch.isMesh && !ch.userData.noOutline))
+    .filter(Boolean);
+
   return {
     root,
+    group: root,
     pivots: { root, hip, head: headPivot },
+    parts: {
+      headGroup: headPivot,
+      torsoGroup: hip,
+      torsoMesh,
+      armMeshes,
+      legMeshes,
+      hoodieDetails,
+      faceOverlay: faceOverlayMesh,
+    },
     setArmPose,
     setLegPose,
     updateHairPhysics: (dt, windVec) => { if (hairPhysics) hairPhysics.update(dt, windVec); },

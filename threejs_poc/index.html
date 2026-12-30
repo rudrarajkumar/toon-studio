@@ -495,6 +495,142 @@
 
         window.__FACECAL12_READY__ = true;
       });
+    } else if (urlMode === 'factoryqa') {
+      Promise.all([
+        import('./character_rig.js'),
+        import('./character_factory.js'),
+      ]).then(([rig, { createScriptCharacter }]) => {
+        let ready = false;
+        let factoryChars = [];
+        let qaCam = null;
+        let outCanvas = null;
+        let outCtx = null;
+
+        async function ensureFactoryQa() {
+          if (ready) return;
+          if (!scenes.alley) await initAll();
+          const alleyRefs = scenes.alley.refs;
+          const { heroFront, stageOffsets, setStageSun } = alleyRefs;
+          const sx = stageOffsets.sx;
+          heroFront.root.visible = false;
+
+          const deps = {
+            createCharacter: rig.createCharacter,
+            createNormalOutlineMesh: rig.createNormalOutlineMesh,
+            createFullFaceOverlayMesh: rig.createFullFaceOverlayMesh,
+            headR: rig.HEAD_R,
+            headCenterY: rig.HEAD_YC,
+            torsoCenterY: 0.22,
+          };
+
+          const specs = [
+            {
+              id: 'girl_next_door',
+              label: '1 | Girl Next Door (dress_aline + long_wavy + bow)',
+              base: 'female_base',
+              tweaks: {
+                hair: { style: 'long_wavy', color: '#5A3422', accessory: 'bow', accessoryColor: '#F5C451' },
+                outfit: { type: 'dress_aline', primaryColor: '#E15A64', secondaryColor: '#FFFFFF', accentColor: '#F5C451', pantsColor: '#2B2F42' },
+              },
+              expression: 'sparkle_joy',
+              overrides: { lookX: 0.4 },
+            },
+            {
+              id: 'grumpy_boss',
+              label: '2 | Grumpy Boss (suit_tie + mustache + square glasses)',
+              base: 'male_base',
+              tweaks: {
+                body: { heightScale: 1.0, headScale: [1.06, 0.96, 1.0] },
+                hair: { style: 'parted_dome', color: '#2B2D36' },
+                outfit: { type: 'suit_tie', primaryColor: '#1E2A4A', secondaryColor: '#F4F6FA', accentColor: '#C82333', pantsColor: '#171E36' },
+                accessories: { glasses: 'square' },
+                faceDetails: { facialHair: 'mustache', ageLines: true },
+              },
+              expression: 'skeptical',
+              overrides: { lookX: -0.6 },
+            },
+            {
+              id: 'cool_best_friend',
+              label: '3 | Cool Best Friend (tshirt + spiky_short + freckles)',
+              base: 'male_base',
+              tweaks: {
+                hair: { style: 'spiky_short', color: '#3A261A' },
+                outfit: { type: 'tshirt', primaryColor: '#1D8A8A', secondaryColor: '#E8F7F7', pantsColor: '#222838' },
+                faceDetails: { freckles: true },
+              },
+              expression: 'smug',
+              overrides: { lookX: 0.5 },
+            },
+            {
+              id: 'kind_elder',
+              label: '4 | Kind Elder (long_coat + teal scarf + round glasses)',
+              base: 'female_base',
+              tweaks: {
+                hair: { style: 'swept_bun', color: '#D0D4DF' },
+                outfit: { type: 'long_coat', primaryColor: '#B88B58', secondaryColor: '#F4F1EA', pantsColor: '#2D3040' },
+                accessories: { glasses: 'round', scarf: '#1E7C83' },
+                faceDetails: { ageLines: true, beautyMark: true },
+              },
+              expression: 'relieved',
+              overrides: {},
+            },
+          ];
+
+          factoryChars = specs.map((s) => {
+            const c = createScriptCharacter(s.base, s.tweaks, deps);
+            c.root.position.set(sx, 0, 0);
+            c.root.rotation.y = 0;
+            c.pivots.head.rotation.set(0, 0, 0);
+            c.setArmPose('l', { swingX: -0.08, swingZ: 0.24, bend: 0.30, bendOut: 0.14 });
+            c.setArmPose('r', { swingX: -0.08, swingZ: -0.24, bend: 0.30, bendOut: 0.14 });
+            c.faceCtrl.update(s.expression, s.overrides);
+            c.root.visible = false;
+            scenes.alley.scene.add(c.root);
+            return { ...s, charObj: c };
+          });
+
+          // Frame full upper body + dress/coat/scarf + full hair/bow/bun cleanly
+          qaCam = new THREE.PerspectiveCamera(34, W / H, 0.1, 100);
+          qaCam.position.set(sx, 1.12, 3.05);
+          qaCam.lookAt(sx, 1.05, 0);
+          qaCam.updateMatrixWorld();
+
+          setStageSun(sx, 0);
+
+          outCanvas = document.createElement('canvas');
+          outCanvas.width = W;
+          outCanvas.height = H;
+          outCtx = outCanvas.getContext('2d');
+          ready = true;
+        }
+
+        window.renderFactoryPanel = async (idx) => {
+          await ensureFactoryQa();
+          factoryChars.forEach((entry, i) => { entry.charObj.root.visible = i === idx; });
+          const target = factoryChars[idx];
+          const alleyRefs = scenes.alley.refs;
+          alleyRefs.setStageSun(alleyRefs.stageOffsets.sx, 0);
+          renderViewWithInk(scenes.alley.scene, qaCam);
+          gl.finish();
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, readPixelsBuf);
+          const imgData = outCtx.createImageData(W, H);
+          const dst = imgData.data;
+          const rowStride = W * 4;
+          for (let y = 0; y < H; y++) {
+            const srcOff = (H - 1 - y) * rowStride;
+            dst.set(readPixelsBuf.subarray(srcOff, srcOff + rowStride), y * rowStride);
+          }
+          outCtx.putImageData(imgData, 0, 0);
+          const dataUrl = outCanvas.toDataURL('image/png');
+          return {
+            id: target.id,
+            label: target.label,
+            base64: dataUrl.slice('data:image/png;base64,'.length),
+          };
+        };
+
+        window.__FACTORYQA_READY__ = true;
+      });
     }
   </script>
 </body>
