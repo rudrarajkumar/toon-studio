@@ -684,6 +684,53 @@
 
         window.__FACTORYQA_READY__ = true;
       });
+    } else if (urlMode === 'lie60') {
+      import('./lie60/lie60_driver.js').then(({ createLie60Driver }) => {
+        let driver = null;
+        let outCanvas = null;
+        let outCtx = null;
+
+        async function ensureLie60() {
+          if (driver) return driver;
+          if (!scenes.alley) await initAll();
+          driver = createLie60Driver({
+            alleySceneObj: scenes.alley,
+            renderViewWithInk,
+            width: W,
+            height: H,
+          });
+          outCanvas = document.createElement('canvas');
+          outCanvas.width = W;
+          outCanvas.height = H;
+          outCtx = outCanvas.getContext('2d');
+          return driver;
+        }
+
+        window.renderLie60Frame = async (frameIdx) => {
+          const d = await ensureLie60();
+          const st = d.renderFrame(frameIdx);
+          gl.finish();
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, readPixelsBuf);
+          const imgData = outCtx.createImageData(W, H);
+          const dst = imgData.data;
+          const rowStride = W * 4;
+          for (let y = 0; y < H; y++) {
+            const srcOff = (H - 1 - y) * rowStride;
+            dst.set(readPixelsBuf.subarray(srcOff, srcOff + rowStride), y * rowStride);
+          }
+          outCtx.putImageData(imgData, 0, 0);
+          d.drawFxOverlay(outCtx, W, H, st.cam);
+          const dataUrl = outCanvas.toDataURL('image/png');
+          return {
+            frame: st.frame,
+            time: st.time,
+            beat: st.beat,
+            base64: dataUrl.slice('data:image/png;base64,'.length),
+          };
+        };
+
+        window.__LIE60_READY__ = true;
+      });
     }
   </script>
 </body>

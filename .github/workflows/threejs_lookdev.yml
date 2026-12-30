@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Capture mode: lookdev (8-panel), trailer60_storyboard (16-panel 4x4 grid), facecal12 (12-panel 4x3 face calibration grid), or factoryqa (4-character 2x2 factory QA)"
+        description: "Capture mode: lookdev, trailer60_storyboard, facecal12, factoryqa, or lie60_batch"
         required: false
         default: "lookdev"
       frames:
@@ -15,6 +15,18 @@ on:
         description: "Face calibration gender: male or female (for mode=facecal12)"
         required: false
         default: "male"
+      batch_start:
+        description: "Start 0-based frame index for mode=lie60_batch"
+        required: false
+        default: "0"
+      batch_end:
+        description: "End 0-based frame index for mode=lie60_batch"
+        required: false
+        default: "23"
+      batch_name:
+        description: "Output tag for mode=lie60_batch"
+        required: false
+        default: "batch01_f0001_f0024"
 
 permissions:
   contents: read
@@ -54,8 +66,6 @@ jobs:
             fi
           done
           echo "Extracted GLB/GLTF count: $(find /tmp/kenney_assets \( -name '*.glb' -o -name '*.gltf' \) | wc -l)"
-          echo "Furniture GLB/GLTF count: $(find /tmp/kenney_assets/kenney_furniture_kit /tmp/kenney_assets/kaykit_furniture_bits \( -name '*.glb' -o -name '*.gltf' \) 2>/dev/null | wc -l)"
-          echo "Extracted texture PNG count: $(find /tmp/kenney_assets -name '*.png' | wc -l)"
 
       - name: Install Three.js PoC dependencies & Playwright Chromium
         working-directory: threejs_poc
@@ -64,7 +74,7 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Capture 8-panel Three.js look-dev sheet
-        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa' && github.event.inputs.mode != 'lie60_batch'
         run: |
           FRAMES="${{ github.event.inputs.frames }}"
           if [ -z "$FRAMES" ]; then FRAMES="0"; fi
@@ -96,7 +106,7 @@ jobs:
           ls -lh /tmp/facecal12_out
           cat /tmp/facecal12_out/facecal12_metrics.json
 
-      - name: Capture 4-character factory QA sheet
+      - name: Capture 5-character factory QA sheet
         if: github.event.inputs.mode == 'factoryqa'
         run: |
           node threejs_poc/capture_factory_qa.mjs \
@@ -105,8 +115,26 @@ jobs:
           ls -lh /tmp/factoryqa_out
           cat /tmp/factoryqa_out/factoryqa_metrics.json
 
+      - name: Capture 12 FPS lie60 batch QA grid
+        if: github.event.inputs.mode == 'lie60_batch'
+        run: |
+          B_START="${{ github.event.inputs.batch_start }}"
+          B_END="${{ github.event.inputs.batch_end }}"
+          B_NAME="${{ github.event.inputs.batch_name }}"
+          if [ -z "$B_START" ]; then B_START="0"; fi
+          if [ -z "$B_END" ]; then B_END="23"; fi
+          if [ -z "$B_NAME" ]; then B_NAME="batch01_f0001_f0024"; fi
+          node threejs_poc/capture_lie60_batch.mjs \
+            --assets-dir /tmp/kenney_assets \
+            --out /tmp/lie60_batch_out \
+            --start "$B_START" \
+            --end "$B_END" \
+            --name "$B_NAME"
+          ls -lh /tmp/lie60_batch_out
+          cat /tmp/lie60_batch_out/lie60_batch_metrics.json
+
       - name: Upload threejs-lookdev-a artifact
-        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12' && github.event.inputs.mode != 'factoryqa' && github.event.inputs.mode != 'lie60_batch'
         uses: actions/upload-artifact@v4
         with:
           name: threejs-lookdev-a
@@ -135,4 +163,12 @@ jobs:
         with:
           name: factoryqa
           path: /tmp/factoryqa_out
+          retention-days: 3
+
+      - name: Upload lie60-batch-qa artifact
+        if: github.event.inputs.mode == 'lie60_batch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: lie60-batch-qa
+          path: /tmp/lie60_batch_out
           retention-days: 3

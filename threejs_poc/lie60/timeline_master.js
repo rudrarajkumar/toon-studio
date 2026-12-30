@@ -1,0 +1,27 @@
+import { BATCH_001_FRAMES, BATCH_001_META } from './batch_001_f0001_f0024.js';
+
+export const FPS = 12;
+export const TOTAL_FRAMES = 720;
+
+const FRAME_MAP = new Map();
+export const VO_CUES = [];
+export const SFX_CUES = [];
+
+function registerBatch(frames, meta) {
+  for (const entry of frames) {
+    FRAME_MAP.set(entry.frame - 1, entry);
+  }
+  if (meta?.voCues) VO_CUES.push(...meta.voCues);
+  if (meta?.sfxCues) SFX_CUES.push(...meta.sfxCues);
+}
+
+registerBatch(BATCH_001_FRAMES, BATCH_001_META);
+
+export function getLie60FrameState(frameIdx) {
+  const idx = Math.max(0, Math.min(TOTAL_FRAMES - 1, Math.floor(frameIdx)));
+  const state = FRAME_MAP.get(idx);
+  if (!state) {
+    throw new Error(`Lie60 frame index ${idx} (f${String(idx + 1).padStart(4, '0')}) is not authored yet.`);
+  }
+  return state;
+}

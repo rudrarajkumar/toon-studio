@@ -110,8 +110,14 @@ fi
 
 # Step 3: Trigger workflow & locate exact NEW run ID
 PREV_ID="$(gh run list -R "$REPO" --workflow "$WORKFLOW" -L 1 --json databaseId -q '.[0].databaseId' 2>/dev/null || echo "")"
-run_checked "Trigger GitHub Actions ($WORKFLOW mode=$MODE)" \
-  gh workflow run "$WORKFLOW" -R "$REPO" -f "mode=$MODE"
+GH_FIELDS=(-f "mode=$MODE")
+if [ -n "${WORKFLOW_FIELDS:-}" ]; then
+  for kv in $WORKFLOW_FIELDS; do
+    GH_FIELDS+=(-f "$kv")
+  done
+fi
+run_checked "Trigger GitHub Actions ($WORKFLOW mode=$MODE ${WORKFLOW_FIELDS:-})" \
+  gh workflow run "$WORKFLOW" -R "$REPO" "${GH_FIELDS[@]}"
 
 echo "⏳ Waiting for GitHub to register new run..."
 RUN_ID=""
