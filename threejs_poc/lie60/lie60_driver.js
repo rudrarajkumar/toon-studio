@@ -214,6 +214,17 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
   });
   scene.add(bubble1.root);
 
+  // Crimson 3D Lie Bubble #2 ("LIE #2") stacked above #1 in Batch 2+
+  const bubble2 = createLieBubbleFX({
+    label: 'LIE #2',
+    tier: 'big',
+    width: 0.86,
+    height: 0.41,
+    depth: 0.15,
+    createNormalOutlineMesh,
+  });
+  scene.add(bubble2.root);
+
   const cam = new THREE.PerspectiveCamera(38, width / height, 0.1, 100);
   const baseHipYHero = hero.pivots.hip.position.y;
   const baseHipYMaya = maya.pivots.hip.position.y;
@@ -244,6 +255,12 @@ export function createLie60Driver({ alleySceneObj, renderViewWithInk, width = 12
     bubble1.setState({
       ...b,
       pos: b.pos ? [sx + b.pos[0], b.pos[1], b.pos[2]] : undefined,
+    });
+
+    const b2 = st.bubble2 || { visible: false };
+    bubble2.setState({
+      ...b2,
+      pos: b2.pos ? [sx + b2.pos[0], b2.pos[1], b2.pos[2]] : undefined,
     });
 
     const c = st.cam;
