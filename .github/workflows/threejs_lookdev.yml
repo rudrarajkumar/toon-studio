@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "Capture mode: lookdev (8-panel) or trailer60_storyboard (16-panel 4x4 grid)"
+        description: "Capture mode: lookdev (8-panel), trailer60_storyboard (16-panel 4x4 grid), or facecal12 (12-panel 4x3 face calibration grid)"
         required: false
         default: "lookdev"
       frames:
@@ -60,7 +60,7 @@ jobs:
           npx playwright install chromium --with-deps
 
       - name: Capture 8-panel Three.js look-dev sheet
-        if: github.event.inputs.mode != 'trailer60_storyboard'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12'
         run: |
           FRAMES="${{ github.event.inputs.frames }}"
           if [ -z "$FRAMES" ]; then FRAMES="0"; fi
@@ -80,8 +80,17 @@ jobs:
           ls -lh /tmp/trailer60_storyboard_out
           cat /tmp/trailer60_storyboard_out/storyboard_metrics.json
 
+      - name: Capture 12-panel face calibration QA grid (12 FPS)
+        if: github.event.inputs.mode == 'facecal12'
+        run: |
+          node threejs_poc/capture_face_cal_12fps.mjs \
+            --assets-dir /tmp/kenney_assets \
+            --out /tmp/facecal12_out
+          ls -lh /tmp/facecal12_out
+          cat /tmp/facecal12_out/facecal12_metrics.json
+
       - name: Upload threejs-lookdev-a artifact
-        if: github.event.inputs.mode != 'trailer60_storyboard'
+        if: github.event.inputs.mode != 'trailer60_storyboard' && github.event.inputs.mode != 'facecal12'
         uses: actions/upload-artifact@v4
         with:
           name: threejs-lookdev-a
@@ -95,3 +104,11 @@ jobs:
           name: trailer60-storyboard
           path: /tmp/trailer60_storyboard_out
           retention-days: 14
+
+      - name: Upload facecal12-qa artifact
+        if: github.event.inputs.mode == 'facecal12'
+        uses: actions/upload-artifact@v4
+        with:
+          name: facecal12-qa
+          path: /tmp/facecal12_out
+          retention-days: 3

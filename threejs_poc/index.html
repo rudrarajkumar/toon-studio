@@ -412,6 +412,77 @@
 
         window.__TRAILER60_READY__ = true;
       });
+    } else if (urlMode === 'facecal12') {
+      import('./face_engine_12fps.js').then(({ createFaceController12FPS, FACE_CALIBRATION }) => {
+        let ctrl = null;
+        let calCam = null;
+        let outCanvas = null;
+        let outCtx = null;
+
+        async function ensureFaceCal() {
+          if (ctrl) return ctrl;
+          if (!scenes.alley) await initAll();
+          const alleyRefs = scenes.alley.refs;
+          const { heroFront, stageOffsets, setStageSun } = alleyRefs;
+          const sx = stageOffsets.sx;
+
+          const cal = {
+            ...FACE_CALIBRATION,
+          };
+          ctrl = createFaceController12FPS(512, cal);
+
+          const clonedMat = heroFront.faceMesh.material.clone();
+          clonedMat.map = ctrl.texture;
+          clonedMat.transparent = true;
+          clonedMat.alphaTest = 0.01;
+          clonedMat.depthWrite = false;
+          clonedMat.needsUpdate = true;
+          heroFront.faceMesh.material = clonedMat;
+
+          heroFront.root.rotation.y = 0;
+          heroFront.pivots.head.rotation.set(0, 0, 0);
+          if (heroFront.badge) heroFront.badge.visible = false;
+
+          calCam = new THREE.PerspectiveCamera(30, W / H, 0.1, 100);
+          calCam.position.set(sx, 1.42, 2.15);
+          calCam.lookAt(sx, 1.38, 0);
+          calCam.updateMatrixWorld();
+
+          setStageSun(sx, 0);
+
+          outCanvas = document.createElement('canvas');
+          outCanvas.width = W;
+          outCanvas.height = H;
+          outCtx = outCanvas.getContext('2d');
+          return ctrl;
+        }
+
+        window.renderFaceCal12 = async (presetName = 'neutral', overrides = {}) => {
+          const c = await ensureFaceCal();
+          c.update(presetName, overrides || {});
+          const alleyRefs = scenes.alley.refs;
+          alleyRefs.setStageSun(alleyRefs.stageOffsets.sx, 0);
+          renderViewWithInk(scenes.alley.scene, calCam);
+          gl.finish();
+          gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, readPixelsBuf);
+          const imgData = outCtx.createImageData(W, H);
+          const dst = imgData.data;
+          const rowStride = W * 4;
+          for (let y = 0; y < H; y++) {
+            const srcOff = (H - 1 - y) * rowStride;
+            dst.set(readPixelsBuf.subarray(srcOff, srcOff + rowStride), y * rowStride);
+          }
+          outCtx.putImageData(imgData, 0, 0);
+          const dataUrl = outCanvas.toDataURL('image/png');
+          return {
+            presetName,
+            overrides: overrides || {},
+            base64: dataUrl.slice('data:image/png;base64,'.length),
+          };
+        };
+
+        window.__FACECAL12_READY__ = true;
+      });
     }
   </script>
 </body>
