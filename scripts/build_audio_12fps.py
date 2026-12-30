@@ -2,6 +2,7 @@
 """
 100% Automated 12 FPS Audio Pipeline (zero manual SFX downloads):
   - Generates multi-character dialogue via Kokoro-82M (kokoro-onnx)
+  - Auto-fits spoken clips gently to exact 12 FPS lip-sync windows
   - Synthesizes cartoon SFX mathematically (pop, boing, stack slam, gasp, whoosh, rumble, sparkle)
   - Mixes all cues onto exact 12 FPS timestamps via FFmpeg into master_audio.wav
 """
@@ -16,10 +17,10 @@ from pathlib import Path
 SR = 24000
 
 SPEAKER_VOICES = {
-    "hero": ("am_michael", 1.06),
-    "maya": ("af_bella", 1.04),
-    "mayor": ("bm_george", 0.96),
-    "toby": ("am_puck", 1.12),
+    "hero": ("am_michael", 1.12),
+    "maya": ("af_bella", 1.06),
+    "mayor": ("bm_george", 0.98),
+    "toby": ("am_puck", 1.14),
     "narrator": ("am_adam", 1.02),
 }
 
@@ -35,6 +36,11 @@ def write_mono_wav(path: Path, samples, sr=SR):
             v = max(-1.0, min(1.0, float(s)))
             buf.extend(struct.pack("<h", int(v * 32767)))
         wf.writeframes(buf)
+
+
+def wav_duration(path: Path) -> float:
+    with wave.open(str(path), "rb") as wf:
+        return wf.getnframes() / float(wf.getframerate())
 
 
 def synth_sfx(kind: str, out_path: Path):
@@ -70,7 +76,7 @@ def synth_sfx(kind: str, out_path: Path):
             f = 340.0 + 520.0 * (t / dur)
             env = math.sin((t / dur) * math.pi) * 0.55
             samples.append(math.sin(2 * math.pi * f * t) * env)
-    elif "whoosh" in name or "run" in name:
+    elif "whoosh" in name or "run" in name or "strut" in name:
         dur = 0.38
         for i in range(int(SR * dur)):
             t = i / SR
@@ -88,15 +94,15 @@ def synth_sfx(kind: str, out_path: Path):
             sub = math.sin(2 * math.pi * 38.0 * t) * 0.5
             samples.append((low + sub) * env * 0.65)
     elif "sparkle" in name or "chime" in name:
-        dur = 0.55
-        freqs = [880.0, 1108.73, 1318.51, 1760.0]
+        dur = 0.65
+        freqs = [880.0, 1108.73, 1318.51, 1760.0, 2093.0]
         for i in range(int(SR * dur)):
             t = i / SR
             val = 0.0
             for idx, fq in enumerate(freqs):
                 dt = t - idx * 0.06
                 if dt > 0:
-                    val += math.sin(2 * math.pi * fq * dt) * math.exp(-dt * 9.0) * 0.25
+                    val += math.sin(2 * math.pi * fq * dt) * math.exp(-dt * 8.0) * 0.24
             samples.append(val)
     else:
         dur = 0.22
@@ -106,31 +112,30 @@ def synth_sfx(kind: str, out_path: Path):
     write_mono_wav(out_path, samples)
 
 
-def generate_vo_lines(vo_cues, out_dir: Path, model_path: Path, voices_path: Path):
-    kokoro = None
-    sf = None
-    if model_path.exists() and voices_path.exists():
-        try:
-            from kokoro_onnx import Kokoro
-            import soundfile as sf_mod
-            kokoro = Kokoro(str(model_path), str(voices_path))
-            sf = sf_mod
-            print(f"[AUDIO] Kokoro-82M loaded: {model_path.name}")
-        except Exception as exc:
-            print(f"[AUDIO] Kokoro unavailable ({exc}); using clean placeholder tone fallback.")
+def generate_vo_lines(vo_cues, out_dir: Path, model_path: Path, voices_path: Path, fps: float):
+    from kokoro_onnx import Kokoro
+    import soundfile as sf
+
+    if not model_path.exists() or model_path.stat().st_size < 10_000_000:
+        raise RuntimeError(f"Kokoro ONNX model missing or corrupt: {model_path}")
+    if not voices_path.exists() or voices_path.stat().st_size < 1_000_000:
+        raise RuntimeError(f"Kokoro voices bin missing or corrupt: {voices_path}")
+
+    kokoro = Kokoro(str(model_path), str(voices_path))
+    print(f"[AUDIO] Kokoro-82M loaded: {model_path.name} ({model_path.stat().st_size / 1e6:.1f} MB)")
 
     out_files = []
-    for cue in vo_cues:
-        wav_path = out_dir / f"vo_{cue['id']}.wav"
-        voice, speed = SPEAKER_VOICES.get(cue.get("speaker", "hero"), ("am_michael", 1.0))
-        if kokoro is not None and sf is not None:
-            samples, sr = kokoro.create(cue["text"], voice=voice, speed=speed, lang="en-us")
-            sf.write(str(wav_path), samples, sr)
-        else:
-            dur = max(0.25, (cue["endFrame"] - cue["startFrame"] + 1) / 12.0)
-            s = [math.sin(2 * math.pi * 240.0 * (i / SR)) * 0.12 for i in range(int(SR * dur))]
-            write_mono_wav(wav_path, s)
-        out_files.append((cue, wav_path))
+    for idx, cue in enumerate(vo_cues):
+        wav_path = out_dir / f"vo_{idx:03d}_{cue['id']}.wav"
+        voice, speed = SPEAKER_VOICES.get(cue.get("speaker", "hero"), ("am_michael", 1.05))
+        samples, sr = kokoro.create(cue["text"], voice=voice, speed=speed, lang="en-us")
+        sf.write(str(wav_path), samples, sr, subtype="PCM_16")
+        dur = wav_duration(wav_path)
+        win_sec = max(0.35, (cue["endFrame"] - cue["startFrame"] + 1) / fps)
+        # Gentle tempo compression (capped at 1.38x) only if spoken line exceeds animated window
+        tempo = min(1.38, max(1.0, dur / (win_sec * 1.12))) if dur > win_sec * 1.12 else 1.0
+        print(f"[AUDIO] VO #{idx:02d} ({cue['speaker']}, {voice}): {dur:.2f}s vs {win_sec:.2f}s window (atempo={tempo:.2f}) | {cue['text']}")
+        out_files.append((cue, wav_path, tempo))
     return out_files
 
 
@@ -138,20 +143,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cues", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--model", default="/tmp/kokoro/kokoro-v1.0.fp16.onnx")
+    ap.add_argument("--model", default="/tmp/kokoro/kokoro-v1.0.onnx")
     ap.add_argument("--voices", default="/tmp/kokoro/voices-v1.0.bin")
     args = ap.parse_args()
 
     cues = json.loads(Path(args.cues).read_text(encoding="utf-8"))
     fps = float(cues.get("fps", 12))
-    total_frames = int(cues.get("totalFrames", 48))
+    total_frames = int(cues.get("totalFrames", 720))
     total_dur = total_frames / fps
 
     out_dir = Path(args.out)
     clips_dir = out_dir / "clips"
     clips_dir.mkdir(parents=True, exist_ok=True)
 
-    vo_entries = generate_vo_lines(cues.get("voCues", []), clips_dir, Path(args.model), Path(args.voices))
+    vo_entries = generate_vo_lines(cues.get("voCues", []), clips_dir, Path(args.model), Path(args.voices), fps)
     sfx_entries = []
     for idx, sfx in enumerate(cues.get("sfxCues", [])):
         sp = clips_dir / f"sfx_{idx:03d}_{Path(sfx['file']).stem}.wav"
@@ -168,11 +173,12 @@ def main():
     mix_labels = ["[0:a]"]
     in_idx = 1
 
-    for cue, wp in vo_entries:
+    for cue, wp, tempo in vo_entries:
         cmd.extend(["-i", str(wp)])
         delay_ms = int(round((cue["startFrame"] / fps) * 1000))
         lbl = f"[v{in_idx}]"
-        filter_parts.append(f"[{in_idx}:a]aresample={SR},adelay={delay_ms}|{delay_ms},volume=1.15{lbl}")
+        tempo_str = f"atempo={tempo:.3f}," if tempo > 1.01 else ""
+        filter_parts.append(f"[{in_idx}:a]aresample={SR},{tempo_str}adelay={delay_ms}|{delay_ms},volume=1.22{lbl}")
         mix_labels.append(lbl)
         in_idx += 1
 
