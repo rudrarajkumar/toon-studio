@@ -346,9 +346,9 @@ export function buildSculptedHairV2(hairSpec, headR, createNormalOutlineMesh) {
     addOutlined(g, lockL, mat, outlineT, createNormalOutlineMesh, [-headR * 0.34, headR * 0.78, headR * 0.56], [0.22, 0.25, 2.38]);
     addOutlined(g, lockR, mat, outlineT, createNormalOutlineMesh, [ headR * 0.24, headR * 0.82, headR * 0.58], [0.20, -0.22, -2.28]);
 
-    // Flowing back hair curtain
+    // Flowing back hair curtain (-Z only so chin/collar stay 100% clear)
     const backLen = headR * 2.05;
-    const backCurtain = new THREE.CylinderGeometry(headR * 0.94, headR * 1.18, backLen, 22, 4, false, Math.PI * 0.62, Math.PI * 1.76);
+    const backCurtain = new THREE.CylinderGeometry(headR * 0.94, headR * 1.18, backLen, 22, 4, false, Math.PI * 0.62, Math.PI * 0.76);
     addOutlined(g, backCurtain, mat, outlineT, createNormalOutlineMesh, [0, -headR * 0.84, -headR * 0.16]);
 
     // Side framing cascades
@@ -445,7 +445,7 @@ export function buildSculptedHairV2(hairSpec, headR, createNormalOutlineMesh) {
       waveAmp: 0.05, waveFreq: 5.0, partAngle: 0.26, partDepth: 0.12, thickness: 1.072,
     });
     addOutlined(g, dome, mat, outlineT, createNormalOutlineMesh);
-    const curtain = new THREE.CylinderGeometry(headR * 1.02, headR * 1.14, headR * 1.12, 22, 1, false, Math.PI * 0.56, Math.PI * 1.88);
+    const curtain = new THREE.CylinderGeometry(headR * 1.02, headR * 1.14, headR * 1.12, 22, 1, false, Math.PI * 0.56, Math.PI * 0.88);
     addOutlined(g, curtain, mat, outlineT, createNormalOutlineMesh, [0, -headR * 0.22, -headR * 0.08]);
   } else if (style === 'ponytail') {
     const dome = createHairlineDomeGeometry(headR, {
