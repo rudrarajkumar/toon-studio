@@ -119,62 +119,63 @@ export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCe
   const t = headR * 0.028;
   const style = hairSpec.style;
 
-  // Base crown cap shared by most styles
-  const capGeom = new THREE.SphereGeometry(headR * 1.055, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.50);
+  // Base crown cap fitted to marshmallow head (HEAD_RX=0.214, HEAD_RY=0.200, HEAD_RZ=0.204)
+  const capGeom = new THREE.SphereGeometry(headR * 1.045, 28, 20, 0, Math.PI * 2, 0, Math.PI * 0.46);
+  capGeom.scale(1.07, 1.02, 1.04);
 
   if (style === 'long_straight' || style === 'long_wavy') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.04, -headR * 0.04]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.04]);
     // Soft side-parted bangs framing forehead cleanly above eyebrows
     const bangL = new THREE.SphereGeometry(headR * 0.44, 18, 14);
     const bangR = new THREE.SphereGeometry(headR * 0.48, 18, 14);
-    addOutlined(g, bangL, mat, t, createNormalOutlineMesh, [-headR * 0.42, headR * 0.68, headR * 0.52], [0, 0, 0.25], [1.1, 0.58, 0.65]);
-    addOutlined(g, bangR, mat, t, createNormalOutlineMesh, [ headR * 0.36, headR * 0.70, headR * 0.55], [0, 0, -0.22], [1.25, 0.56, 0.65]);
+    addOutlined(g, bangL, mat, t, createNormalOutlineMesh, [-headR * 0.42, headR * 0.72, headR * 0.50], [0, 0, 0.25], [1.1, 0.55, 0.62]);
+    addOutlined(g, bangR, mat, t, createNormalOutlineMesh, [ headR * 0.36, headR * 0.74, headR * 0.53], [0, 0, -0.22], [1.25, 0.53, 0.62]);
 
-    // Back curtain cascading past shoulders
+    // Back curtain cascading past shoulders behind head (-Z)
     const backLen = headR * 2.15;
-    const backGeom = new THREE.CylinderGeometry(headR * 0.96, headR * 1.12, backLen, 20, 4, false, Math.PI * 0.58, Math.PI * 1.84);
-    addOutlined(g, backGeom, mat, t, createNormalOutlineMesh, [0, -headR * 0.85, -headR * 0.14]);
+    const backGeom = new THREE.CylinderGeometry(headR * 0.96, headR * 1.12, backLen, 20, 4, false, Math.PI * 0.55, Math.PI * 0.90);
+    addOutlined(g, backGeom, mat, t, createNormalOutlineMesh, [0, -headR * 0.85, -headR * 0.18], [0, Math.PI, 0]);
 
     // Two sleek front-side framing locks
     const sideGeom = new THREE.CapsuleGeometry(headR * 0.20, headR * 1.15, 8, 12);
-    addOutlined(g, sideGeom, mat, t, createNormalOutlineMesh, [-headR * 0.88, -headR * 0.32, headR * 0.18], [0, 0, -0.10]);
-    addOutlined(g, sideGeom, mat, t, createNormalOutlineMesh, [ headR * 0.88, -headR * 0.32, headR * 0.18], [0, 0,  0.10]);
+    addOutlined(g, sideGeom, mat, t, createNormalOutlineMesh, [-headR * 0.94, -headR * 0.32, headR * 0.04], [0, 0, -0.10]);
+    addOutlined(g, sideGeom, mat, t, createNormalOutlineMesh, [ headR * 0.94, -headR * 0.32, headR * 0.04], [0, 0,  0.10]);
 
     if (style === 'long_wavy') {
       const waveBall = new THREE.SphereGeometry(headR * 0.34, 16, 12);
-      addOutlined(g, waveBall, mat, t, createNormalOutlineMesh, [-headR * 0.92, -headR * 1.05, headR * 0.08], null, [0.95, 1.15, 0.85]);
-      addOutlined(g, waveBall, mat, t, createNormalOutlineMesh, [ headR * 0.92, -headR * 1.05, headR * 0.08], null, [0.95, 1.15, 0.85]);
+      addOutlined(g, waveBall, mat, t, createNormalOutlineMesh, [-headR * 0.96, -headR * 1.05, -headR * 0.06], null, [0.95, 1.15, 0.85]);
+      addOutlined(g, waveBall, mat, t, createNormalOutlineMesh, [ headR * 0.96, -headR * 1.05, -headR * 0.06], null, [0.95, 1.15, 0.85]);
     }
   } else if (style === 'bob_cut') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.04, -headR * 0.03]);
-    const bobCurtain = new THREE.CylinderGeometry(headR * 1.04, headR * 1.12, headR * 1.15, 22, 1, false, Math.PI * 0.52, Math.PI * 1.96);
-    addOutlined(g, bobCurtain, mat, t, createNormalOutlineMesh, [0, -headR * 0.22, -headR * 0.06]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
+    const bobCurtain = new THREE.CylinderGeometry(headR * 1.04, headR * 1.12, headR * 1.15, 22, 1, false, Math.PI * 0.52, Math.PI * 0.96);
+    addOutlined(g, bobCurtain, mat, t, createNormalOutlineMesh, [0, -headR * 0.22, -headR * 0.10], [0, Math.PI, 0]);
     const fringe = new THREE.SphereGeometry(headR * 0.52, 18, 12);
-    addOutlined(g, fringe, mat, t, createNormalOutlineMesh, [0, headR * 0.72, headR * 0.58], null, [1.55, 0.45, 0.55]);
+    addOutlined(g, fringe, mat, t, createNormalOutlineMesh, [0, headR * 0.76, headR * 0.56], null, [1.55, 0.45, 0.55]);
   } else if (style === 'ponytail') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.04, -headR * 0.04]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.04]);
     const bang = new THREE.SphereGeometry(headR * 0.46, 16, 12);
-    addOutlined(g, bang, mat, t, createNormalOutlineMesh, [headR * 0.22, headR * 0.74, headR * 0.55], [0, 0, -0.18], [1.35, 0.46, 0.55]);
+    addOutlined(g, bang, mat, t, createNormalOutlineMesh, [headR * 0.22, headR * 0.76, headR * 0.55], [0, 0, -0.18], [1.35, 0.46, 0.55]);
     const tie = new THREE.TorusGeometry(headR * 0.22, headR * 0.07, 10, 18);
     addOutlined(g, tie, makeCleanToonMat(hairSpec.accessoryColor || '#E85B7A'), t * 0.8, createNormalOutlineMesh, [0, headR * 0.48, -headR * 1.02], [0.4, 0, 0]);
     const tail = new THREE.CapsuleGeometry(headR * 0.26, headR * 1.15, 10, 14);
     addOutlined(g, tail, mat, t, createNormalOutlineMesh, [0, -headR * 0.12, -headR * 1.28], [0.28, 0, 0]);
   } else if (style === 'twin_pigtails') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.04, -headR * 0.03]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
     const puff = new THREE.CapsuleGeometry(headR * 0.24, headR * 0.92, 10, 14);
     addOutlined(g, puff, mat, t, createNormalOutlineMesh, [-headR * 1.18, -headR * 0.08, -headR * 0.12], [0, 0, -0.22]);
     addOutlined(g, puff, mat, t, createNormalOutlineMesh, [ headR * 1.18, -headR * 0.08, -headR * 0.12], [0, 0,  0.22]);
   } else if (style === 'swept_bun') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.04, -headR * 0.02]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.02]);
     const bun = new THREE.SphereGeometry(headR * 0.44, 18, 14);
-    addOutlined(g, bun, mat, t, createNormalOutlineMesh, [0, headR * 1.02, -headR * 0.48]);
+    addOutlined(g, bun, mat, t, createNormalOutlineMesh, [0, headR * 1.08, -headR * 0.42]);
   } else if (style === 'spiky_short') {
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.04, -headR * 0.04]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.04]);
     const spikeCoords = [
-      [-0.45, 0.96, 0.28,  0.38],
-      [-0.12, 1.08, 0.34,  0.10],
-      [ 0.26, 1.04, 0.30, -0.24],
-      [ 0.56, 0.88, 0.18, -0.52],
+      [-0.45, 0.98, 0.28,  0.38],
+      [-0.12, 1.10, 0.34,  0.10],
+      [ 0.26, 1.06, 0.30, -0.24],
+      [ 0.56, 0.90, 0.18, -0.52],
     ];
     for (const [sx, sy, sz, rz] of spikeCoords) {
       const cone = new THREE.ConeGeometry(headR * 0.24, headR * 0.62, 14);
@@ -191,11 +192,11 @@ export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCe
     }
   } else {
     // 'parted_dome' default clean male hair
-    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.05, -headR * 0.03]);
+    addOutlined(g, capGeom, mat, t, createNormalOutlineMesh, [0, headR * 0.10, -headR * 0.03]);
     const puffL = new THREE.SphereGeometry(headR * 0.48, 18, 14);
     const puffR = new THREE.SphereGeometry(headR * 0.52, 18, 14);
-    addOutlined(g, puffL, mat, t, createNormalOutlineMesh, [-headR * 0.38, headR * 0.78, headR * 0.36], null, [1.15, 0.62, 0.85]);
-    addOutlined(g, puffR, mat, t, createNormalOutlineMesh, [ headR * 0.36, headR * 0.80, headR * 0.36], null, [1.20, 0.65, 0.85]);
+    addOutlined(g, puffL, mat, t, createNormalOutlineMesh, [-headR * 0.38, headR * 0.82, headR * 0.36], null, [1.15, 0.62, 0.85]);
+    addOutlined(g, puffR, mat, t, createNormalOutlineMesh, [ headR * 0.36, headR * 0.84, headR * 0.36], null, [1.20, 0.65, 0.85]);
   }
 
   // Optional hair headband or bow
@@ -204,9 +205,9 @@ export function buildScriptHair(hairSpec, headR, createNormalOutlineMesh, headCe
     addOutlined(g, band, makeCleanToonMat(hairSpec.accessoryColor || '#E85B7A'), t * 0.7, createNormalOutlineMesh, [0, headR * 0.14, headR * 0.12], [-0.28, 0, 0]);
   } else if (hairSpec.accessory === 'bow') {
     const bowMat = makeCleanToonMat(hairSpec.accessoryColor || '#E85B7A');
-    const wing = new THREE.ConeGeometry(headR * 0.16, headR * 0.34, 12);
-    addOutlined(g, wing, bowMat, t * 0.7, createNormalOutlineMesh, [headR * 0.42, headR * 0.96, headR * 0.34], [0, 0, 1.35]);
-    addOutlined(g, wing, bowMat, t * 0.7, createNormalOutlineMesh, [headR * 0.68, headR * 0.90, headR * 0.34], [0, 0, -1.75]);
+    const wing = new THREE.ConeGeometry(headR * 0.20, headR * 0.40, 12);
+    addOutlined(g, wing, bowMat, t * 0.7, createNormalOutlineMesh, [headR * 0.46, headR * 1.02, headR * 0.46], [0, 0, 1.35]);
+    addOutlined(g, wing, bowMat, t * 0.7, createNormalOutlineMesh, [headR * 0.76, headR * 0.96, headR * 0.46], [0, 0, -1.75]);
   }
 
   return g;
@@ -243,14 +244,14 @@ export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlin
     // Flared A-line skirt + waist belt + crisp collar
     const skirtH = outfitSpec.type === 'dress_aline' ? headR * 1.42 : headR * 1.05;
     const skirtMat = outfitSpec.type === 'dress_aline' ? matPrimary : matPants;
-    const skirtGeom = new THREE.CylinderGeometry(headR * 0.56, headR * 1.08, skirtH, 24);
+    const skirtGeom = new THREE.CylinderGeometry(headR * 0.62, headR * 1.08, skirtH, 24);
     addOutlined(outfitGroup, skirtGeom, skirtMat, t, createNormalOutlineMesh, [0, -headR * 0.72, 0]);
 
-    const beltGeom = new THREE.CylinderGeometry(headR * 0.59, headR * 0.60, headR * 0.16, 22);
-    addOutlined(outfitGroup, beltGeom, matAccent, t * 0.85, createNormalOutlineMesh, [0, -headR * 0.14, 0]);
+    const beltGeom = new THREE.CylinderGeometry(headR * 0.72, headR * 0.72, headR * 0.16, 22);
+    addOutlined(outfitGroup, beltGeom, matAccent, t * 0.85, createNormalOutlineMesh, [0, -headR * 0.18, 0]);
 
-    const collarGeom = new THREE.TorusGeometry(headR * 0.34, headR * 0.085, 10, 22);
-    addOutlined(outfitGroup, collarGeom, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.56, headR * 0.06], [Math.PI * 0.5, 0, 0]);
+    const collarGeom = new THREE.TorusGeometry(headR * 0.36, headR * 0.085, 10, 22);
+    addOutlined(outfitGroup, collarGeom, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.76, headR * 0.02], [Math.PI * 0.5, 0, 0]);
   } else if (outfitSpec.type === 'suit_tie') {
     // Crisp white shirt V-front + bold tie + jacket lapels
     const shirtGeom = new THREE.ConeGeometry(headR * 0.28, headR * 0.72, 4);
@@ -268,10 +269,10 @@ export function applyScriptOutfit(charObj, outfitSpec, headR, createNormalOutlin
     addOutlined(outfitGroup, coatTail, coatMat, t, createNormalOutlineMesh, [0, -headR * 0.62, -headR * 0.02]);
 
     const collar = new THREE.TorusGeometry(headR * 0.40, headR * 0.11, 10, 22);
-    addOutlined(outfitGroup, collar, coatMat, t * 0.8, createNormalOutlineMesh, [0, headR * 0.54, 0], [Math.PI * 0.5, 0, 0]);
+    addOutlined(outfitGroup, collar, coatMat, t * 0.8, createNormalOutlineMesh, [0, headR * 0.74, 0], [Math.PI * 0.5, 0, 0]);
   } else if (outfitSpec.type === 'tshirt') {
-    const neckRim = new THREE.TorusGeometry(headR * 0.32, headR * 0.07, 10, 20);
-    addOutlined(outfitGroup, neckRim, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.56, 0.02], [Math.PI * 0.5, 0, 0]);
+    const neckRim = new THREE.TorusGeometry(headR * 0.36, headR * 0.07, 10, 20);
+    addOutlined(outfitGroup, neckRim, matSecondary, t * 0.75, createNormalOutlineMesh, [0, headR * 0.78, 0.02], [Math.PI * 0.5, 0, 0]);
   }
 
   parent.add(outfitGroup);
@@ -290,9 +291,9 @@ export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, cr
     const frameMat = new THREE.MeshBasicMaterial({ color: LOCKED_INK, toneMapped: false });
     const isSun = accSpec.glasses === 'sunglasses';
     const lensMat = new THREE.MeshBasicMaterial({
-      color: isSun ? '#1A132A' : '#CFE9FF',
+      color: isSun ? '#1A132A' : '#FFFFFF',
       transparent: !isSun,
-      opacity: isSun ? 0.94 : 0.28,
+      opacity: isSun ? 0.94 : 0.14,
       toneMapped: false,
     });
 
@@ -300,18 +301,28 @@ export function applyScriptAccessories(headGroup, torsoGroup, accSpec, headR, cr
       const gx = side * headR * 0.38;
       const gy = headR * 0.02;
       const gz = headR * 1.07;
-      const rim = accSpec.glasses === 'square'
-        ? new THREE.BoxGeometry(headR * 0.46, headR * 0.34, headR * 0.05)
-        : new THREE.TorusGeometry(headR * 0.23, headR * 0.036, 10, 24);
-      const rimMesh = new THREE.Mesh(rim, frameMat);
-      rimMesh.position.set(gx, gy, gz);
-      g.add(rimMesh);
+      if (accSpec.glasses === 'square') {
+        const fw = headR * 0.46;
+        const fh = headR * 0.34;
+        const bt = headR * 0.044;
+        const hBar = new THREE.BoxGeometry(fw + bt, bt, bt);
+        const vBar = new THREE.BoxGeometry(bt, fh + bt, bt);
+        const top = new THREE.Mesh(hBar, frameMat); top.position.set(gx, gy + fh * 0.5, gz); g.add(top);
+        const bot = new THREE.Mesh(hBar, frameMat); bot.position.set(gx, gy - fh * 0.5, gz); g.add(bot);
+        const lft = new THREE.Mesh(vBar, frameMat); lft.position.set(gx - fw * 0.5, gy, gz); g.add(lft);
+        const rgt = new THREE.Mesh(vBar, frameMat); rgt.position.set(gx + fw * 0.5, gy, gz); g.add(rgt);
+      } else {
+        const rim = new THREE.TorusGeometry(headR * 0.23, headR * 0.036, 10, 24);
+        const rimMesh = new THREE.Mesh(rim, frameMat);
+        rimMesh.position.set(gx, gy, gz);
+        g.add(rimMesh);
+      }
 
       const lensGeom = accSpec.glasses === 'square'
-        ? new THREE.PlaneGeometry(headR * 0.40, headR * 0.28)
+        ? new THREE.PlaneGeometry(headR * 0.42, headR * 0.30)
         : new THREE.CircleGeometry(headR * 0.21, 20);
       const lens = new THREE.Mesh(lensGeom, lensMat);
-      lens.position.set(gx, gy, gz + headR * 0.03);
+      lens.position.set(gx, gy, gz + headR * 0.01);
       g.add(lens);
     }
 
