@@ -1,0 +1,52 @@
+name: Build Seamless Pure-Quad Articulated Hands V3 (Free CPU)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-hands-v3:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa zip >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+          "$HOME/blender/blender" --version
+
+      - name: Download input GLBs from Release rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/hand_in /tmp/hand_out
+          gh release download rig-inputs-v1 -D /tmp/hand_in --clobber
+          ls -lh /tmp/hand_in
+
+      - name: Build Seamless V3 Bases + Hero + Self-Audit + QA Renders
+        run: |
+          xvfb-run -a -s "-screen 0 1800x1080x24" \
+            "$HOME/blender/blender" --background --python v24/build_seamless_hands_v24.py -- \
+            /tmp/hand_in/hero_source.glb \
+            /tmp/hand_in/face_engine_12fps.glb \
+            /tmp/hand_in/character_factory.glb \
+            /tmp/hand_out
+          cat /tmp/hand_out/hands_v3_summary.txt
+          (cd /tmp/hand_out && zip -q stryga_hands_v3_pack.zip \
+            male_base_rubberhose_v3.glb male_base_rubberhose_v3.blend \
+            female_base_rubberhose_v3.glb female_base_rubberhose_v3.blend \
+            hero_main_rubberhose_v3.glb hero_main_rubberhose_v3.blend)
+          ls -lh /tmp/hand_out
+
+      - name: Upload Seamless V3 Pack + QA Sheets
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-hands-v3-pack
+          path: /tmp/hand_out/
+          retention-days: 7
