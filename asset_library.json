@@ -165,11 +165,25 @@
     "poke_through_guard": "trimmed_covered_underbody"
   },
   "default_hero": {
-    "id": "hero_main_v3",
-    "glb": "hero_main_v3.glb",
-    "blend": "hero_main_v3.blend",
-    "face": "universal_male_base_clean_normal_face",
+    "id": "hero_main_v4",
+    "glb": "hero_main_v4.glb",
+    "blend": "hero_main_v4.blend",
+    "face": "universal_male_v4_clean_normal_face",
     "hair": "locked_hero_white_cowlick",
-    "outfit": "smooth_lightweight_toon_grey_hoodie (backside KEI logo ONLY) + navy_jeans + black_white_hightop_allstars"
+    "outfit": "welded_toon_heather_grey_hoodie (backside KEI logo ONLY) + navy_jeans + black_white_hightop_allstars"
+  },
+  "universal_bases_v4": {
+    "male": "male_base_v4.glb",
+    "female": "female_base_v4.glb",
+    "topology": "single_mesh_pure_quad_welded_shoulders_hips_hands_v42",
+    "forward_arm_rig": true
+  },
+  "outfit_engine_v4": {
+    "script": "v24/outfit_engine_v4.py",
+    "style": "lightweight_animated_toon_srgb_linear_matched",
+    "male_outfits": 8,
+    "female_outfits": 8,
+    "welded_garments": true,
+    "spike_and_forward_audit": true
   }
 }

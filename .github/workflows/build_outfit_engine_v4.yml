@@ -1,0 +1,73 @@
+name: Build Welded Lightweight Toon Outfit Engine V4 + Default Hero V4 (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-outfits-v4:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa zip >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download V4.2 Bases + Hero Source + KEI PNG from rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/of4_in /tmp/of4_out
+          gh release download rig-inputs-v1 \
+            -p "male_base_v4.blend" \
+            -p "female_base_v4.blend" \
+            -p "hero_source.glb" \
+            -p "kei_logo.png" \
+            -D /tmp/of4_in --clobber
+          ls -lh /tmp/of4_in
+
+      - name: Build Default Hero V4 + 8 Male + 8 Female Outfits + Audits + QA Catalogs
+        run: |
+          xvfb-run -a -s "-screen 0 2000x1300x24" \
+            "$HOME/blender/blender" --background --python v24/outfit_engine_v4.py -- \
+            /tmp/of4_in/male_base_v4.blend \
+            /tmp/of4_in/female_base_v4.blend \
+            /tmp/of4_in/hero_source.glb \
+            /tmp/of4_in/kei_logo.png \
+            /tmp/of4_out
+          cat /tmp/of4_out/outfit_v4_summary.txt
+          (cd /tmp/of4_out && zip -q stryga_outfit_engine_v4_glbs.zip *.glb)
+          ls -lh /tmp/of4_out
+
+      - name: Upload Default Hero V4 to Release rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload rig-inputs-v1 \
+            /tmp/of4_out/hero_main_v4.blend \
+            /tmp/of4_out/hero_main_v4.glb \
+            --clobber
+
+      - name: Upload Outfit Engine V4 Pack + QA Catalogs
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-outfit-engine-v4
+          path: |
+            /tmp/of4_out/hero_main_v4_qa.png
+            /tmp/of4_out/male_outfits_v4_catalog.png
+            /tmp/of4_out/female_outfits_v4_catalog.png
+            /tmp/of4_out/outfit_v4_summary.txt
+            /tmp/of4_out/hero_main_v4.glb
+            /tmp/of4_out/hero_main_v4.blend
+            /tmp/of4_out/stryga_outfit_engine_v4_glbs.zip
+          retention-days: 7
