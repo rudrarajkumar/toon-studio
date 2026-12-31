@@ -1,0 +1,69 @@
+name: Final Master City V2 Polish - GitHub 3D Crane/Prop Scan & Full Audit Lock (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  polish-master-v2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download Master V1 Blend + ALL 3D Asset Packs Across Every GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/atp_m2_in /tmp/atp_m2_out
+          gh release download library-v1 \
+            -p "stryga_atp_city_master_v1.blend" \
+            -p "hero_main_v4.blend" \
+            -D /tmp/atp_m2_in --clobber
+          for REL in assets-v1 world-assets-v1 atp-world-assets-v1; do
+            echo "--- Scanning release: $REL ---"
+            gh release download "$REL" -p "*.zip" -p "*.glb" -D /tmp/atp_m2_in --clobber || true
+          done
+          # Remove heavy sky zips so disk/unzip stays lightning fast
+          rm -f /tmp/atp_m2_in/*sky*.zip /tmp/atp_m2_in/*skies*.zip 2>/dev/null || true
+          ls -lh /tmp/atp_m2_in
+
+      - name: Run Full GitHub 3D Asset Scan, Crane/Prop Replacements & Final Audit Lock
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/upgrade_atp_master_github_props_v1.py -- \
+            /tmp/atp_m2_in "$PWD" /tmp/atp_m2_out
+          cat /tmp/atp_m2_out/atp_master_v2_summary.txt
+          ls -lh /tmp/atp_m2_out
+
+      - name: Archive Final Master V2 (.blend + Full City .glb) into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/atp_m2_out/stryga_atp_city_master_v2.blend \
+            /tmp/atp_m2_out/stryga_atp_city_master_v2.glb \
+            --clobber
+
+      - name: Upload Final Master V2 QA Sheets + Full City GLB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-atp-city-master-v2
+          path: |
+            /tmp/atp_m2_out/atp_master_v2_harbor_street_qa.png
+            /tmp/atp_m2_out/atp_master_v2_interiors_fixed_qa.png
+            /tmp/atp_m2_out/stryga_atp_city_master_v2.glb
+            /tmp/atp_m2_out/atp_master_v2_summary.txt
+          retention-days: 7

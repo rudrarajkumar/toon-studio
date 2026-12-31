@@ -323,8 +323,8 @@
     "status": "locked_master_world",
     "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
     "human_scale_m": 1.74,
-    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v1.blend",
-    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v1.glb",
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v2.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v2.glb",
     "sky_bowl": {
       "object": "ATP_SkyBowl_Dome",
       "materials": [
@@ -459,6 +459,7 @@
     "toggleable_cutaway_collections": [
       "HeroApt_UpperFloors_Roof",
       "School_UpperFloors_Roof"
-    ]
+    ],
+    "version": "v2_github_props_and_audit_locked"
   }
 }
