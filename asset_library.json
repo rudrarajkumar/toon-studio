@@ -213,5 +213,110 @@
       "male_base_v4.glb",
       "stryga_outfit_engine_v4_glbs.zip"
     ]
+  },
+  "modern_green_metropolis_v1": {
+    "status": "locked_master_world",
+    "style": "modern_green_cosmopolitan_shanghai_inspired_zero_japanese_architecture",
+    "human_scale_m": 1.74,
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_metropolis_v1.blend",
+    "weather_engine": {
+      "script": "v24/weather_engine_v1.py",
+      "modes": [
+        "CLEAR_NOON",
+        "PARTLY_CLOUDY",
+        "GOLDEN_SUNSET",
+        "OVERCAST_RAIN",
+        "NIGHT_NEON"
+      ],
+      "hdri_pack": "https://github.com/rudrarajkumar/toon-studio/releases/download/world-assets-v1/polyhaven_weather_skies_5pack_2k.zip"
+    },
+    "zones_xyz": {
+      "hero_house_exterior": [
+        -60.0,
+        -45.0,
+        0.0
+      ],
+      "hero_house_living_room": [
+        -63.3,
+        -43.8,
+        0.2
+      ],
+      "hero_house_kitchen_dining": [
+        -56.4,
+        -48.0,
+        0.2
+      ],
+      "hero_house_hero_bedroom": [
+        -62.5,
+        -42.5,
+        3.37
+      ],
+      "hero_house_upstairs_bath": [
+        -56.0,
+        -47.8,
+        3.37
+      ],
+      "skyline_financial_district": [
+        -15.0,
+        102.0,
+        0.0
+      ],
+      "glass_shopping_mall": [
+        102.0,
+        112.0,
+        0.0
+      ],
+      "open_air_market_plaza": [
+        102.0,
+        84.5,
+        0.0
+      ],
+      "modern_school_building": [
+        84.0,
+        -45.0,
+        0.0
+      ],
+      "school_walkin_classroom": [
+        73.5,
+        -42.5,
+        0.2
+      ],
+      "school_basketball_court": [
+        116.0,
+        -43.0,
+        0.11
+      ],
+      "school_soccer_pitch": [
+        116.0,
+        -58.5,
+        0.11
+      ],
+      "community_play_zone": [
+        137.0,
+        -50.0,
+        0.11
+      ],
+      "central_riverfront_park": [
+        10.0,
+        -6.0,
+        0.0
+      ],
+      "west_cable_bridge": [
+        -32.0,
+        10.5,
+        0.44
+      ],
+      "east_cable_bridge": [
+        52.0,
+        29.5,
+        0.44
+      ]
+    },
+    "toggleable_cutaway_collections": [
+      "HeroHouse_Roof",
+      "HeroHouse_Floor2",
+      "School_UpperFloors_Roof",
+      "Weather_RainFX"
+    ]
   }
 }

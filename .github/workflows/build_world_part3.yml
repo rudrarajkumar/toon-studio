@@ -1,0 +1,67 @@
+name: Build Modern Green Metropolis Part 3 - School, Playground, Neighborhood & Master Lock (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-world-p3:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download Metropolis P2 Master + Hero V4 + Suburban Kit from Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/wp3_in /tmp/wp3_out
+          gh release download library-v1 \
+            -p "stryga_metropolis_p2_v1.blend" \
+            -p "hero_main_v4.blend" \
+            -D /tmp/wp3_in --clobber
+          gh release download assets-v1 \
+            -p "kenney_city_suburban.zip" \
+            -D /tmp/wp3_in --clobber
+          ls -lh /tmp/wp3_in
+
+      - name: Build School, Playground, Neighborhood, Riverfront Park & Final Master Metropolis V1
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            "$HOME/blender/blender" --background --python v24/build_world_part3_v1.py -- \
+            /tmp/wp3_in /tmp/wp3_out
+          cat /tmp/wp3_out/world_p3_summary.txt
+          ls -lh /tmp/wp3_out
+
+      - name: Archive Final stryga_metropolis_v1.blend + school_playground_v1.glb into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/wp3_out/stryga_metropolis_v1.blend \
+            /tmp/wp3_out/school_playground_v1.glb \
+            --clobber
+
+      - name: Upload Part 3 QA Sheets + School/Playground GLB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-world-part3
+          path: |
+            /tmp/wp3_out/world_p3_school_playground_qa.png
+            /tmp/wp3_out/world_p3_neighborhood_park_qa.png
+            /tmp/wp3_out/world_p3_full_metropolis_aerial_qa.png
+            /tmp/wp3_out/school_playground_v1.glb
+            /tmp/wp3_out/world_p3_summary.txt
+          retention-days: 7
