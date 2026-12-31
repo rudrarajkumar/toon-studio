@@ -385,17 +385,22 @@ def trim_base_body_and_rebuild_outline(body_obj, old_outline, v_cache, arm_obj, 
         w_arm_r = sum(group_sum(d, ("Arm_01.R", "Arm_02.R", "Arm_03.R", "Arm_04.R", "Arm_05.R", "Arm_06.R")) for d in ws) / len(ws)
         w_leg = sum(group_sum(d, ("Leg_", "Foot.")) for d in ws) / len(ws)
 
-        # 1) Always keep neck & hands!
+        # 1) Always keep neck & fingers/palm!
         if w_neck > 0.25 or fc.z > z_chest + 0.005:
             return True
-        if w_hand > 0.02:
+        w_fin_palm = max(group_sum(d, ("Palm_", "Index_", "Middle_", "Ring_", "Pinky_", "Thumb_")) for d in ws)
+        if w_fin_palm > 0.02:
             return True
-        # 2) Arms: keep bare arm portion + tiny 4cm tucked collar inside cuff
-        if w_arm_l > 0.35 or w_arm_r > 0.35:
+        # 2) Arms & wrist: for long sleeves keep only 2.6cm tucked cleanly inside the wrist cuff!
+        if w_arm_l > 0.30 or w_arm_r > 0.30 or w_hand > 0.02:
             if sleeve_frac <= 0.05:
                 return True  # Sleeveless dress keeps entire welded bare arm!
-            t_a = ((fc - sh_l).dot(el) if w_arm_l >= w_arm_r else (fc - sh_r).dot(er)) / max(arm_len, 1e-4)
-            return t_a >= (sleeve_frac - 0.11)
+            is_left = (fc.x >= 0.0)
+            d_wr = (fc - wr_l).dot(el) if is_left else (fc - wr_r).dot(er)
+            if sleeve_frac >= 0.85:
+                return d_wr >= -0.026
+            t_a = ((fc - sh_l).dot(el) if is_left else (fc - sh_r).dot(er)) / max(arm_len, 1e-4)
+            return t_a >= (sleeve_frac - 0.09)
         # 3) Sleeveless dress keeps upper welded shoulder/collarbone region cleanly!
         if sleeve_frac <= 0.05 and fc.z > z_chest - 0.075:
             return True
@@ -999,16 +1004,21 @@ def build_outfit_v4(body_obj, old_outline, arm_obj, metrics, spec, tex_dir, outl
 
     def keep_top_face(f, fc, vc):
         ws = [vc[v.index] for v in f.verts]
-        if max(group_sum(d, ("Hand.", "Palm_", "Thumb_", "Index_", "Middle_", "Ring_", "Pinky_")) for d in ws) > 0.12:
+        # Reject fingers & palm past the wrist crease, while letting long sleeves reach the ACTUAL wrist!
+        if max(group_sum(d, ("Palm_", "Thumb_", "Index_", "Middle_", "Ring_", "Pinky_")) for d in ws) > 0.06:
             return False
         if max(group_sum(d, ("Neck", "Head")) for d in ws) > 0.45 or fc.z > z_top_hi:
             return False
-        w_al = sum(group_sum(d, ("Arm_01.L", "Arm_02.L", "Arm_03.L", "Arm_04.L", "Arm_05.L", "Arm_06.L")) for d in ws) / len(ws)
-        w_ar = sum(group_sum(d, ("Arm_01.R", "Arm_02.R", "Arm_03.R", "Arm_04.R", "Arm_05.R", "Arm_06.R")) for d in ws) / len(ws)
-        if w_al > 0.42 or w_ar > 0.42:
+        w_al = sum(group_sum(d, ("Arm_01.L", "Arm_02.L", "Arm_03.L", "Arm_04.L", "Arm_05.L", "Arm_06.L", "Hand.L")) for d in ws) / len(ws)
+        w_ar = sum(group_sum(d, ("Arm_01.R", "Arm_02.R", "Arm_03.R", "Arm_04.R", "Arm_05.R", "Arm_06.R", "Hand.R")) for d in ws) / len(ws)
+        if w_al > 0.36 or w_ar > 0.36:
             if sleeve_frac <= 0.05:
                 return False
-            t_a = ((fc - sh_l).dot(el) if w_al >= w_ar else (fc - sh_r).dot(er)) / max(arm_len, 1e-4)
+            is_left = (fc.x >= 0.0)
+            if sleeve_frac >= 0.85:
+                d_wr = (fc - wr_l).dot(el) if is_left else (fc - wr_r).dot(er)
+                return d_wr <= 0.004  # Reaches right to the exact wrist joint!
+            t_a = ((fc - sh_l).dot(el) if is_left else (fc - sh_r).dot(er)) / max(arm_len, 1e-4)
             return t_a <= sleeve_frac
         if max(group_sum(d, ("Leg_", "Foot.")) for d in ws) > 0.35:
             return False
@@ -1016,18 +1026,18 @@ def build_outfit_v4(body_obj, old_outline, arm_obj, metrics, spec, tex_dir, outl
 
     top_inf_base = 0.0165 if top_style in ("hoodie", "cropped_hoodie", "bomber_jacket", "trench_coat") else 0.0125
 
+    def sleeve_inf_at(co):
+        t_w = max(0.0, min(1.0, (z_chest - co.z) / 0.48))
+        return top_inf_base * (1.0 - 0.34 * t_w)
+
     def shape_top(v, n):
         inf = top_inf_base
-        # Slightly trimmer sleeves toward wrist cuff so hands look crisp
-        if abs(v.co.x) > rx * 1.05:
-            t_w = max(0.0, min(1.0, (z_chest - v.co.z) / 0.46))
-            inf = top_inf_base * (1.0 - 0.36 * t_w)
+        if abs(v.co.x) > rx * 1.04:
+            inf = sleeve_inf_at(v.co)
         elif top_style == "party_suit_blazer":
-            # Subtle tailored waist cinch
             t_z = max(0.0, min(1.0, (v.co.z - z_top_bot) / max(z_top_hi - z_top_bot, 0.1)))
             inf -= 0.005 * math.exp(-((t_z - 0.35) / 0.22) ** 2)
         elif top_style == "hoodie":
-            # Clean rounded hoodie pill drape!
             t_z = max(0.0, min(1.0, (v.co.z - z_top_bot) / max(z_top_hi - z_top_bot, 0.1)))
             inf += 0.0035 * math.sin(t_z * math.pi)
         v.co += n * inf
@@ -1038,6 +1048,56 @@ def build_outfit_v4(body_obj, old_outline, arm_obj, metrics, spec, tex_dir, outl
         solidify_t=0.0045, back_kei_mat=back_kei_mat, back_kei_box=back_kei_box
     )
     garments.extend([tg, to])
+
+    # Welded Sleeve Ending Cuffs (1:1 V4.2 weights + crisp #2B164A outline on EVERY sleeved outfit!)
+    if sleeve_frac > 0.05:
+        cuff_mat = mat_trim
+        if top_style == "party_suit_blazer":
+            cuff_mat = make_toon_mat(f"{prefix}_SatinCuff", spec.get("lapel_rgb", spec["top_rgb"]), roughness=0.34, coat=0.35)
+        elif top_style == "suit_blazer":
+            cuff_mat = mat_trim
+
+        if sleeve_frac >= 0.85:
+            cuff_lo, cuff_hi = -0.044, 0.006  # 5.0cm cuff right at the wrist ending!
+            def keep_cuff_face(f, fc, vc):
+                ws = [vc[v.index] for v in f.verts]
+                if max(group_sum(d, ("Palm_", "Thumb_", "Index_", "Middle_", "Ring_", "Pinky_")) for d in ws) > 0.06:
+                    return False
+                w_arm = sum(group_sum(d, ("Arm_04.L", "Arm_05.L", "Arm_06.L", "Hand.L", "Arm_04.R", "Arm_05.R", "Arm_06.R", "Hand.R")) for d in ws) / len(ws)
+                if w_arm < 0.40:
+                    return False
+                d_wr = (fc - wr_l).dot(el) if fc.x >= 0.0 else (fc - wr_r).dot(er)
+                return (cuff_lo <= d_wr <= cuff_hi)
+
+            def shape_cuff(v, n):
+                d_wr = (v.co - wr_l).dot(el) if v.co.x >= 0.0 else (v.co - wr_r).dot(er)
+                u_c = max(0.0, min(1.0, (d_wr - cuff_lo) / (cuff_hi - cuff_lo)))
+                # Smooth proud cartoon cuff band that gently rounds at both rims!
+                bump = 0.0044 - 0.0018 * ((2.0 * u_c - 1.0) ** 2)
+                v.co += n * (sleeve_inf_at(v.co) + bump)
+        else:
+            # Short-sleeve cuff band right at the short-sleeve ending (e.g. Polo)
+            c_t0, c_t1 = sleeve_frac - 0.095, sleeve_frac + 0.005
+            def keep_cuff_face(f, fc, vc):
+                ws = [vc[v.index] for v in f.verts]
+                w_arm = sum(group_sum(d, ("Arm_01.L", "Arm_02.L", "Arm_03.L", "Arm_04.L", "Arm_01.R", "Arm_02.R", "Arm_03.R", "Arm_04.R")) for d in ws) / len(ws)
+                if w_arm < 0.45:
+                    return False
+                t_a = ((fc - sh_l).dot(el) if fc.x >= 0.0 else (fc - sh_r).dot(er)) / max(arm_len, 1e-4)
+                return (c_t0 <= t_a <= c_t1)
+
+            def shape_cuff(v, n):
+                t_a = ((v.co - sh_l).dot(el) if v.co.x >= 0.0 else (v.co - sh_r).dot(er)) / max(arm_len, 1e-4)
+                u_c = max(0.0, min(1.0, (t_a - c_t0) / (c_t1 - c_t0)))
+                bump = 0.0038 - 0.0015 * ((2.0 * u_c - 1.0) ** 2)
+                v.co += n * (sleeve_inf_at(v.co) + bump)
+
+        cg, co = extract_welded_garment(
+            body_obj, v_cache, arm_obj, f"Cloth_Cuffs_{prefix}",
+            keep_cuff_face, shape_cuff, cuff_mat, outline_mat, out_t * 0.86,
+            solidify_t=0.0040
+        )
+        garments.extend([cg, co])
 
     # ------------------------------------------------------------------
     # C) CLEAN GARMENT DETAILS (HOOD, POCKET, V-NECK LAPELS, TRENCH SKIRT)
@@ -1122,62 +1182,62 @@ def build_outfit_v4(body_obj, old_outline, arm_obj, metrics, spec, tex_dir, outl
 # ==============================================================================
 HERO_DEFAULT_V4 = {
     "id": "hero_main_v4",
-    "label": "Default Hero V4 (Grey Back-KEI Hoodie + Navy Jeans + All-Stars)",
+    "label": "Default Hero V4 (Olive Green Back-KEI Hoodie + Charcoal Jeans + Sneakers)",
     "top_style": "hoodie",
-    "top_rgb": (0.58, 0.60, 0.64),      # True Heather Grey (100% matched across torso, sleeves, hood!)
-    "trim_rgb": (0.49, 0.51, 0.55),
-    "back_kei_only": True,              # BACKSIDE KEI LOGO ONLY!
-    "sleeve_frac": 0.96,
+    "top_rgb": (0.24, 0.37, 0.27),      # Olive Green Street Hoodie (exact m_02_street_hoodie!)
+    "trim_rgb": (0.18, 0.29, 0.21),     # Dark Olive Pocket & Wrist Cuffs!
+    "back_kei_only": True,              # BACKSIDE KEI LOGO EMBEDDED!
+    "sleeve_frac": 1.00,                # Full wrist-length cuffed sleeves!
     "bot_style": "jeans",
-    "bot_rgb": (0.13, 0.22, 0.40),      # True Navy Blue Denim!
-    "shoe_style": "allstar_hightop",    # Clean Black & White High-Top All-Stars!
-    "shoe_rgb": (0.07, 0.07, 0.09),
-    "shoe_accent_rgb": (0.96, 0.96, 0.98),
+    "bot_rgb": (0.17, 0.19, 0.23),      # Charcoal Jeans!
+    "shoe_style": "sneaker",            # White Sneakers w/ Olive Green Laces!
+    "shoe_rgb": (0.94, 0.95, 0.97),
+    "shoe_accent_rgb": (0.24, 0.37, 0.27),
 }
 
 MALE_OUTFITS = [
     {   # 1) TAILORED MALE DRESS SUIT
         "id": "m_01_dress_suit", "label": "Male Dress Suit",
         "top_style": "suit_blazer", "top_rgb": (0.15, 0.17, 0.24), "trim_rgb": (0.11, 0.13, 0.19),
-        "inner_rgb": (0.97, 0.97, 0.99), "accent_rgb": (0.72, 0.12, 0.18), "sleeve_frac": 0.95,
+        "inner_rgb": (0.97, 0.97, 0.99), "accent_rgb": (0.72, 0.12, 0.18), "sleeve_frac": 1.00,
         "bot_style": "trousers", "bot_rgb": (0.15, 0.17, 0.24),
         "shoe_style": "dress_oxford", "shoe_rgb": (0.06, 0.06, 0.08),
     },
-    {   # 2) OLIVE HOODIE + CHARCOAL JEANS + SNEAKERS
-        "id": "m_02_street_hoodie", "label": "Olive Hoodie & Jeans",
-        "top_style": "hoodie", "top_rgb": (0.24, 0.37, 0.27), "trim_rgb": (0.18, 0.29, 0.21), "sleeve_frac": 0.96,
-        "bot_style": "jeans", "bot_rgb": (0.17, 0.19, 0.23),
-        "shoe_style": "sneaker", "shoe_rgb": (0.94, 0.95, 0.97), "shoe_accent_rgb": (0.24, 0.37, 0.27),
+    {   # 2) HEATHER GREY HOODIE + NAVY JEANS + BLACK & WHITE HIGH-TOP ALL-STARS
+        "id": "m_02_grey_allstar", "label": "Grey Hoodie & Navy Jeans",
+        "top_style": "hoodie", "top_rgb": (0.58, 0.60, 0.64), "trim_rgb": (0.49, 0.51, 0.55), "sleeve_frac": 1.00,
+        "bot_style": "jeans", "bot_rgb": (0.13, 0.22, 0.40),
+        "shoe_style": "allstar_hightop", "shoe_rgb": (0.07, 0.07, 0.09), "shoe_accent_rgb": (0.96, 0.96, 0.98),
     },
     {   # 3) NAVY BOMBER + KHAKI CHINOS + BOOTS
         "id": "m_03_bomber_chinos", "label": "Navy Bomber & Chinos",
         "top_style": "bomber_jacket", "top_rgb": (0.16, 0.25, 0.42), "trim_rgb": (0.11, 0.18, 0.32),
-        "inner_rgb": (0.96, 0.96, 0.98), "sleeve_frac": 0.95,
+        "inner_rgb": (0.96, 0.96, 0.98), "sleeve_frac": 1.00,
         "bot_style": "chinos", "bot_rgb": (0.72, 0.62, 0.46),
         "shoe_style": "boot", "shoe_rgb": (0.34, 0.20, 0.12),
     },
     {   # 4) DENIM JACKET + BLACK JEANS + BURGUNDY ALL-STARS
         "id": "m_04_denim_trucker", "label": "Denim Jacket & Black Jeans",
         "top_style": "denim_jacket", "top_rgb": (0.24, 0.41, 0.65), "trim_rgb": (0.19, 0.33, 0.54),
-        "inner_rgb": (0.92, 0.92, 0.94), "sleeve_frac": 0.95,
+        "inner_rgb": (0.92, 0.92, 0.94), "sleeve_frac": 1.00,
         "bot_style": "jeans", "bot_rgb": (0.12, 0.12, 0.15),
         "shoe_style": "allstar_hightop", "shoe_rgb": (0.56, 0.11, 0.17), "shoe_accent_rgb": (0.96, 0.96, 0.98),
     },
     {   # 5) SKY OXFORD SHIRT + NAVY CHINOS + LOAFERS
         "id": "m_05_oxford_smart", "label": "Sky Oxford & Loafers",
-        "top_style": "oxford_shirt", "top_rgb": (0.58, 0.77, 0.94), "trim_rgb": (0.48, 0.68, 0.86), "sleeve_frac": 0.94,
+        "top_style": "oxford_shirt", "top_rgb": (0.58, 0.77, 0.94), "trim_rgb": (0.48, 0.68, 0.86), "sleeve_frac": 1.00,
         "bot_style": "chinos", "bot_rgb": (0.15, 0.22, 0.36),
         "shoe_style": "loafer", "shoe_rgb": (0.46, 0.27, 0.14),
     },
     {   # 6) CREAM KNIT TURTLENECK + ESPRESSO TROUSERS + BOOTS
         "id": "m_06_knit_winter", "label": "Cream Knit & Trousers",
-        "top_style": "knit_turtleneck", "top_rgb": (0.90, 0.86, 0.78), "trim_rgb": (0.82, 0.78, 0.70), "sleeve_frac": 0.96,
+        "top_style": "knit_turtleneck", "top_rgb": (0.90, 0.86, 0.78), "trim_rgb": (0.82, 0.78, 0.70), "sleeve_frac": 1.00,
         "bot_style": "trousers", "bot_rgb": (0.27, 0.21, 0.18),
         "shoe_style": "boot", "shoe_rgb": (0.17, 0.12, 0.10),
     },
     {   # 7) COBALT ATHLETIC PULLOVER + CHARCOAL JOGGERS + SNEAKERS
         "id": "m_07_athletic_track", "label": "Cobalt Tracksuit",
-        "top_style": "athleisure", "top_rgb": (0.18, 0.40, 0.76), "trim_rgb": (0.94, 0.95, 0.98), "sleeve_frac": 0.95,
+        "top_style": "athleisure", "top_rgb": (0.18, 0.40, 0.76), "trim_rgb": (0.94, 0.95, 0.98), "sleeve_frac": 1.00,
         "bot_style": "joggers", "bot_rgb": (0.16, 0.19, 0.26),
         "shoe_style": "sneaker", "shoe_rgb": (0.18, 0.40, 0.76), "shoe_accent_rgb": (0.96, 0.96, 0.98),
     },
@@ -1193,7 +1253,7 @@ FEMALE_OUTFITS = [
     {   # 1) FEMALE PARTY DRESS SUIT (DEEP CRIMSON TAILORED BLAZER + DARK SATIN LAPELS + FLARED PANTS + PUMPS)
         "id": "f_01_party_dress_suit", "label": "Female Party Dress Suit",
         "top_style": "party_suit_blazer", "top_rgb": (0.66, 0.10, 0.20), "lapel_rgb": (0.18, 0.05, 0.10),
-        "inner_rgb": (0.97, 0.92, 0.84), "top_rough": 0.42, "top_coat": 0.32, "sleeve_frac": 0.95,
+        "inner_rgb": (0.97, 0.92, 0.84), "top_rough": 0.42, "top_coat": 0.32, "sleeve_frac": 1.00,
         "bot_style": "flared_suit_pants", "bot_rgb": (0.66, 0.10, 0.20), "bot_rough": 0.44, "bot_coat": 0.25,
         "shoe_style": "party_heel", "shoe_rgb": (0.10, 0.08, 0.12),
     },
@@ -1206,39 +1266,39 @@ FEMALE_OUTFITS = [
     },
     {   # 3) LAVENDER CROPPED HOODIE + BLUE JEANS + SNEAKERS
         "id": "f_03_lavender_hoodie_jeans", "label": "Lavender Hoodie & Jeans",
-        "top_style": "cropped_hoodie", "top_rgb": (0.68, 0.56, 0.88), "trim_rgb": (0.58, 0.46, 0.78), "sleeve_frac": 0.95,
+        "top_style": "cropped_hoodie", "top_rgb": (0.68, 0.56, 0.88), "trim_rgb": (0.58, 0.46, 0.78), "sleeve_frac": 1.00,
         "bot_style": "jeans", "bot_rgb": (0.20, 0.36, 0.62),
         "shoe_style": "sneaker", "shoe_rgb": (0.95, 0.94, 0.98), "shoe_accent_rgb": (0.68, 0.56, 0.88),
     },
     {   # 4) PARISIAN CAMEL TRENCH COAT + BLACK TROUSERS + BOOTS
         "id": "f_04_camel_trench", "label": "Camel Trench & Boots",
         "top_style": "trench_coat", "top_rgb": (0.76, 0.58, 0.38), "trim_rgb": (0.64, 0.47, 0.30),
-        "inner_rgb": (0.96, 0.94, 0.89), "sleeve_frac": 0.95,
+        "inner_rgb": (0.96, 0.94, 0.89), "sleeve_frac": 1.00,
         "bot_style": "trousers", "bot_rgb": (0.11, 0.11, 0.14),
         "shoe_style": "boot", "shoe_rgb": (0.20, 0.12, 0.09),
     },
     {   # 5) DENIM JACKET + CORAL-ROSE MIDI DRESS + WHITE ALL-STARS
         "id": "f_05_denim_sundress", "label": "Denim Jacket & Rose Dress",
         "top_style": "denim_jacket", "top_rgb": (0.24, 0.42, 0.68), "trim_rgb": (0.18, 0.34, 0.58),
-        "inner_rgb": (0.90, 0.44, 0.52), "sleeve_frac": 0.94,
+        "inner_rgb": (0.90, 0.44, 0.52), "sleeve_frac": 1.00,
         "bot_style": "midi_skirt", "bot_rgb": (0.90, 0.44, 0.52),
         "shoe_style": "allstar_hightop", "shoe_rgb": (0.94, 0.95, 0.97), "shoe_accent_rgb": (0.10, 0.10, 0.14),
     },
     {   # 6) IVORY SILK BLOUSE + NAVY PLEATED SKIRT + LOAFERS
         "id": "f_06_office_blouse_skirt", "label": "Ivory Blouse & Navy Skirt",
-        "top_style": "oxford_shirt", "top_rgb": (0.96, 0.94, 0.89), "trim_rgb": (0.89, 0.87, 0.81), "sleeve_frac": 0.94,
+        "top_style": "oxford_shirt", "top_rgb": (0.96, 0.94, 0.89), "trim_rgb": (0.89, 0.87, 0.81), "sleeve_frac": 1.00,
         "bot_style": "pleated_skirt", "bot_rgb": (0.14, 0.21, 0.38),
         "shoe_style": "loafer", "shoe_rgb": (0.14, 0.12, 0.13),
     },
     {   # 7) DUSTY-ROSE KNIT TURTLENECK + NAVY JEANS + CHESTNUT BOOTS
         "id": "f_07_rose_knit_jeans", "label": "Rose Knit & Navy Jeans",
-        "top_style": "knit_turtleneck", "top_rgb": (0.84, 0.48, 0.55), "trim_rgb": (0.72, 0.39, 0.46), "sleeve_frac": 0.96,
+        "top_style": "knit_turtleneck", "top_rgb": (0.84, 0.48, 0.55), "trim_rgb": (0.72, 0.39, 0.46), "sleeve_frac": 1.00,
         "bot_style": "jeans", "bot_rgb": (0.13, 0.22, 0.40),
         "shoe_style": "boot", "shoe_rgb": (0.50, 0.32, 0.20),
     },
     {   # 8) MINT ATHLEISURE PULLOVER + CHARCOAL JOGGERS + SNEAKERS
         "id": "f_08_mint_athleisure", "label": "Mint Athleisure Set",
-        "top_style": "athleisure", "top_rgb": (0.26, 0.72, 0.65), "trim_rgb": (0.20, 0.58, 0.52), "sleeve_frac": 0.95,
+        "top_style": "athleisure", "top_rgb": (0.26, 0.72, 0.65), "trim_rgb": (0.20, 0.58, 0.52), "sleeve_frac": 1.00,
         "bot_style": "joggers", "bot_rgb": (0.18, 0.20, 0.25),
         "shoe_style": "sneaker", "shoe_rgb": (0.95, 0.97, 0.97), "shoe_accent_rgb": (0.26, 0.72, 0.65),
     },

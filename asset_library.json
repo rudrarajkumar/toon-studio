@@ -170,7 +170,7 @@
     "blend": "hero_main_v4.blend",
     "face": "universal_male_v4_clean_normal_face",
     "hair": "locked_hero_white_cowlick",
-    "outfit": "welded_toon_heather_grey_hoodie (backside KEI logo ONLY) + navy_jeans + black_white_hightop_allstars"
+    "outfit": "welded_toon_olive_green_hoodie (backside KEI logo embedded + full wrist-length cuffed sleeves) + charcoal_jeans + white_green_sneakers"
   },
   "universal_bases_v4": {
     "male": "male_base_v4.glb",
@@ -184,6 +184,7 @@
     "male_outfits": 8,
     "female_outfits": 8,
     "welded_garments": true,
-    "spike_and_forward_audit": true
+    "spike_and_forward_audit": true,
+    "wrist_length_cuffed_sleeves": true
   }
 }
