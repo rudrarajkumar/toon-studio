@@ -4,7 +4,7 @@ import math
 import os
 import sys
 import numpy as np
-from mathutils import Vector, Matrix
+from mathutils import Vector, Matrix, Euler
 
 SUMMARY = []
 def slog(msg):
@@ -219,9 +219,9 @@ def make_fabric_maps(tex_dir, key, fabric_type, base_rgb, accent_rgb=None, size=
             slog(f"  [KEI LOGO STAMP] uv=({center_u:.3f},{center_v:.3f}) phys={phys_w_m*100:.1f}x{phys_h_m*100:.1f}cm px={px_w}x{px_h}")
 
         # 1) LARGE KEI Logo centered on BACK of hoodie (u=0.75 = center back, v=0.60 = upper-mid back)
-        stamp_logo(center_u=0.750, center_v=0.60, phys_h_m=0.195)
+        stamp_logo(center_u=0.750, center_v=0.525, phys_h_m=0.215)
         # 2) SMALLER KEI Logo on LEFT CHEST right over the heart (u=0.318 = left chest, v=0.73 = heart height)
-        stamp_logo(center_u=0.318, center_v=0.73, phys_h_m=0.068)
+        stamp_logo(center_u=0.336, center_v=0.715, phys_h_m=0.066)
 
     bump_rgba = np.ones((size, size, 4), dtype=np.float32)
     bump_rgba[:, :, 0] = bump
@@ -453,7 +453,7 @@ def make_box_uv(name, center, half_size, mat, rot_euler=(0, 0, 0), bevel_w=0.004
         v.co = Vector((v.co.x * half_size[0], v.co.y * half_size[1], v.co.z * half_size[2]))
     if bevel_w > 0:
         bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel_w, segments=2, affect='EDGES')
-    rot_m = Matrix.Euler(rot_euler, 'XYZ').to_4x4()
+    rot_m = Euler(rot_euler, 'XYZ').to_matrix().to_4x4()
     trans_m = Matrix.Translation(center)
     bmesh.ops.transform(bm, matrix=trans_m @ rot_m, verts=bm.verts)
     uv_layer = bm.loops.layers.uv.new("UVMap")
@@ -675,8 +675,8 @@ def build_outfit_on_rig(arm_obj, metrics, spec, tex_dir, outline_mat, kei_png=No
     arm_r = metrics["arm_r"]
     leg_r = metrics["leg_r"]
     out_t = metrics["outline_body"] * 0.92
-    torso_circ = math.pi * (rx * 1.12 + ry * 1.12)
-    torso_h = (z_chest + 0.02) - (z_pelvis - 0.05)
+    torso_circ = math.pi * (rx * 1.19 + ry * 1.19)
+    torso_h = (z_chest + 0.025) - (z_pelvis - 0.055)
 
     created = []
     top_style = spec["top_style"]
