@@ -1,4 +1,4 @@
-name: Build 1-to-1 A-Ta-Place Island City Part 1 V3 - True Colors, Cel Sky Bowl & Full GLB (Free CPU)
+name: Build 1-to-1 A-Ta-Place Island City Part 1 V4 - Storybook Palette, Clean Cel Sky Bowl & Full GLB (Free CPU)
 
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ jobs:
             tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
           fi
 
-      - name: Download ATP Props, Your 3 Selected Skies & Hero V4 from Releases
+      - name: Download ATP Props, Selected Skies & Hero V4 from Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -33,31 +33,31 @@ jobs:
           gh release download library-v1 -p "hero_main_v4.blend" -D /tmp/atp1_in --clobber
           ls -lh /tmp/atp1_in
 
-      - name: Build 1-to-1 Island City Part 1 V3 + Cel Sky Bowl + Full City GLB
+      - name: Build 1-to-1 Island City Part 1 V4 + Clean Cel Sky Bowl + Full City GLB
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" \
-            "$HOME/blender/blender" --background --python v24/build_atp_city_part1_v3.py -- \
+            "$HOME/blender/blender" --background --python v24/build_atp_city_part1_v4.py -- \
             /tmp/atp1_in /tmp/atp1_out
-          cat /tmp/atp1_out/atp_p1_v3_summary.txt
+          cat /tmp/atp1_out/atp_p1_v4_summary.txt
           ls -lh /tmp/atp1_out
 
-      - name: Archive Island City Part 1 V3 Master (.blend + .glb) into Release library-v1
+      - name: Archive Island City Part 1 V4 Master (.blend + .glb) into Release library-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload library-v1 \
-            /tmp/atp1_out/stryga_atp_city_p1_v3.blend \
-            /tmp/atp1_out/stryga_atp_city_p1_v3.glb \
+            /tmp/atp1_out/stryga_atp_city_p1_v4.blend \
+            /tmp/atp1_out/stryga_atp_city_p1_v4.glb \
             --clobber
 
-      - name: Upload Part 1 V3 QA Sheets + Full Island City GLB
+      - name: Upload Part 1 V4 QA Sheets + Full Island City GLB
         uses: actions/upload-artifact@v4
         with:
-          name: stryga-atp-city-part1-v3
+          name: stryga-atp-city-part1-v4
           path: |
-            /tmp/atp1_out/atp_p1_v3_golden_ring_vista_qa.png
-            /tmp/atp1_out/atp_p1_v3_avenue_topdown_qa.png
-            /tmp/atp1_out/atp_p1_v3_island_skybowl_qa.png
-            /tmp/atp1_out/stryga_atp_city_p1_v3.glb
-            /tmp/atp1_out/atp_p1_v3_summary.txt
+            /tmp/atp1_out/atp_p1_v4_golden_ring_vista_qa.png
+            /tmp/atp1_out/atp_p1_v4_avenue_topdown_qa.png
+            /tmp/atp1_out/atp_p1_v4_island_skybowl_qa.png
+            /tmp/atp1_out/stryga_atp_city_p1_v4.glb
+            /tmp/atp1_out/atp_p1_v4_summary.txt
           retention-days: 7
