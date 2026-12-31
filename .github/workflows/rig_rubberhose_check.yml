@@ -1,0 +1,47 @@
+name: Rig Rubber-Hose & Fix Female (Free CPU)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rig-and-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+          "$HOME/blender/blender" --version
+
+      - name: Download base GLBs from Release rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/rig_in /tmp/rig_out
+          gh release download rig-inputs-v1 -D /tmp/rig_in --clobber
+          ls -lh /tmp/rig_in
+
+      - name: Run Rubber-Hose Auto-Rigger + Female Un-Squasher + QA Render
+        run: |
+          xvfb-run -a -s "-screen 0 1600x900x24" \
+            "$HOME/blender/blender" --background --python v24/rig_rubberhose_v24.py -- \
+            /tmp/rig_in/hero_source.glb \
+            /tmp/rig_in/female_source.glb \
+            /tmp/rig_out
+          cat /tmp/rig_out/rig_summary.txt
+          ls -lh /tmp/rig_out
+
+      - name: Upload Rigged Models + QA Sheet Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-rubberhose-pack
+          path: /tmp/rig_out/
+          retention-days: 7
