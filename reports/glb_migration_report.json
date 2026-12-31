@@ -9,8 +9,12 @@
     "bytes": 2084516,
     "notes": "hero charcoal + hero red + female base + cowlick",
     "size_mb": 1.988,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 253,
+    "blender_verts": 47448,
+    "blender_images": 15,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/character_factory.js",
@@ -22,8 +26,12 @@
     "bytes": 10289832,
     "notes": "presets(2) + builds(5) + heads(3)",
     "size_mb": 9.813,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 1244,
+    "blender_verts": 306224,
+    "blender_images": 39,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/hair_and_props_v2.js",
@@ -35,8 +43,12 @@
     "bytes": 1674320,
     "notes": "sculpted hairs + glasses + facial props",
     "size_mb": 1.597,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 112,
+    "blender_verts": 33858,
+    "blender_images": 8,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/outfit_engine_v2.js",
@@ -48,21 +60,29 @@
     "bytes": 426172,
     "notes": "shells + fabrics + shoes + wrist cuffs",
     "size_mb": 0.406,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 45,
+    "blender_verts": 5893,
+    "blender_images": 15,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/face_engine_12fps.js",
     "glbRel": "threejs_poc/face_engine_12fps.glb",
     "ok": true,
     "relPath": "threejs_poc/face_engine_12fps.glb",
-    "meshes": 24,
+    "meshes": 28,
     "animations": 0,
-    "bytes": 974864,
-    "notes": "20 expressions + 4 gaze PNGs embedded",
-    "size_mb": 0.93,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "bytes": 1137572,
+    "notes": "24 expressions + 4 gaze PNGs embedded",
+    "size_mb": 1.085,
+    "blender_ok": true,
+    "blender_meshes": 28,
+    "blender_verts": 112,
+    "blender_images": 28,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/face_engine.js",
@@ -74,8 +94,12 @@
     "bytes": 109400,
     "notes": "9 512px expressions embedded",
     "size_mb": 0.104,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 9,
+    "blender_verts": 36,
+    "blender_images": 9,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/toon_materials.js",
@@ -87,8 +111,12 @@
     "bytes": 621568,
     "notes": "all toon materials + sky dome + sunbeam + lens flare + badge",
     "size_mb": 0.593,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 22,
+    "blender_verts": 4757,
+    "blender_images": 13,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/anim_clips.js",
@@ -97,11 +125,15 @@
     "relPath": "threejs_poc/anim_clips.glb",
     "meshes": 82,
     "animations": 0,
-    "bytes": 756456,
+    "bytes": 757432,
     "notes": "0 baked 24fps AnimationClips",
-    "size_mb": 0.721,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "size_mb": 0.722,
+    "blender_ok": true,
+    "blender_meshes": 82,
+    "blender_verts": 15107,
+    "blender_images": 9,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/lie_bubble_fx.js",
@@ -113,8 +145,12 @@
     "bytes": 1094592,
     "notes": "small + big + mega lie bubbles",
     "size_mb": 1.044,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 42,
+    "blender_verts": 31725,
+    "blender_images": 3,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/lie60/mega_lie_orb.js",
@@ -126,8 +162,12 @@
     "bytes": 169856,
     "notes": "mega lie orb + spikes + label",
     "size_mb": 0.162,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 18,
+    "blender_verts": 2875,
+    "blender_images": 1,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/lie60/stage_street.js",
@@ -139,8 +179,12 @@
     "bytes": 562768,
     "notes": "street stage + lamps + props",
     "size_mb": 0.537,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 102,
+    "blender_verts": 5516,
+    "blender_images": 25,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/scenes.js",
@@ -152,15 +196,28 @@
     "bytes": 31320016,
     "notes": "SkylineScene + AlleyScene + bedroom/rooftop procedural sets",
     "size_mb": 29.869,
-    "blender_ok": false,
-    "blender_error": "Error: Python: Traceback (most recent call last):\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2013, in execute\n    return self.import_gltf2(context)\n           ~~~~~~~~~~~~~~~~~^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2045, in import_gltf2\n    return self.unit_import(self.filepath, import_settings)\n           ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/__init__.py\", line 2050, in unit_import\n    from .blender.imp.blender_gltf import BlenderGlTF\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/blender_gltf.py\", line 8, in <module>\n    from .scene import BlenderScene\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/scene.py\", line 7, in <module>\n    from .node import BlenderNode\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/node.py\", line 10, in <module>\n    from .mesh import BlenderMesh\n  File \"/usr/lib/blender/scripts/addons_core/io_scene_gltf2/blender/imp/mesh.py\", line 7, in <module>\n    import numpy as np\nModuleNotFoundError: No module named 'numpy'\nLocation: /usr/lib/blender/scripts/modules/bpy/ops.py:109\n"
+    "blender_ok": true,
+    "blender_meshes": 4892,
+    "blender_verts": 1082714,
+    "blender_images": 90,
+    "blender_actions": 0,
+    "blender_error": ""
   },
   {
     "jsRel": "threejs_poc/lie60/lie60_driver.js",
     "glbRel": "threejs_poc/lie60/lie60_driver.glb",
-    "ok": false,
-    "error": "TypeError: Cannot destructure property 'heroFront' of 'alleySceneObj.refs' as it is undefined.\n    at Module.createLie60Driver (http://127.0.0.1:44769/lie60/lie60_driver.js:144:11)\n    at eval (eval at evaluate (:377:30), <anonymous>:500:30)\n    at runTask (eval at evaluate (:377:30), <anonymous>:150:27)\n    at eval (eval at evaluate (:377:30), <anonymous>:497:9)\n    at async <anonymous>:388:23",
-    "blender_ok": false,
-    "blender_error": "TypeError: Cannot destructure property 'heroFront' of 'alleySceneObj.refs' as it is undefined.\n    at Module.createLie60Driver (http://127.0.0.1:44769/lie60/lie60_driver.js:144:11)\n    at eval (eval at evaluate (:377:30), <anonymous>:500:30)\n    at runTask (eval at evaluate (:377:30), <anonymous>:150:27)\n    at eval (eval at evaluate (:377:30), <anonymous>:497:9)\n    at async <anonymous>:388:23"
+    "ok": true,
+    "relPath": "threejs_poc/lie60/lie60_driver.glb",
+    "meshes": 1036,
+    "animations": 0,
+    "bytes": 10701580,
+    "notes": "lie60 courtyard + cast (19 added groups)",
+    "size_mb": 10.206,
+    "blender_ok": true,
+    "blender_meshes": 1036,
+    "blender_verts": 277992,
+    "blender_images": 96,
+    "blender_actions": 0,
+    "blender_error": ""
   }
 ]
