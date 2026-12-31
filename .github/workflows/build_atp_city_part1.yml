@@ -1,0 +1,59 @@
+name: Build 1-to-1 A-Ta-Place City Part 1 - Halo Tower, Avenue, Park & Bus (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-atp-p1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download ATP Props, Weather Skies & Hero V4 from Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/atp1_in /tmp/atp1_out
+          gh release download atp-world-assets-v1 -D /tmp/atp1_in --clobber
+          gh release download world-assets-v1 -p "polyhaven_weather_skies_5pack_2k.zip" -D /tmp/atp1_in --clobber
+          gh release download library-v1 -p "hero_main_v4.blend" -D /tmp/atp1_in --clobber
+          ls -lh /tmp/atp1_in
+
+      - name: Build 1-to-1 A-Ta-Place City Part 1 + Fast QA Renders
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/build_atp_city_part1_v1.py -- \
+            /tmp/atp1_in /tmp/atp1_out
+          cat /tmp/atp1_out/atp_p1_summary.txt
+          ls -lh /tmp/atp1_out
+
+      - name: Archive ATP City Part 1 Master (.blend) into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 /tmp/atp1_out/stryga_atp_city_p1_v1.blend --clobber
+
+      - name: Upload ATP City Part 1 QA Sheets
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-atp-city-part1
+          path: |
+            /tmp/atp1_out/atp_p1_golden_ring_vista_qa.png
+            /tmp/atp1_out/atp_p1_avenue_topdown_qa.png
+            /tmp/atp1_out/atp_p1_street_bus_park_qa.png
+            /tmp/atp1_out/atp_p1_summary.txt
+          retention-days: 7
