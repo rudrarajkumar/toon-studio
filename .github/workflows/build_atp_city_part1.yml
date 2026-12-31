@@ -1,4 +1,4 @@
-name: Build 1-to-1 A-Ta-Place Island City Part 1 V5 - Clean Sky Bowl, 3D Cel Clouds & Full GLB (Free CPU)
+name: Build 1-to-1 A-Ta-Place Island City Part 1 FINAL - Real Outlined Cars, Clean Ocean & Full GLB (Free CPU)
 
 on:
   workflow_dispatch:
@@ -23,41 +23,42 @@ jobs:
             tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
           fi
 
-      - name: Download ATP Props, Selected Skies & Hero V4 from Releases
+      - name: Download ATP Props, Kenney Car Kit, Selected Skies & Hero V4 from Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p /tmp/atp1_in /tmp/atp1_out
           gh release download atp-world-assets-v1 -D /tmp/atp1_in --clobber
+          gh release download assets-v1 -p "kenney_car_kit.zip" -D /tmp/atp1_in --clobber
           gh release download world-assets-v1 -p "atp_selected_3skies_2k.zip" -D /tmp/atp1_in --clobber
           gh release download library-v1 -p "hero_main_v4.blend" -D /tmp/atp1_in --clobber
           ls -lh /tmp/atp1_in
 
-      - name: Build Island City Part 1 V5 + Physical 3D Cel Clouds + Full City GLB
+      - name: Build Island City Part 1 FINAL + QA Renders + Full City GLB
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" \
-            "$HOME/blender/blender" --background --python v24/build_atp_city_part1_v5.py -- \
+            "$HOME/blender/blender" --background --python v24/build_atp_city_part1_final.py -- \
             /tmp/atp1_in /tmp/atp1_out
-          cat /tmp/atp1_out/atp_p1_v5_summary.txt
+          cat /tmp/atp1_out/atp_p1_final_summary.txt
           ls -lh /tmp/atp1_out
 
-      - name: Archive Island City Part 1 V5 Master (.blend + .glb) into Release library-v1
+      - name: Archive Final Part 1 Master (.blend + .glb) into Release library-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload library-v1 \
-            /tmp/atp1_out/stryga_atp_city_p1_v5.blend \
-            /tmp/atp1_out/stryga_atp_city_p1_v5.glb \
+            /tmp/atp1_out/stryga_atp_city_p1_final.blend \
+            /tmp/atp1_out/stryga_atp_city_p1_final.glb \
             --clobber
 
-      - name: Upload Part 1 V5 QA Sheets + Full Island City GLB
+      - name: Upload Part 1 FINAL QA Sheets + Full Island City GLB
         uses: actions/upload-artifact@v4
         with:
-          name: stryga-atp-city-part1-v5
+          name: stryga-atp-city-part1-final
           path: |
-            /tmp/atp1_out/atp_p1_v5_golden_ring_vista_qa.png
-            /tmp/atp1_out/atp_p1_v5_avenue_topdown_qa.png
-            /tmp/atp1_out/atp_p1_v5_island_clouds3d_qa.png
-            /tmp/atp1_out/stryga_atp_city_p1_v5.glb
-            /tmp/atp1_out/atp_p1_v5_summary.txt
+            /tmp/atp1_out/atp_p1_final_golden_ring_vista_qa.png
+            /tmp/atp1_out/atp_p1_final_avenue_topdown_qa.png
+            /tmp/atp1_out/atp_p1_final_vehicles_water_qa.png
+            /tmp/atp1_out/stryga_atp_city_p1_final.glb
+            /tmp/atp1_out/atp_p1_final_summary.txt
           retention-days: 7
