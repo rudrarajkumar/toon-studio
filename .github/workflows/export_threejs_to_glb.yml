@@ -33,7 +33,7 @@ jobs:
           npm --prefix threejs_poc install
           npx --prefix threejs_poc playwright install chromium
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends blender
+          sudo apt-get install -y blender python3-numpy
 
       - name: Export Three.js .js modules to .glb via GLTFExporter
         run: node scripts/export_threejs_to_glb.mjs

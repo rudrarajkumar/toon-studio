@@ -401,10 +401,8 @@ const report = await page.evaluate(async () => {
   await runTask('threejs_poc/face_engine_12fps.js', 'threejs_poc/face_engine_12fps.glb', async () => {
     const root = new THREE.Group(); root.name = 'face_engine_12fps_atlas';
     root.userData.calibration = face12Mod.FACE_CALIBRATION || {};
-    const exprs = Object.keys(face12Mod.EXPRESSIONS || {
-      neutral: 1, smug: 1, wide_panic: 1, shock: 1, cringe: 1, sparkle_joy: 1,
-      laugh: 1, skeptical: 1, sad_quiet: 1, relieved: 1, vis_A: 1, vis_O: 1
-    });
+    const locked12 = ['neutral', 'smug', 'wide_panic', 'shock', 'cringe', 'sparkle_joy', 'laugh', 'skeptical', 'sad_quiet', 'relieved', 'vis_A', 'vis_O'];
+    const exprs = Array.from(new Set([...locked12, ...Object.keys(face12Mod.EXPRESSIONS || {})]));
     for (let gIdx = 0; gIdx < 2; gIdx++) {
       const gender = gIdx === 0 ? 'male' : 'female';
       for (let i = 0; i < exprs.length; i++) {
@@ -519,12 +517,19 @@ const report = await page.evaluate(async () => {
     let idx = 0;
     root.traverse((o) => { if (!o.name) o.name = `node_${idx++}`; });
     const rig = animMod.resolveRig(heroRaw);
-    const clipNames = ['idle', 'walk', 'run', 'sprint', 'wave', 'jump', 'shock', 'panic', 'cheer', 'celebrate', 'talk', 'point', 'sit', 'punch', 'dodge', 'sad'];
+    const animSrc = await (await fetch('/anim_clips.js')).text();
+    const detected = [...animSrc.matchAll(/case\s+['"]([^'"]+)['"]\s*:/g)].map((m) => m[1]);
+    const clipNames = Array.from(new Set(detected.length ? detected : ['idle', 'walk', 'run', 'wave', 'jump', 'shock', 'panic', 'cheer', 'talk']));
     const animations = [];
     const fps = 24, frames = 48;
     const times = Array.from({ length: frames }, (_, f) => f / fps);
     const trackedNodes = new Set();
-    if (rig) Object.values(rig).forEach((v) => { if (v && v.isObject3D) trackedNodes.add(v); });
+    const collectNodes = (v) => {
+      if (!v) return;
+      if (v.isObject3D) { trackedNodes.add(v); return; }
+      if (typeof v === 'object') Object.values(v).forEach((sub) => { if (sub && sub.isObject3D) trackedNodes.add(sub); });
+    };
+    collectNodes(rig);
     trackedNodes.add(root);
 
     for (const cname of clipNames) {
@@ -546,8 +551,8 @@ const report = await page.evaluate(async () => {
           tracks.push(new THREE.VectorKeyframeTrack(`${n.name}.position`, times, posMap.get(n)));
           tracks.push(new THREE.QuaternionKeyframeTrack(`${n.name}.quaternion`, times, quatMap.get(n)));
         }
-        animations.push(new THREE.AnimationClip(cname, frames / fps, tracks));
-      } catch {}
+        if (tracks.length) animations.push(new THREE.AnimationClip(cname, frames / fps, tracks));
+      } catch (e) { root.userData['warn_' + cname] = String(e); }
     }
     root.userData.neutralPose = animMod.NEUTRAL_POSE || {};
     return { root, animations, notes: `${animations.length} baked 24fps AnimationClips` };
@@ -605,14 +610,22 @@ const report = await page.evaluate(async () => {
 
   // 13. lie60/lie60_driver.js -> lie60/lie60_driver.glb
   await runTask('threejs_poc/lie60/lie60_driver.js', 'threejs_poc/lie60/lie60_driver.glb', async () => {
-    const dummyScene = new THREE.Scene();
-    const alleyObj = { scene: dummyScene, group: dummyScene, root: dummyScene, sx: 1 };
+    const alleyObj = await scenesMod.buildAlleyScene();
+    const sceneRef = alleyObj.scene || extractObj3D(alleyObj);
+    const beforeSet = new Set(sceneRef.children);
     const drv = lieDriverMod.createLie60Driver({ alleySceneObj: alleyObj, renderViewWithInk: () => {}, width: 1280, height: 720 });
     const root = new THREE.Group(); root.name = 'lie60_courtyard_and_cast';
-    while (dummyScene.children.length) root.add(dummyScene.children[0]);
+    const added = sceneRef.children.filter((c) => !beforeSet.has(c));
+    for (const c of added) root.add(c);
     const extra = extractObj3D(drv);
-    if (extra && extra !== dummyScene) root.add(extra);
-    return { root, notes: 'lie60 courtyard dressing + cast' };
+    if (extra && extra !== sceneRef && !root.children.includes(extra)) root.add(extra);
+    if (countMeshes(root) === 0 && drv && drv.cast) {
+      Object.entries(drv.cast).forEach(([k, v]) => {
+        const o = extractObj3D(v);
+        if (o) { o.name = `cast_${k}`; root.add(o); }
+      });
+    }
+    return { root, notes: `lie60 courtyard + cast (${added.length} added groups)` };
   });
 
   return results;
