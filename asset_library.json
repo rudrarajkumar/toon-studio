@@ -158,9 +158,18 @@
   },
   "outfit_engine_v3": {
     "script": "v24/outfit_engine_v3.py",
-    "status": "active_replaced_v2",
+    "style": "lightweight_animated_toon_matching_hero_rubberhose_v1",
     "male_outfits": 8,
     "female_outfits": 8,
-    "hero_outfit": "hero_kei_v3 (grey fleece hoodie + KEI back/chest PNG + navy denim jeans + black/white high-top All-Stars)"
+    "shoulder_fix": "ball_and_socket_hermite_chest_to_arm01",
+    "poke_through_guard": "trimmed_covered_underbody"
+  },
+  "default_hero": {
+    "id": "hero_main_v3",
+    "glb": "hero_main_v3.glb",
+    "blend": "hero_main_v3.blend",
+    "face": "universal_male_base_clean_normal_face",
+    "hair": "locked_hero_white_cowlick",
+    "outfit": "smooth_lightweight_toon_grey_hoodie (backside KEI logo ONLY) + navy_jeans + black_white_hightop_allstars"
   }
 }

@@ -32,18 +32,22 @@ def world_bbox(objs):
     return mins, maxs
 
 # ==============================================================================
-# 1. REAL-FABRIC PROCEDURAL TEXTURE SYNTHESIZER (BAKED PNGs FOR BLENDER + GLB!)
+# 1. CLEAN LIGHTWEIGHT ANIMATED TOON MATERIALS (ZERO NOISE / ZERO STATIC!)
+#    Matches hero_rubberhose_v1.glb smooth matte stylized cartoon finish!
 # ==============================================================================
-TEX_CACHE = {}
-
-def save_rgba_np_png(arr, path):
-    h, w, _ = arr.shape
-    img = bpy.data.images.new("_tmp_tex", width=w, height=h, alpha=True)
-    img.pixels.foreach_set(np.clip(arr, 0.0, 1.0).astype(np.float32).ravel())
-    img.filepath_raw = path
-    img.file_format = 'PNG'
-    img.save()
-    bpy.data.images.remove(img)
+def make_toon_mat(name, rgb, roughness=0.82, specular=0.14, metallic=0.0, coat=0.0):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes["Principled BSDF"]
+    bsdf.inputs["Base Color"].default_value = (rgb[0], rgb[1], rgb[2], 1.0)
+    bsdf.inputs["Roughness"].default_value = roughness
+    bsdf.inputs["Metallic"].default_value = metallic
+    if "Specular IOR Level" in bsdf.inputs:
+        bsdf.inputs["Specular IOR Level"].default_value = specular
+    if coat > 0.0 and "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = coat
+        bsdf.inputs["Coat Roughness"].default_value = 0.25
+    return mat
 
 def load_rgba_np_png(path):
     img = bpy.data.images.load(path, check_existing=False)
@@ -52,7 +56,16 @@ def load_rgba_np_png(path):
     bpy.data.images.remove(img)
     return arr
 
-def resize_rgba_nearest_bilinear(src, out_h, out_w):
+def save_rgba_np_png(arr, path):
+    h, w, _ = arr.shape
+    img = bpy.data.images.new("_tmp_logo", width=w, height=h, alpha=True)
+    img.pixels.foreach_set(np.clip(arr, 0.0, 1.0).astype(np.float32).ravel())
+    img.filepath_raw = path
+    img.file_format = 'PNG'
+    img.save()
+    bpy.data.images.remove(img)
+
+def resize_rgba_bilinear(src, out_h, out_w):
     sh, sw, _ = src.shape
     ys = np.linspace(0, sh - 1, out_h)
     xs = np.linspace(0, sw - 1, out_w)
@@ -66,232 +79,71 @@ def resize_rgba_nearest_bilinear(src, out_h, out_w):
     bot = src[y1[:, None], x0[None, :]] * (1.0 - wx) + src[y1[:, None], x1[None, :]] * wx
     return top * (1.0 - wy) + bot * wy
 
-def make_fabric_maps(tex_dir, key, fabric_type, base_rgb, accent_rgb=None, size=512,
-                     stitch_rgb=None, kei_png=None, torso_circ=0.98, torso_h=0.52):
+def make_hero_back_kei_mat(name, base_rgb, kei_png, tex_dir, torso_circ, torso_h):
     """
-    Synthesizes real-fabric diffuse + bump PNG textures (packed into .blend and .glb):
-      - fleece:   heather marled cotton fleece knit + micro-pile grain (+ optional KEI logos!)
-      - denim:    45-deg indigo diagonal twill weave + whiskering fade + contrast topstitching
-      - wool:     fine diagonal worsted suiting weave
-      - satin:    smooth lustrous evening fabric with subtle directional sheen
-      - oxford:   crisp woven basket-weave dress shirt cotton
-      - rib_knit: chunky vertical ribbed sweater/cuff knit
-      - leather:  fine pebbled grain leather
-      - canvas:   duck-canvas weave for All-Star sneakers
-      - chino:    fine matte cotton twill
+    Pure smooth animated heather-grey toon material with ONLY the crisp BACKSIDE KEI LOGO!
+    - ZERO noise, ZERO bump map, ZERO chest logo, ZERO sleeve logo!
+    - Sleeves, hood, pocket & cuffs use a separate pure solid grey material so logo NEVER wraps onto them!
     """
-    cache_key = (key, fabric_type, tuple(round(c, 3) for c in base_rgb), size, bool(kei_png))
-    if cache_key in TEX_CACHE:
-        return TEX_CACHE[cache_key]
-
     os.makedirs(tex_dir, exist_ok=True)
-    diff_path = os.path.join(tex_dir, f"tex_{key}_diff.png")
-    bump_path = os.path.join(tex_dir, f"tex_{key}_bump.png")
-
-    rng = np.random.default_rng(abs(hash(cache_key)) % (2**31))
-    yy, xx = np.mgrid[0:size, 0:size].astype(np.float32)
-    u = xx / float(size)
-    v = yy / float(size)
-
-    base = np.array(base_rgb, dtype=np.float32)[None, None, :]
+    out_png = os.path.join(tex_dir, f"{name}_back_only.png")
+    size = 1024
     img = np.ones((size, size, 4), dtype=np.float32)
-    img[:, :, :3] = base
-    bump = np.full((size, size), 0.5, dtype=np.float32)
+    img[:, :, 0] = base_rgb[0]
+    img[:, :, 1] = base_rgb[1]
+    img[:, :, 2] = base_rgb[2]
 
-    if fabric_type == "fleece":
-        # Real Heather Cotton Fleece: multi-scale knitted loop grain + soft marled fibers!
-        fine = rng.normal(0.0, 0.032, (size, size)).astype(np.float32)
-        # Soft horizontal knit courses & vertical wales
-        wales = 0.018 * np.sin(xx * (2.0 * math.pi / 4.0))
-        courses = 0.014 * np.sin(yy * (2.0 * math.pi / 5.5))
-        # Subtle heather marl streaks (longer horizontally like spun cotton yarn)
-        marl_low = rng.normal(0.0, 0.038, (size // 2, size // 8)).astype(np.float32)
-        marl = np.repeat(np.repeat(marl_low, 2, axis=0), 8, axis=1)[:size, :size]
-        grain = fine + wales + courses + marl
-        # Subtle soft garment shading (slightly darker near bottom hem & side seams)
-        seam_shade = 1.0 - 0.05 * np.exp(-((u - 0.0) / 0.04) ** 2) - 0.05 * np.exp(-((u - 0.5) / 0.04) ** 2)
-        img[:, :, :3] = np.clip(base * seam_shade[:, :, None] + grain[:, :, None], 0.02, 0.98)
-        bump = np.clip(0.5 + (fine * 4.5 + wales * 5.0 + courses * 4.0), 0.0, 1.0)
-
-    elif fabric_type == "denim":
-        # Real 45-degree Indigo Denim Twill + white weft flecks + subtle thigh fade + ochre seams!
-        twill = np.sin((xx + yy) * (2.0 * math.pi / 4.2))
-        warp = np.sin(xx * (2.0 * math.pi / 3.0))
-        weft_fleck = (rng.random((size, size)) > 0.91).astype(np.float32) * 0.085
-        slub = rng.normal(0.0, 0.022, (size, size)).astype(np.float32)
-        # Subtle realistic denim wash fade along front/back center of leg
-        wash = 0.055 * np.exp(-((v - 0.55) / 0.30) ** 2) * (0.5 + 0.5 * np.cos(u * 4.0 * math.pi))
-        img[:, :, 0] = base[0, 0, 0] + twill * 0.018 + weft_fleck * 0.85 + slub + wash * 0.70
-        img[:, :, 1] = base[0, 0, 1] + twill * 0.022 + weft_fleck * 0.92 + slub + wash * 0.85
-        img[:, :, 2] = base[0, 0, 2] + twill * 0.032 + weft_fleck * 1.00 + slub + wash * 1.10
-        # Double golden-ochre denim topstitching along outer & inner seams!
-        st_col = np.array(stitch_rgb if stitch_rgb else (0.78, 0.56, 0.22), dtype=np.float32)
-        dash = (np.sin(yy * (2.0 * math.pi / 12.0)) > 0.0)
-        for seam_u in (0.015, 0.026, 0.495, 0.506):
-            mask = (np.abs(u - seam_u) < 0.004) & dash
-            img[mask, :3] = st_col
-        bump = np.clip(0.5 + twill * 0.22 + warp * 0.08 + slub * 3.0, 0.0, 1.0)
-
-    elif fabric_type == "wool":
-        # Fine diagonal worsted suiting wool (for Male Dress Suit & Coats)
-        diag = 0.015 * np.sin((xx * 1.2 + yy) * (2.0 * math.pi / 3.5))
-        micro = rng.normal(0.0, 0.012, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + (diag + micro)[:, :, None], 0.01, 0.98)
-        bump = np.clip(0.5 + diag * 6.0 + micro * 5.0, 0.0, 1.0)
-
-    elif fabric_type == "satin":
-        # Lustrous Party Suit / Evening Dress Satin with soft directional sheen
-        sheen = 0.045 * np.sin(u * 4.0 * math.pi + v * 1.5 * math.pi)
-        fine = rng.normal(0.0, 0.006, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + (sheen + fine)[:, :, None], 0.02, 0.99)
-        bump = np.clip(0.5 + fine * 3.0, 0.0, 1.0)
-
-    elif fabric_type == "oxford":
-        # Crisp Oxford Basket-Weave Cotton Shirt
-        bw = 0.016 * np.sin(xx * (2.0 * math.pi / 3.0)) * np.sin(yy * (2.0 * math.pi / 3.0))
-        micro = rng.normal(0.0, 0.009, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + (bw + micro)[:, :, None], 0.02, 0.99)
-        bump = np.clip(0.5 + bw * 8.0 + micro * 4.0, 0.0, 1.0)
-
-    elif fabric_type == "rib_knit":
-        # Vertical Ribbed Knit (sweaters, hoodie cuffs & waistband!)
-        rib = np.sin(xx * (2.0 * math.pi / 10.0))
-        loop = 0.014 * np.sin(yy * (2.0 * math.pi / 5.0))
-        micro = rng.normal(0.0, 0.015, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + (rib * 0.032 + loop + micro)[:, :, None], 0.01, 0.98)
-        bump = np.clip(0.5 + rib * 0.30 + loop * 4.0, 0.0, 1.0)
-
-    elif fabric_type == "canvas":
-        # Heavy Woven Duck Canvas (All-Star Sneakers!)
-        wx = np.sin(xx * (2.0 * math.pi / 3.2))
-        wy = np.sin(yy * (2.0 * math.pi / 3.2))
-        weave = 0.022 * (wx + wy) * 0.5
-        micro = rng.normal(0.0, 0.018, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + (weave + micro)[:, :, None], 0.01, 0.98)
-        bump = np.clip(0.5 + weave * 9.0 + micro * 4.0, 0.0, 1.0)
-
-    elif fabric_type == "leather":
-        # Fine Pebbled Leather (Dress Oxfords, Boots, Heels, Belts)
-        peb = 0.018 * np.sin(xx * 0.7) * np.cos(yy * 0.7) + rng.normal(0.0, 0.014, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + peb[:, :, None] * 0.65, 0.01, 0.98)
-        bump = np.clip(0.5 + peb * 5.0, 0.0, 1.0)
-
-    else:  # chino
-        tw = 0.014 * np.sin((xx + yy * 0.7) * (2.0 * math.pi / 4.0))
-        micro = rng.normal(0.0, 0.012, (size, size)).astype(np.float32)
-        img[:, :, :3] = np.clip(base + (tw + micro)[:, :, None], 0.01, 0.98)
-        bump = np.clip(0.5 + tw * 7.0 + micro * 4.0, 0.0, 1.0)
-
-    # Embed KEI Logo PNG directly onto Hero's Heather Grey Hoodie (LARGE on Back + SMALL on Left Chest Heart!)
     if kei_png and os.path.exists(kei_png):
         logo = load_rgba_np_png(kei_png)
-        # Auto-key white background ONLY if PNG has no transparency
+        # Key out pure white background if PNG wasn't already transparent
         if float(logo[:, :, 3].min()) > 0.95:
             corners = np.concatenate([logo[:4, :4, :3].reshape(-1, 3), logo[-4:, -4:, :3].reshape(-1, 3)], axis=0)
             if float(corners.mean()) > 0.90:
                 whiteness = np.minimum(np.minimum(logo[:, :, 0], logo[:, :, 1]), logo[:, :, 2])
                 logo[:, :, 3] = np.clip((0.95 - whiteness) * 8.0, 0.0, 1.0)
-        # Crop tight to non-transparent logo bounds so physical sizing is exact!
-        ys_nz, xs_nz = np.where(logo[:, :, 3] > 0.08)
+        ys_nz, xs_nz = np.where(logo[:, :, 3] > 0.06)
         if len(xs_nz) > 10:
             logo = logo[int(ys_nz.min()):int(ys_nz.max()) + 1, int(xs_nz.min()):int(xs_nz.max()) + 1, :]
         lh, lw, _ = logo.shape
         aspect = lw / float(max(lh, 1))
 
-        def stamp_logo(center_u, center_v, phys_h_m):
-            phys_w_m = phys_h_m * aspect
-            px_w = max(16, int((phys_w_m / torso_circ) * size))
-            px_h = max(16, int((phys_h_m / torso_h) * size))
-            res = resize_rgba_nearest_bilinear(logo, px_h, px_w)
-            cx = int(center_u * size)
-            cy = int(center_v * size)
-            x0 = max(0, cx - px_w // 2)
-            y0 = max(0, cy - px_h // 2)
-            x1 = min(size, x0 + px_w)
-            y1 = min(size, y0 + px_h)
-            sub = res[:(y1 - y0), :(x1 - x0), :]
-            alpha = sub[:, :, 3:4]
-            # Blend subtle 10% underlying cotton fleece grain into the printed ink so it looks real!
-            bg_patch = img[y0:y1, x0:x1, :3]
-            fleece_mod = np.clip(0.90 + 0.20 * (bg_patch.mean(axis=2, keepdims=True) / max(float(base.mean()), 0.1) - 0.5), 0.82, 1.08)
-            ink_rgb = np.clip(sub[:, :, :3] * fleece_mod, 0.0, 1.0)
-            img[y0:y1, x0:x1, :3] = ink_rgb * alpha + bg_patch * (1.0 - alpha)
-            slog(f"  [KEI LOGO STAMP] uv=({center_u:.3f},{center_v:.3f}) phys={phys_w_m*100:.1f}x{phys_h_m*100:.1f}cm px={px_w}x{px_h}")
+        # Back center ONLY (u=0.750, v=0.49 below teardrop hood, generous 23cm sharp print!)
+        phys_h = 0.230
+        phys_w = phys_h * aspect
+        px_w = max(32, int((phys_w / torso_circ) * size))
+        px_h = max(32, int((phys_h / torso_h) * size))
+        res = resize_rgba_bilinear(logo, px_h, px_w)
+        cx, cy = int(0.750 * size), int(0.490 * size)
+        x0, y0 = max(0, cx - px_w // 2), max(0, cy - px_h // 2)
+        x1, y1 = min(size, x0 + px_w), min(size, y0 + px_h)
+        sub = res[:(y1 - y0), :(x1 - x0), :]
+        alpha = sub[:, :, 3:4]
+        img[y0:y1, x0:x1, :3] = sub[:, :, :3] * alpha + img[y0:y1, x0:x1, :3] * (1.0 - alpha)
+        slog(f"  [HERO BACK KEI ONLY] uv=(0.750,0.490) phys={phys_w*100:.1f}x{phys_h*100:.1f}cm px={px_w}x{px_h}")
 
-        # 1) LARGE KEI Logo centered on BACK of hoodie (u=0.75 = center back, v=0.60 = upper-mid back)
-        stamp_logo(center_u=0.750, center_v=0.525, phys_h_m=0.215)
-        # 2) SMALLER KEI Logo on LEFT CHEST right over the heart (u=0.318 = left chest, v=0.73 = heart height)
-        stamp_logo(center_u=0.336, center_v=0.715, phys_h_m=0.066)
+    save_rgba_np_png(img, out_png)
 
-    bump_rgba = np.ones((size, size, 4), dtype=np.float32)
-    bump_rgba[:, :, 0] = bump
-    bump_rgba[:, :, 1] = bump
-    bump_rgba[:, :, 2] = bump
-
-    save_rgba_np_png(img, diff_path)
-    save_rgba_np_png(bump_rgba, bump_path)
-    TEX_CACHE[cache_key] = (diff_path, bump_path)
-    return diff_path, bump_path
-
-def make_fabric_material(name, tex_dir, fabric_type, base_rgb, roughness=0.82,
-                         bump_strength=0.22, coat=0.0, metallic=0.0,
-                         stitch_rgb=None, kei_png=None, size=512,
-                         torso_circ=0.98, torso_h=0.52):
-    diff_p, bump_p = make_fabric_maps(
-        tex_dir, name, fabric_type, base_rgb, size=size,
-        stitch_rgb=stitch_rgb, kei_png=kei_png, torso_circ=torso_circ, torso_h=torso_h
-    )
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
     out_n = nt.nodes.new("ShaderNodeOutputMaterial")
     bsdf = nt.nodes.new("ShaderNodeBsdfPrincipled")
-
     tex_d = nt.nodes.new("ShaderNodeTexImage")
-    img_d = bpy.data.images.load(diff_p, check_existing=False)
-    img_d.pack()
-    tex_d.image = img_d
-
-    tex_b = nt.nodes.new("ShaderNodeTexImage")
-    img_b = bpy.data.images.load(bump_p, check_existing=False)
-    img_b.colorspace_settings.name = 'Non-Color'
-    img_b.pack()
-    tex_b.image = img_b
-
-    bump_n = nt.nodes.new("ShaderNodeBump")
-    bump_n.inputs["Strength"].default_value = bump_strength
-    bump_n.inputs["Distance"].default_value = 0.004
-
-    bsdf.inputs["Roughness"].default_value = roughness
-    bsdf.inputs["Metallic"].default_value = metallic
+    im = bpy.data.images.load(out_png, check_existing=False)
+    im.pack()
+    tex_d.image = im
+    bsdf.inputs["Roughness"].default_value = 0.84
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.28 if fabric_type not in ("satin", "leather") else 0.55
-    if coat > 0.0 and "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = coat
-        bsdf.inputs["Coat Roughness"].default_value = 0.22
-
+        bsdf.inputs["Specular IOR Level"].default_value = 0.14
     nt.links.new(tex_d.outputs["Color"], bsdf.inputs["Base Color"])
-    nt.links.new(tex_b.outputs["Color"], bump_n.inputs["Height"])
-    nt.links.new(bump_n.outputs["Normal"], bsdf.inputs["Normal"])
     nt.links.new(bsdf.outputs["BSDF"], out_n.inputs["Surface"])
     return mat
 
-def make_solid_mat(name, rgba, roughness=0.55, metallic=0.0, coat=0.0):
-    mat = bpy.data.materials.new(name)
-    mat.use_nodes = True
-    bsdf = mat.node_tree.nodes["Principled BSDF"]
-    bsdf.inputs["Base Color"].default_value = rgba
-    bsdf.inputs["Roughness"].default_value = roughness
-    bsdf.inputs["Metallic"].default_value = metallic
-    if coat > 0.0 and "Coat Weight" in bsdf.inputs:
-        bsdf.inputs["Coat Weight"].default_value = coat
-    return mat
-
 # ==============================================================================
-# 2. SEAMLESS UV-MAPPED GARMENT GEOMETRY BUILDERS (REAL CLOTHING SILHOUETTES!)
+# 2. CLEAN ROUNDED TOON GARMENT GEOMETRY (MATCHING hero_rubberhose_v1.glb!)
 # ==============================================================================
-def create_outline_shell(base_obj, outline_mat, thickness=0.0055):
+def create_outline_shell(base_obj, outline_mat, thickness=0.0052):
     me = base_obj.data.copy()
     me.name = f"{base_obj.name}_OutlineMesh"
     bm = bmesh.new()
@@ -310,13 +162,11 @@ def create_outline_shell(base_obj, outline_mat, thickness=0.0055):
     bpy.context.collection.objects.link(out_obj)
     return out_obj
 
-def make_uv_torso_garment(name, profile_rings, segs_u=36, mat=None, cap_bot=False, cap_top=False,
-                          front_opening_width=0.0):
+def make_uv_torso_garment(name, profile_rings, segs_u=36, mat=None, cap_bot=True, cap_top=True,
+                          v_neck_depth=0.0, v_neck_half_u=0.0):
     """
-    Revolved garment with SEAM AT CHARACTER RIGHT SIDE (a=-pi/2) so:
-      u=0.25 = FRONT CENTER (-Y), u=0.318 = LEFT CHEST HEART (+X, -Y),
-      u=0.75 = BACK CENTER (+Y), BOTH reading left-to-right with ZERO UV distortion!
-    profile_rings = [(rx, ry, z, y_shift), ...]
+    Smooth rounded pill/capsule torso garment matching hero_rubberhose_v1.glb!
+    Optional V-neck cutout strictly on upper front chest (never slicing full torso -> zero poke-through!).
     """
     me = bpy.data.meshes.new(f"{name}_Mesh")
     bm = bmesh.new()
@@ -327,22 +177,25 @@ def make_uv_torso_garment(name, profile_rings, segs_u=36, mat=None, cap_bot=Fals
     for r_i, ring_spec in enumerate(profile_rings):
         rx, ry, z = ring_spec[0], ring_spec[1], ring_spec[2]
         y_off = ring_spec[3] if len(ring_spec) > 3 else 0.0
+        v_coord = r_i / float(max(n_rings - 1, 1))
         row = []
         for i in range(segs_u + 1):
             u = i / float(segs_u)
             a = -0.5 * math.pi + 2.0 * math.pi * u
             x = rx * math.sin(a)
             y = -ry * math.cos(a) + y_off
-            # Optional open-front blazer/jacket V-cut at front center (u ~ 0.25)
-            row.append((bm.verts.new((x, y, z)), u, r_i / float(max(n_rings - 1, 1))))
+            row.append((bm.verts.new((x, y, z)), u, v_coord))
         grid.append(row)
 
     for r_i in range(n_rings - 1):
         ra, rb = grid[r_i], grid[r_i + 1]
+        v_mid = 0.5 * (ra[0][2] + rb[0][2])
         for i in range(segs_u):
             u_mid = 0.5 * (ra[i][1] + ra[i + 1][1])
-            if front_opening_width > 0.0 and abs(u_mid - 0.25) < front_opening_width:
-                continue
+            if v_neck_depth > 0.0 and v_mid > (1.0 - v_neck_depth):
+                frac = (v_mid - (1.0 - v_neck_depth)) / v_neck_depth
+                if abs(u_mid - 0.25) < (v_neck_half_u * frac):
+                    continue
             v00, u00, v_0 = ra[i]
             v10, u10, _   = ra[i + 1]
             v11, u11, v_1 = rb[i + 1]
@@ -353,7 +206,7 @@ def make_uv_torso_garment(name, profile_rings, segs_u=36, mat=None, cap_bot=Fals
             f.loops[2][uv_layer].uv = (u11, v_1)
             f.loops[3][uv_layer].uv = (u01, v_1)
 
-    if cap_bot and front_opening_width == 0.0:
+    if cap_bot:
         z0 = profile_rings[0][2]
         y0 = profile_rings[0][3] if len(profile_rings[0]) > 3 else 0.0
         bot_v = bm.verts.new((0.0, y0, z0))
@@ -363,7 +216,7 @@ def make_uv_torso_garment(name, profile_rings, segs_u=36, mat=None, cap_bot=Fals
             for lp in f.loops:
                 lp[uv_layer].uv = (0.05, 0.02)
 
-    if cap_top and front_opening_width == 0.0:
+    if cap_top and v_neck_depth == 0.0:
         z1 = profile_rings[-1][2]
         y1 = profile_rings[-1][3] if len(profile_rings[-1]) > 3 else 0.0
         top_v = bm.verts.new((0.0, y1, z1))
@@ -383,9 +236,8 @@ def make_uv_torso_garment(name, profile_rings, segs_u=36, mat=None, cap_bot=Fals
     bpy.context.collection.objects.link(obj)
     return obj
 
-def make_uv_tube_garment(name, p_start, p_end, r_start, r_end, rings_len=20, segs_u=22,
-                         mat=None, uv_scale_v=1.5, cap_start=True, cap_end=False):
-    """UV-mapped sleeve or pant-leg tube with seamless outer/inner seam UV layout."""
+def make_smooth_tube(name, p_start, p_end, r_start, r_end, rings_len=20, segs_u=22,
+                     mat=None, cap_start_dome=True, cap_end_dome=False):
     axis = p_end - p_start
     length = max(axis.length, 1e-4)
     z_dir = axis.normalized()
@@ -397,43 +249,45 @@ def make_uv_tube_garment(name, p_start, p_end, r_start, r_end, rings_len=20, seg
 
     me = bpy.data.meshes.new(f"{name}_Mesh")
     bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
+    rings = []
 
-    grid = []
+    if cap_start_dome:
+        bot_v = bm.verts.new(to_w(0, 0, -r_start))
+        for c in range(1, 5):
+            phi = -0.5 * math.pi + (0.5 * math.pi) * (c / 5.0)
+            rr, zz = r_start * math.cos(phi), r_start * math.sin(phi)
+            rings.append([bm.verts.new(to_w(rr * math.cos(2 * math.pi * i / segs_u),
+                                            rr * math.sin(2 * math.pi * i / segs_u), zz))
+                          for i in range(segs_u)])
     for k in range(rings_len + 1):
         t = k / float(rings_len)
         rr = r_start * (1.0 - t) + r_end * t
         zz = length * t
-        row = []
-        for i in range(segs_u + 1):
-            u = i / float(segs_u)
-            a = 2.0 * math.pi * u
-            row.append((bm.verts.new(to_w(rr * math.cos(a), rr * math.sin(a), zz)), u, t * uv_scale_v))
-        grid.append(row)
+        rings.append([bm.verts.new(to_w(rr * math.cos(2 * math.pi * i / segs_u),
+                                        rr * math.sin(2 * math.pi * i / segs_u), zz))
+                      for i in range(segs_u)])
+    if cap_end_dome:
+        for c in range(1, 5):
+            phi = (0.5 * math.pi) * (c / 5.0)
+            rr, zz = r_end * math.cos(phi), length + r_end * math.sin(phi)
+            rings.append([bm.verts.new(to_w(rr * math.cos(2 * math.pi * i / segs_u),
+                                            rr * math.sin(2 * math.pi * i / segs_u), zz))
+                          for i in range(segs_u)])
+        top_v = bm.verts.new(to_w(0, 0, length + r_end))
 
-    for k in range(rings_len):
-        ra, rb = grid[k], grid[k + 1]
+    if cap_start_dome:
+        r0 = rings[0]
         for i in range(segs_u):
-            f = bm.faces.new((ra[i][0], ra[i + 1][0], rb[i + 1][0], rb[i][0]))
-            f.loops[0][uv_layer].uv = (ra[i][1], ra[i][2])
-            f.loops[1][uv_layer].uv = (ra[i + 1][1], ra[i + 1][2])
-            f.loops[2][uv_layer].uv = (rb[i + 1][1], rb[i + 1][2])
-            f.loops[3][uv_layer].uv = (rb[i][1], rb[i][2])
-
-    if cap_start:
-        c0 = bm.verts.new(to_w(0, 0, -r_start * 0.45))
-        r0 = grid[0]
+            bm.faces.new((bot_v, r0[(i + 1) % segs_u], r0[i]))
+    for k in range(len(rings) - 1):
+        ra, rb = rings[k], rings[k + 1]
         for i in range(segs_u):
-            f = bm.faces.new((c0, r0[i + 1][0], r0[i][0]))
-            for lp in f.loops:
-                lp[uv_layer].uv = (0.5, 0.0)
-    if cap_end:
-        c1 = bm.verts.new(to_w(0, 0, length + r_end * 0.25))
-        rl = grid[-1]
+            ni = (i + 1) % segs_u
+            bm.faces.new((ra[i], ra[ni], rb[ni], rb[i]))
+    if cap_end_dome:
+        rl = rings[-1]
         for i in range(segs_u):
-            f = bm.faces.new((c1, rl[i][0], rl[i + 1][0]))
-            for lp in f.loops:
-                lp[uv_layer].uv = (0.5, 1.0)
+            bm.faces.new((top_v, rl[i], rl[(i + 1) % segs_u]))
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(me)
@@ -445,7 +299,76 @@ def make_uv_tube_garment(name, p_start, p_end, r_start, r_end, rings_len=20, seg
     bpy.context.collection.objects.link(obj)
     return obj
 
-def make_box_uv(name, center, half_size, mat, rot_euler=(0, 0, 0), bevel_w=0.004):
+def make_curved_pocket(name, rx, ry, z_bot, z_top, mat):
+    """Sleek contoured kangaroo pocket hugging the front curve of the hoodie (NOT a flat brick!)."""
+    me = bpy.data.meshes.new(f"{name}_Mesh")
+    bm = bmesh.new()
+    rows = 7
+    cols = 12
+    grid_out, grid_in = [], []
+    for r in range(rows):
+        tv = r / float(rows - 1)
+        z = z_bot + (z_top - z_bot) * tv
+        # Classic trapezoidal kangaroo pocket (wider at bottom, sloped side entries!)
+        ang_span = math.radians(40.0 * (1.0 - 0.30 * tv))
+        thick = 0.016 * math.sin(tv * math.pi * 0.85 + 0.15)
+        ro, ri = [], []
+        for c in range(cols):
+            tu = c / float(cols - 1)
+            a = -ang_span + 2.0 * ang_span * tu
+            edge_fade = math.sin(tu * math.pi)
+            r_x_in = rx * 1.00
+            r_y_in = ry * 1.00
+            r_x_out = rx + thick * edge_fade
+            r_y_out = ry + thick * edge_fade
+            ri.append(bm.verts.new((r_x_in * math.sin(a), -r_y_in * math.cos(a), z)))
+            ro.append(bm.verts.new((r_x_out * math.sin(a), -r_y_out * math.cos(a), z)))
+        grid_in.append(ri)
+        grid_out.append(ro)
+    for r in range(rows - 1):
+        for c in range(cols - 1):
+            bm.faces.new((grid_out[r][c], grid_out[r][c+1], grid_out[r+1][c+1], grid_out[r+1][c]))
+            bm.faces.new((grid_in[r][c+1], grid_in[r][c], grid_in[r+1][c], grid_in[r+1][c+1]))
+    # Stitch perimeter cleanly
+    for c in range(cols - 1):
+        bm.faces.new((grid_in[0][c], grid_in[0][c+1], grid_out[0][c+1], grid_out[0][c]))
+        bm.faces.new((grid_out[-1][c], grid_out[-1][c+1], grid_in[-1][c+1], grid_in[-1][c]))
+    for r in range(rows - 1):
+        bm.faces.new((grid_out[r][0], grid_out[r+1][0], grid_in[r+1][0], grid_in[r][0]))
+        bm.faces.new((grid_in[r][-1], grid_in[r+1][-1], grid_out[r+1][-1], grid_out[r][-1]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    set_smooth_shading(me)
+    me.materials.append(mat)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+def make_plump_teardrop_hood(name, z_chest, rx, ry, mat):
+    """Smooth plump rounded cartoon hood behind neck matching hero_rubberhose_v1.glb!"""
+    me = bpy.data.meshes.new(f"{name}_Mesh")
+    bm = bmesh.new()
+    bmesh.ops.create_uvsphere(bm, u_segments=26, v_segments=18, radius=1.0)
+    cx, cy, cz = 0.0, ry * 0.92, z_chest - 0.015
+    for v in bm.verts:
+        x = v.co.x * (rx * 0.72)
+        y = v.co.y * (ry * 0.88)
+        z = v.co.z * 0.095
+        # Soft teardrop droop toward bottom-back
+        if v.co.z < 0:
+            y += (-v.co.z) * 0.025
+        v.co = Vector((cx + x, cy + y, cz + z))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.to_mesh(me)
+    bm.free()
+    set_smooth_shading(me)
+    me.materials.append(mat)
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    return obj
+
+def make_pill_box(name, center, half_size, mat, rot_euler=(0, 0, 0), bevel_w=0.004):
     me = bpy.data.meshes.new(f"{name}_Mesh")
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=2.0)
@@ -454,12 +377,7 @@ def make_box_uv(name, center, half_size, mat, rot_euler=(0, 0, 0), bevel_w=0.004
     if bevel_w > 0:
         bmesh.ops.bevel(bm, geom=bm.edges[:], offset=bevel_w, segments=2, affect='EDGES')
     rot_m = Euler(rot_euler, 'XYZ').to_matrix().to_4x4()
-    trans_m = Matrix.Translation(center)
-    bmesh.ops.transform(bm, matrix=trans_m @ rot_m, verts=bm.verts)
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    for f in bm.faces:
-        for lp in f.loops:
-            lp[uv_layer].uv = (0.5 + lp.vert.co.x * 2.0, 0.5 + lp.vert.co.z * 2.0)
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(center) @ rot_m, verts=bm.verts)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(me)
     bm.free()
@@ -471,71 +389,46 @@ def make_box_uv(name, center, half_size, mat, rot_euler=(0, 0, 0), bevel_w=0.004
     return obj
 
 # ==============================================================================
-# 3. REALISTIC SCULPTED SHOE LIBRARY (ALL-STAR HIGH-TOPS, OXFORDS, HEELS, BOOTS)
+# 3. CLEAN ANIMATED TOON SHOES (ALL-STAR HIGH-TOPS, OXFORDS, HEELS, BOOTS, SNEAKERS)
 # ==============================================================================
-def build_shoe_pair(prefix, style, metrics, tex_dir, primary_rgb, accent_rgb, outline_mat):
-    """
-    Styles:
-      - 'allstar_hightop': Black & White Converse All-Star High-Top (canvas shaft, white rubber
-                           toe cap, white foxing midsole + black pinstripe, white laces, eyelets, ankle patch!)
-      - 'dress_oxford':    Sleek polished leather dress Oxford shoe with stacked heel & sole
-      - 'party_heel':      Sculpted pointed-toe dress pump / stiletto heel for female party suit & dresses
-      - 'sneaker':         Modern court / athletic sneaker with chunky white midsole & laces
-      - 'boot':            Tailored ankle / Chelsea leather boot with stacked heel
-      - 'loafer':          Smart leather/suede slip-on loafer with gold bar accent
-    """
+def build_shoe_pair(prefix, style, metrics, primary_rgb, accent_rgb, outline_mat):
     objs = []
-    out_t = 0.0038
+    out_t = 0.0040
     leg_r = metrics["leg_r"]
 
-    mat_sole_dark = make_solid_mat(f"{prefix}_SoleDark", (0.05, 0.05, 0.06, 1.0), roughness=0.78)
-    mat_white_rub = make_solid_mat(f"{prefix}_WhiteRubber", (0.95, 0.95, 0.96, 1.0), roughness=0.45)
-    mat_stripe_blk = make_solid_mat(f"{prefix}_FoxStripe", (0.03, 0.03, 0.04, 1.0), roughness=0.55)
-    mat_metal = make_solid_mat(f"{prefix}_Eyelet", (0.78, 0.80, 0.84, 1.0), roughness=0.25, metallic=0.88)
-    mat_gold = make_solid_mat(f"{prefix}_Gold", (0.86, 0.68, 0.24, 1.0), roughness=0.25, metallic=0.88)
-
-    if style == "allstar_hightop":
-        mat_upper = make_fabric_material(f"{prefix}_Canvas", tex_dir, "canvas", primary_rgb, roughness=0.86, bump_strength=0.30)
-        mat_lace = make_fabric_material(f"{prefix}_Lace", tex_dir, "oxford", accent_rgb, roughness=0.88, bump_strength=0.15, size=256)
-    elif style in ("dress_oxford", "party_heel", "boot", "loafer"):
-        mat_upper = make_fabric_material(f"{prefix}_Leather", tex_dir, "leather", primary_rgb,
-                                         roughness=0.28 if style in ("dress_oxford", "party_heel") else 0.48,
-                                         bump_strength=0.14, coat=0.45 if style in ("dress_oxford", "party_heel") else 0.15)
-        mat_lace = mat_sole_dark
-    else:  # sneaker
-        mat_upper = make_fabric_material(f"{prefix}_SnkUpper", tex_dir, "leather", primary_rgb, roughness=0.52, bump_strength=0.18)
-        mat_lace = make_solid_mat(f"{prefix}_SnkAccent", (*accent_rgb, 1.0), roughness=0.55)
+    mat_upper = make_toon_mat(f"{prefix}_ShoeUpper", primary_rgb,
+                              roughness=(0.35 if style in ("dress_oxford", "party_heel") else 0.78),
+                              coat=(0.35 if style in ("dress_oxford", "party_heel") else 0.0))
+    mat_white = make_toon_mat(f"{prefix}_ShoeWhite", (0.96, 0.96, 0.97), roughness=0.58)
+    mat_black = make_toon_mat(f"{prefix}_ShoeDark", (0.04, 0.04, 0.06), roughness=0.65)
+    mat_accent = make_toon_mat(f"{prefix}_ShoeAccent", accent_rgb, roughness=0.72)
+    mat_gold = make_toon_mat(f"{prefix}_ShoeGold", (0.88, 0.70, 0.24), roughness=0.28, metallic=0.85)
+    mat_silver = make_toon_mat(f"{prefix}_ShoeSilver", (0.80, 0.82, 0.86), roughness=0.28, metallic=0.85)
 
     for side, an_k, sign in (("L", "an_l", 1.0), ("R", "an_r", -1.0)):
         an = metrics[an_k]
         cx, cy = an.x, an.y
-        fw = leg_r * 1.24     # ~0.075m half-width
-        fl = leg_r * 2.28     # ~0.138m half-length (~27cm sneaker length on 1.74m body!)
+        fw = leg_r * 1.24
+        fl = leg_r * 2.26
         foot_cy = cy - fl * 0.34
 
-        def build_shoe_shell(sname, z_bot, z_top, w_scale, l_scale, y_shift, mat_use, round_top=True, flat_bot=True):
+        def make_shell(sname, z_bot, z_top, ws, ls, y_sh, mat_use, round_top=True):
             me = bpy.data.meshes.new(f"{sname}_Mesh")
             bm = bmesh.new()
-            uv_layer = bm.loops.layers.uv.new("UVMap")
             bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=16, radius=1.0)
             fh = z_top - z_bot
             for v in bm.verts:
-                x = v.co.x * (fw * w_scale) + cx
-                # Gently taper toe box toward front (-Y)
-                toe_taper = 0.88 if v.co.y < -0.3 else 1.0
-                x = cx + (x - cx) * toe_taper
-                y = v.co.y * (fl * l_scale) + foot_cy + y_shift
+                toe_t = 0.88 if v.co.y < -0.3 else 1.0
+                x = cx + v.co.x * (fw * ws) * toe_t
+                y = foot_cy + y_sh + v.co.y * (fl * ls)
                 zn = v.co.z
-                if flat_bot and zn < 0:
-                    z = z_bot + (1.0 + zn) * (fh * 0.20)
+                if zn < 0:
+                    z = z_bot + (1.0 + zn) * (fh * 0.18)
                 elif not round_top and zn > 0.35:
                     z = z_top
                 else:
-                    z = z_bot + (0.5 * (zn + 1.0)) * fh
+                    z = z_bot + 0.5 * (zn + 1.0) * fh
                 v.co = Vector((x, y, max(z_bot, z)))
-            for f in bm.faces:
-                for lp in f.loops:
-                    lp[uv_layer].uv = (0.5 + (lp.vert.co.x - cx) * 4.5, 0.5 + (lp.vert.co.y - foot_cy) * 3.5)
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
             bm.to_mesh(me)
             bm.free()
@@ -546,126 +439,137 @@ def build_shoe_pair(prefix, style, metrics, tex_dir, primary_rgb, accent_rgb, ou
             return obj
 
         if style == "allstar_hightop":
-            # 1) Dark rubber outsole (Z=0.000..0.012)
-            outsole = build_shoe_shell(f"Cloth_Foot_{side}_Outsole", 0.000, 0.012, 1.03, 1.02, 0.0, mat_sole_dark, round_top=False)
-            # 2) Signature thick WHITE vulcanized foxing midsole (Z=0.009..0.042)
-            midsole = build_shoe_shell(f"Cloth_Foot_{side}_Foxing", 0.009, 0.042, 1.02, 1.01, 0.0, mat_white_rub, round_top=False)
-            # 3) Signature crisp BLACK pinstripe line wrapping the white foxing!
-            pinstripe = build_shoe_shell(f"Cloth_Foot_{side}_Stripe", 0.032, 0.037, 1.035, 1.022, 0.0, mat_stripe_blk, round_top=False)
-            # 4) Black woven canvas vamp/upper body
-            vamp = build_shoe_shell(f"Cloth_Foot_{side}_Vamp", 0.034, 0.118, 0.96, 0.94, 0.008, mat_upper, round_top=True)
-            # 5) Iconic rounded WHITE rubber toe cap at front of shoe!
-            toecap = build_shoe_shell(f"Cloth_Foot_{side}_ToeCap", 0.032, 0.092, 0.84, 0.40, -fl * 0.62, mat_white_rub, round_top=True)
-            # 6) High-top black woven canvas ankle shaft rising cleanly to Z=0.195m!
-            shaft = make_uv_tube_garment(
+            # Clean iconic Black & White High-Top All-Stars in crisp cartoon style!
+            outsole = make_shell(f"Cloth_Foot_{side}_Outsole", 0.000, 0.011, 1.03, 1.02, 0.0, mat_black, round_top=False)
+            foxing  = make_shell(f"Cloth_Foot_{side}_Foxing",  0.008, 0.040, 1.02, 1.01, 0.0, mat_white, round_top=False)
+            stripe  = make_shell(f"Cloth_Foot_{side}_Stripe",  0.031, 0.036, 1.035, 1.022, 0.0, mat_black, round_top=False)
+            vamp    = make_shell(f"Cloth_Foot_{side}_Vamp",    0.033, 0.114, 0.96, 0.94, 0.008, mat_upper, round_top=True)
+            toecap  = make_shell(f"Cloth_Foot_{side}_ToeCap",  0.031, 0.088, 0.84, 0.40, -fl * 0.62, mat_white, round_top=True)
+            shaft   = make_smooth_tube(
                 f"Cloth_Foot_{side}_HiTopShaft",
-                Vector((cx, cy + 0.004, 0.075)),
-                Vector((cx, cy + 0.002, 0.192)),
-                leg_r * 1.08, leg_r * 1.02,
-                rings_len=10, segs_u=22, mat=mat_upper, uv_scale_v=1.2, cap_start=False, cap_end=False
+                Vector((cx, cy + 0.003, 0.072)), Vector((cx, cy + 0.002, 0.188)),
+                leg_r * 1.06, leg_r * 1.00, rings_len=8, segs_u=22, mat=mat_upper,
+                cap_start_dome=False, cap_end_dome=False
             )
-            # 7) White canvas tongue tucked along front of high-top shaft
-            tongue = make_box_uv(
+            tongue = make_pill_box(
                 f"Cloth_Foot_{side}_Tongue",
-                Vector((cx, cy - leg_r * 1.02, 0.145)),
-                (0.024, 0.010, 0.058), mat_lace, rot_euler=(math.radians(-12), 0, 0), bevel_w=0.004
+                Vector((cx, cy - leg_r * 1.01, 0.140)), (0.022, 0.009, 0.055),
+                mat_white, rot_euler=(math.radians(-10), 0, 0), bevel_w=0.004
             )
-            # 8) 6 Criss-Cross WHITE Laces + Metallic Eyelets down vamp & high-top collar!
-            lace_objs = []
-            lace_coords = [
-                (foot_cy - fl * 0.28, 0.104, 0.030),
-                (foot_cy - fl * 0.12, 0.114, 0.032),
-                (cy - leg_r * 1.02,   0.130, 0.030),
-                (cy - leg_r * 1.04,   0.148, 0.029),
-                (cy - leg_r * 1.04,   0.166, 0.028),
-                (cy - leg_r * 1.03,   0.182, 0.027),
-            ]
-            for li, (ly, lz, lw) in enumerate(lace_coords):
-                lace_objs.append(make_box_uv(
-                    f"Cloth_Foot_{side}_Lace_{li}",
-                    Vector((cx, ly, lz)), (lw, 0.0055, 0.0045), mat_lace, bevel_w=0.002
-                ))
-                for esign in (-1.0, 1.0):
-                    lace_objs.append(make_box_uv(
-                        f"Cloth_Foot_{side}_Eye_{li}_{int(esign+2)}",
-                        Vector((cx + esign * (lw + 0.003), ly + 0.002, lz)),
-                        (0.004, 0.004, 0.004), mat_metal, bevel_w=0.0015
-                    ))
-            # 9) Iconic Circular White All-Star Ankle Patch on inner (medial) ankle!
-            patch = make_box_uv(
-                f"Cloth_Foot_{side}_StarPatch",
-                Vector((cx - sign * (leg_r * 1.05), cy + 0.005, 0.152)),
-                (0.004, 0.020, 0.020), mat_white_rub, bevel_w=0.003
+            laces = []
+            for li, (ly, lz, lw) in enumerate([
+                (foot_cy - fl * 0.28, 0.100, 0.029),
+                (foot_cy - fl * 0.11, 0.110, 0.031),
+                (cy - leg_r * 1.01,   0.128, 0.028),
+                (cy - leg_r * 1.03,   0.148, 0.027),
+                (cy - leg_r * 1.02,   0.168, 0.026),
+            ]):
+                laces.append(make_pill_box(f"Cloth_Foot_{side}_Lace_{li}", Vector((cx, ly, lz)), (lw, 0.005, 0.004), mat_white, bevel_w=0.002))
+                for es in (-1.0, 1.0):
+                    laces.append(make_pill_box(f"Cloth_Foot_{side}_Eye_{li}_{int(es+2)}", Vector((cx + es * (lw + 0.002), ly + 0.002, lz)), (0.0035, 0.0035, 0.0035), mat_silver, bevel_w=0.001))
+            # Iconic Circular White Ankle Patch on inner ankle
+            patch = make_smooth_tube(
+                f"Cloth_Foot_{side}_AnklePatch",
+                Vector((cx - sign * (leg_r * 1.00), cy + 0.004, 0.148)),
+                Vector((cx - sign * (leg_r * 1.07), cy + 0.004, 0.148)),
+                0.021, 0.021, rings_len=1, segs_u=18, mat=mat_white, cap_start_dome=False, cap_end_dome=True
             )
-            patch_star = make_box_uv(
-                f"Cloth_Foot_{side}_StarDot",
-                Vector((cx - sign * (leg_r * 1.08), cy + 0.005, 0.152)),
-                (0.002, 0.008, 0.008), mat_stripe_blk, rot_euler=(math.radians(45), 0, 0), bevel_w=0.001
+            dot = make_smooth_tube(
+                f"Cloth_Foot_{side}_PatchStar",
+                Vector((cx - sign * (leg_r * 1.07), cy + 0.004, 0.148)),
+                Vector((cx - sign * (leg_r * 1.095), cy + 0.004, 0.148)),
+                0.008, 0.008, rings_len=1, segs_u=10, mat=mat_black, cap_start_dome=False, cap_end_dome=True
             )
-            parts = [outsole, midsole, pinstripe, vamp, toecap, shaft, tongue, patch, patch_star] + lace_objs
-            objs.extend(parts)
-            objs.append(create_outline_shell(midsole, outline_mat, out_t))
-            objs.append(create_outline_shell(vamp, outline_mat, out_t))
-            objs.append(create_outline_shell(shaft, outline_mat, out_t))
-
-        elif style == "party_heel":
-            # Elegant Female Pointed-Toe Dress Pump with Sculpted Stiletto Heel
-            sole = build_shoe_shell(f"Cloth_Foot_{side}_PumpSole", 0.000, 0.014, 0.84, 0.86, -0.012, mat_sole_dark, round_top=False)
-            vamp = build_shoe_shell(f"Cloth_Foot_{side}_PumpUpper", 0.012, 0.072, 0.84, 0.84, -0.010, mat_upper, round_top=True)
-            heel = make_box_uv(f"Cloth_Foot_{side}_Stiletto",
-                               Vector((cx, cy + 0.032, 0.034)), (0.011, 0.012, 0.034), mat_gold, bevel_w=0.003)
-            strap = make_uv_tube_garment(
-                f"Cloth_Foot_{side}_AnkleStrap",
-                Vector((cx, cy, 0.095)), Vector((cx, cy, 0.114)),
-                leg_r * 0.90, leg_r * 0.90, rings_len=4, segs_u=18, mat=mat_gold
-            )
-            objs.extend([sole, vamp, heel, strap, create_outline_shell(vamp, outline_mat, out_t * 0.85)])
-
-        elif style == "dress_oxford":
-            sole = build_shoe_shell(f"Cloth_Foot_{side}_OxSole", 0.000, 0.022, 0.96, 1.00, 0.0, mat_sole_dark, round_top=False)
-            heel = make_box_uv(f"Cloth_Foot_{side}_OxHeel",
-                               Vector((cx, cy + 0.034, 0.016)), (fw * 0.84, 0.038, 0.016), mat_sole_dark, bevel_w=0.003)
-            vamp = build_shoe_shell(f"Cloth_Foot_{side}_OxUpper", 0.018, 0.105, 0.94, 0.97, 0.0, mat_upper, round_top=True)
-            objs.extend([sole, heel, vamp, create_outline_shell(vamp, outline_mat, out_t)])
-
-        elif style == "boot":
-            sole = build_shoe_shell(f"Cloth_Foot_{side}_BootSole", 0.000, 0.028, 1.00, 1.00, 0.0, mat_sole_dark, round_top=False)
-            vamp = build_shoe_shell(f"Cloth_Foot_{side}_BootUpper", 0.022, 0.110, 0.97, 0.96, 0.005, mat_upper, round_top=True)
-            shaft = make_uv_tube_garment(
-                f"Cloth_Foot_{side}_BootShaft",
-                Vector((cx, cy, 0.078)), Vector((cx, cy, 0.215)),
-                leg_r * 1.12, leg_r * 1.08, rings_len=8, segs_u=20, mat=mat_upper
-            )
-            objs.extend([sole, vamp, shaft,
+            objs.extend([outsole, foxing, stripe, vamp, toecap, shaft, tongue, patch, dot] + laces)
+            objs.extend([create_outline_shell(foxing, outline_mat, out_t),
                          create_outline_shell(vamp, outline_mat, out_t),
                          create_outline_shell(shaft, outline_mat, out_t)])
 
+        elif style == "party_heel":
+            sole  = make_shell(f"Cloth_Foot_{side}_PumpSole", 0.000, 0.014, 0.84, 0.86, -0.012, mat_black, round_top=False)
+            vamp  = make_shell(f"Cloth_Foot_{side}_PumpUpper", 0.012, 0.070, 0.84, 0.84, -0.010, mat_upper, round_top=True)
+            heel  = make_pill_box(f"Cloth_Foot_{side}_Heel", Vector((cx, cy + 0.032, 0.034)), (0.010, 0.011, 0.034), mat_gold, bevel_w=0.003)
+            strap = make_smooth_tube(f"Cloth_Foot_{side}_Strap", Vector((cx, cy, 0.092)), Vector((cx, cy, 0.110)), leg_r * 0.88, leg_r * 0.88, rings_len=2, segs_u=18, mat=mat_gold, cap_start_dome=False)
+            objs.extend([sole, vamp, heel, strap, create_outline_shell(vamp, outline_mat, out_t * 0.85)])
+
+        elif style == "dress_oxford":
+            sole = make_shell(f"Cloth_Foot_{side}_OxSole", 0.000, 0.022, 0.96, 1.00, 0.0, mat_black, round_top=False)
+            vamp = make_shell(f"Cloth_Foot_{side}_OxUpper", 0.018, 0.104, 0.94, 0.97, 0.0, mat_upper, round_top=True)
+            objs.extend([sole, vamp, create_outline_shell(vamp, outline_mat, out_t)])
+
+        elif style == "boot":
+            sole  = make_shell(f"Cloth_Foot_{side}_BootSole", 0.000, 0.026, 1.00, 1.00, 0.0, mat_black, round_top=False)
+            vamp  = make_shell(f"Cloth_Foot_{side}_BootUpper", 0.020, 0.108, 0.97, 0.96, 0.004, mat_upper, round_top=True)
+            shaft = make_smooth_tube(f"Cloth_Foot_{side}_BootShaft", Vector((cx, cy, 0.075)), Vector((cx, cy, 0.205)), leg_r * 1.10, leg_r * 1.06, rings_len=6, segs_u=20, mat=mat_upper, cap_start_dome=False)
+            objs.extend([sole, vamp, shaft, create_outline_shell(vamp, outline_mat, out_t), create_outline_shell(shaft, outline_mat, out_t)])
+
         elif style == "loafer":
-            sole = build_shoe_shell(f"Cloth_Foot_{side}_LoafSole", 0.000, 0.020, 0.95, 0.97, 0.0, mat_sole_dark, round_top=False)
-            vamp = build_shoe_shell(f"Cloth_Foot_{side}_LoafUpper", 0.016, 0.092, 0.93, 0.94, 0.0, mat_upper, round_top=True)
-            bar = make_box_uv(f"Cloth_Foot_{side}_GoldBar",
-                              Vector((cx, foot_cy - 0.010, 0.092)), (0.030, 0.008, 0.006), mat_gold, bevel_w=0.002)
+            sole = make_shell(f"Cloth_Foot_{side}_LoafSole", 0.000, 0.020, 0.95, 0.97, 0.0, mat_black, round_top=False)
+            vamp = make_shell(f"Cloth_Foot_{side}_LoafUpper", 0.016, 0.090, 0.93, 0.94, 0.0, mat_upper, round_top=True)
+            bar  = make_pill_box(f"Cloth_Foot_{side}_GoldBar", Vector((cx, foot_cy - 0.010, 0.090)), (0.028, 0.007, 0.005), mat_gold, bevel_w=0.002)
             objs.extend([sole, vamp, bar, create_outline_shell(vamp, outline_mat, out_t)])
 
-        else:  # modern sneaker
-            midsole = build_shoe_shell(f"Cloth_Foot_{side}_SnkMid", 0.000, 0.034, 1.02, 1.01, 0.0, mat_white_rub, round_top=False)
-            vamp = build_shoe_shell(f"Cloth_Foot_{side}_SnkUpper", 0.028, 0.114, 0.97, 0.95, 0.005, mat_upper, round_top=True)
-            for li, (ly, lz) in enumerate([(foot_cy - fl * 0.22, 0.106), (foot_cy - fl * 0.04, 0.116)]):
-                objs.append(make_box_uv(f"Cloth_Foot_{side}_SLace_{li}", Vector((cx, ly, lz)), (0.028, 0.006, 0.005), mat_lace, bevel_w=0.002))
-            objs.extend([midsole, vamp,
-                         create_outline_shell(midsole, outline_mat, out_t),
-                         create_outline_shell(vamp, outline_mat, out_t)])
+        else:  # chunky clean toon sneaker (matches hero_rubberhose_v1.glb!)
+            sole = make_shell(f"Cloth_Foot_{side}_SnkSole", 0.000, 0.032, 1.02, 1.01, 0.0, mat_white, round_top=False)
+            vamp = make_shell(f"Cloth_Foot_{side}_SnkUpper", 0.026, 0.112, 0.97, 0.95, 0.005, mat_upper, round_top=True)
+            for li, (ly, lz) in enumerate([(foot_cy - fl * 0.20, 0.104), (foot_cy - fl * 0.03, 0.114)]):
+                objs.append(make_pill_box(f"Cloth_Foot_{side}_SLace_{li}", Vector((cx, ly, lz)), (0.028, 0.006, 0.005), mat_accent, bevel_w=0.002))
+            objs.extend([sole, vamp, create_outline_shell(sole, outline_mat, out_t), create_outline_shell(vamp, outline_mat, out_t)])
 
     return objs
 
 # ==============================================================================
-# 4. COMPLETE REAL-FABRIC GARMENT GENERATOR (TOPS, SUITS, DRESSES, JEANS, PANTS)
+# 4. TRIM COVERED UNDER-BODY GEOMETRY (100% IMPOSSIBLE FOR BODY TO POKE OUT!)
+# ==============================================================================
+def trim_bare_arm_above_cutoff(arm_obj_mesh, wrist_pos, shoulder_pos, w_cutoff):
+    """Deletes only the covered upper/forearm vertices (w < w_cutoff) while preserving
+       the seamless tucked wrist + 5-finger articulated hand 100% intact!"""
+    e_w = (wrist_pos - shoulder_pos).normalized()
+    me = arm_obj_mesh.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    mw = arm_obj_mesh.matrix_world
+    del_verts = [v for v in bm.verts if (mw @ v.co - wrist_pos).dot(e_w) < w_cutoff]
+    if del_verts and len(del_verts) < len(bm.verts) - 20:
+        bmesh.ops.delete(bm, geom=del_verts, context='VERTS')
+        bm.to_mesh(me)
+        set_smooth_shading(me)
+    bm.free()
+
+def clean_covered_underbody(metrics, spec):
+    """Removes every bare body mesh hidden under clothes so NOTHING can ever poke out during animation!"""
+    sleeve_frac = spec.get("sleeve_frac", 0.96)
+    bot_style = spec["bot_style"]
+    arm_len = (metrics["wr_l"] - metrics["sh_l"]).length
+
+    for o in list(bpy.data.objects):
+        if o.type != 'MESH':
+            continue
+        n = o.name
+        # Always remove hidden bare torso & bare feet (covered by top & shoes!)
+        if n.startswith("Base_Torso") or n.startswith("Base_Foot_"):
+            bpy.data.objects.remove(o, do_unlink=True)
+            continue
+        # Remove bare legs whenever wearing pants/jeans/trousers/chinos/joggers!
+        if n.startswith("Base_Leg_") and bot_style in ("jeans", "trousers", "chinos", "joggers", "flared_suit_pants"):
+            bpy.data.objects.remove(o, do_unlink=True)
+            continue
+        # Trim covered upper/forearm inside sleeves!
+        if n.startswith("Base_ArmHand_L") or n.startswith("Base_ArmHand_R"):
+            side = "L" if "_L" in n else "R"
+            wr = metrics["wr_l"] if side == "L" else metrics["wr_r"]
+            sh = metrics["sh_l"] if side == "L" else metrics["sh_r"]
+            if sleeve_frac >= 0.85:
+                # Long sleeves: keep ONLY hand + 4.5cm tucked wrist collar inside cuff!
+                trim_bare_arm_above_cutoff(o, wr, sh, w_cutoff=-0.045)
+            elif sleeve_frac >= 0.30:
+                # Short sleeves (Polo): trim only inside the upper sleeve!
+                trim_bare_arm_above_cutoff(o, wr, sh, w_cutoff=-arm_len * (1.0 - sleeve_frac + 0.10))
+
+# ==============================================================================
+# 5. COMPLETE CLEAN LIGHTWEIGHT TOON GARMENT BUILDER (ZERO POKE-THROUGH!)
 # ==============================================================================
 def build_outfit_on_rig(arm_obj, metrics, spec, tex_dir, outline_mat, kei_png=None):
-    """
-    Generates a full real-fabric outfit (Top/Jacket/Dress + Bottom/Jeans/Skirt + Shoes)
-    directly around the locked V3 armature coordinates and skins every piece cleanly!
-    """
     prefix = spec["id"]
     z_pelvis = metrics["z_pelvis"]
     z_chest = metrics["z_chest"]
@@ -674,315 +578,266 @@ def build_outfit_on_rig(arm_obj, metrics, spec, tex_dir, outline_mat, kei_png=No
     ry = metrics["torso_ry"]
     arm_r = metrics["arm_r"]
     leg_r = metrics["leg_r"]
-    out_t = metrics["outline_body"] * 0.92
-    torso_circ = math.pi * (rx * 1.19 + ry * 1.19)
-    torso_h = (z_chest + 0.025) - (z_pelvis - 0.055)
+    out_t = metrics["outline_body"] * 0.94
 
-    created = []
     top_style = spec["top_style"]
     bot_style = spec["bot_style"]
-
-    # --- Materials ---
-    mat_top = make_fabric_material(
-        f"{prefix}_Top", tex_dir, spec["top_fabric"], spec["top_rgb"],
-        roughness=spec.get("top_rough", 0.84),
-        bump_strength=spec.get("top_bump", 0.24),
-        coat=spec.get("top_coat", 0.0),
-        kei_png=(kei_png if spec.get("embed_kei") else None),
-        size=(1024 if spec.get("embed_kei") else 512),
-        torso_circ=torso_circ, torso_h=torso_h
-    )
-    mat_rib = make_fabric_material(
-        f"{prefix}_Rib", tex_dir, "rib_knit",
-        spec.get("rib_rgb", tuple(c * 0.92 for c in spec["top_rgb"])),
-        roughness=0.88, bump_strength=0.28, size=256
-    )
-    mat_bot = make_fabric_material(
-        f"{prefix}_Bot", tex_dir, spec["bot_fabric"], spec["bot_rgb"],
-        roughness=spec.get("bot_rough", 0.86),
-        bump_strength=spec.get("bot_bump", 0.28),
-        coat=spec.get("bot_coat", 0.0),
-        stitch_rgb=spec.get("stitch_rgb", (0.78, 0.56, 0.22)),
-        size=512
-    )
-    mat_inner = make_fabric_material(
-        f"{prefix}_Inner", tex_dir, spec.get("inner_fabric", "oxford"),
-        spec.get("inner_rgb", (0.95, 0.95, 0.97)),
-        roughness=0.72, bump_strength=0.14, size=256
-    )
-    mat_accent = make_solid_mat(
-        f"{prefix}_Accent", (*spec.get("accent_rgb", (0.65, 0.12, 0.18)), 1.0),
-        roughness=0.35, coat=0.3
-    )
-    mat_gold = make_solid_mat(f"{prefix}_Gold", (0.88, 0.70, 0.24, 1.0), roughness=0.24, metallic=0.88)
-    mat_belt = make_fabric_material(f"{prefix}_Belt", tex_dir, "leather", (0.09, 0.07, 0.06), roughness=0.38, bump_strength=0.15, size=256)
-
-    # ------------------------------------------------------------------
-    # A) BOTTOM GARMENT (JEANS, TROUSERS, JOGGERS, A-LINE SKIRT)
-    # ------------------------------------------------------------------
-    z_waist = z_pelvis + 0.085
-    z_hip_bot = z_pelvis - 0.075
-
-    if bot_style in ("jeans", "trousers", "chinos", "joggers", "flared_suit_pants"):
-        # Sculpted pelvic seat + waistband
-        pel_prof = []
-        for i in range(10):
-            t = i / 9.0
-            z = z_hip_bot + (z_waist - z_hip_bot) * t
-            s = 1.06 + 0.04 * math.sin(t * math.pi)
-            pel_prof.append((rx * s, ry * s, z, 0.0))
-        pelvis_mesh = make_uv_torso_garment(f"Cloth_Pelvis_{prefix}", pel_prof, segs_u=32, mat=mat_bot, cap_bot=True, cap_top=True)
-        created.extend([pelvis_mesh, create_outline_shell(pelvis_mesh, outline_mat, out_t)])
-
-        # Belt + Gold Buckle (for jeans, suits, chinos!)
-        if bot_style in ("jeans", "trousers", "chinos"):
-            belt_prof = [(rx * 1.11, ry * 1.11, z_waist - 0.025, 0.0), (rx * 1.11, ry * 1.11, z_waist + 0.015, 0.0)]
-            belt_m = make_uv_torso_garment(f"Cloth_Pelvis_Belt_{prefix}", belt_prof, segs_u=32, mat=mat_belt)
-            buckle = make_box_uv(f"Cloth_Pelvis_Buckle_{prefix}",
-                                 Vector((0.0, -(ry * 1.13), z_waist - 0.005)), (0.024, 0.008, 0.018), mat_gold, bevel_w=0.002)
-            created.extend([belt_m, buckle])
-
-        # Jeans front pockets + back pockets + metallic button detail!
-        if bot_style == "jeans":
-            btn = make_box_uv(f"Cloth_Pelvis_JeanBtn_{prefix}",
-                              Vector((0.0, -(ry * 1.135), z_waist - 0.005)), (0.010, 0.005, 0.010), mat_gold, bevel_w=0.002)
-            created.append(btn)
-            for psign in (-1.0, 1.0):
-                bp = make_box_uv(
-                    f"Cloth_Pelvis_BackPkt_{int(psign+2)}",
-                    Vector((psign * rx * 0.45, ry * 1.06, z_pelvis + 0.005)),
-                    (0.046, 0.008, 0.048), mat_bot, rot_euler=(0, 0, math.radians(-psign * 12)), bevel_w=0.003
-                )
-                created.append(bp)
-
-        # Left & Right Pant Legs with tailored fit & hem cuff!
-        for side, hp_k, an_k in (("L", "hp_l", "an_l"), ("R", "hp_r", "an_r")):
-            hp, an = metrics[hp_k].copy(), metrics[an_k].copy()
-            r_top = leg_r * (1.18 if bot_style in ("jeans", "joggers") else 1.16)
-            if bot_style == "flared_suit_pants":
-                r_bot = leg_r * 1.24
-                z_hem = an.z - 0.03
-            elif bot_style == "joggers":
-                r_bot = leg_r * 0.94
-                z_hem = an.z + 0.02
-            else:  # jeans / trousers / chinos -> hem rests cleanly over shoe collar!
-                r_bot = leg_r * (1.08 if bot_style == "jeans" else 1.04)
-                z_hem = an.z + 0.005
-            p0 = Vector((hp.x, hp.y, hp.z + 0.055))
-            p1 = Vector((an.x, an.y, z_hem))
-            leg_m = make_uv_tube_garment(
-                f"Cloth_Leg_{side}_{prefix}", p0, p1, r_top, r_bot,
-                rings_len=24, segs_u=24, mat=mat_bot, uv_scale_v=1.8, cap_start=True, cap_end=False
-            )
-            created.extend([leg_m, create_outline_shell(leg_m, outline_mat, out_t)])
-            if bot_style == "joggers":
-                cuff = make_uv_tube_garment(
-                    f"Cloth_Leg_{side}_Cuff_{prefix}",
-                    Vector((an.x, an.y, z_hem - 0.025)), Vector((an.x, an.y, z_hem + 0.015)),
-                    leg_r * 0.92, leg_r * 0.95, rings_len=4, segs_u=20, mat=mat_rib
-                )
-                created.append(cuff)
-
-    elif bot_style in ("pleated_skirt", "midi_skirt", "party_gown_skirt"):
-        z_hem = 0.34 if bot_style == "pleated_skirt" else (0.28 if bot_style == "midi_skirt" else 0.16)
-        flare_x = rx * (1.58 if bot_style != "party_gown_skirt" else 1.85)
-        flare_y = ry * (1.55 if bot_style != "party_gown_skirt" else 1.82)
-        sk_prof = []
-        n_sk = 18
-        for i in range(n_sk):
-            t = i / float(n_sk - 1)
-            z = z_hem + (z_waist + 0.02 - z_hem) * t
-            # Graceful A-line bell flare from waist down to hem
-            k = (1.0 - t) ** 1.25
-            sx = rx * 1.04 * (1.0 - k) + flare_x * k
-            sy = ry * 1.04 * (1.0 - k) + flare_y * k
-            sk_prof.append((sx, sy, z, 0.0))
-        skirt = make_uv_torso_garment(f"Cloth_Skirt_{prefix}", sk_prof, segs_u=40, mat=mat_bot, cap_bot=False, cap_top=True)
-        # Sculpted waist sash / gold buckle belt
-        sash_prof = [(rx * 1.09, ry * 1.09, z_waist - 0.015, 0.0), (rx * 1.09, ry * 1.09, z_waist + 0.028, 0.0)]
-        sash = make_uv_torso_garment(f"Cloth_Torso_Sash_{prefix}", sash_prof, segs_u=32, mat=mat_accent)
-        buckle = make_box_uv(f"Cloth_Torso_Buckle_{prefix}",
-                             Vector((0.0, -(ry * 1.12), z_waist + 0.006)), (0.022, 0.008, 0.018), mat_gold, bevel_w=0.002)
-        created.extend([skirt, create_outline_shell(skirt, outline_mat, out_t), sash, buckle])
-
-    # ------------------------------------------------------------------
-    # B) TOP GARMENT (HOODIE, SUIT BLAZER, PARTY BLAZER, BOMBER, DENIM JACKET, OXFORD, KNIT, DRESS BODICE)
-    # ------------------------------------------------------------------
     z_top_bot = z_pelvis - (0.055 if top_style in ("hoodie", "suit_blazer", "trench_coat") else 0.015)
     if top_style == "cropped_hoodie":
         z_top_bot = z_pelvis + 0.075
     elif top_style == "trench_coat":
-        z_top_bot = 0.36  # Long flowing coat down to knees!
-    z_top_hi = z_chest + 0.025
+        z_top_bot = 0.38
+    z_top_hi = z_chest + 0.028
 
-    if top_style in ("suit_blazer", "party_suit_blazer", "denim_jacket", "bomber_jacket", "trench_coat"):
-        # Inner shirt/blouse/camisole layer underneath open jacket!
-        in_prof = []
-        for i in range(14):
-            t = i / 13.0
-            z = (z_pelvis + 0.02) + (z_top_hi - (z_pelvis + 0.02)) * t
-            w_mod = 1.04 + 0.04 * math.sin(t * math.pi)
-            in_prof.append((rx * w_mod, ry * w_mod, z, 0.0))
-        inner_shirt = make_uv_torso_garment(f"Cloth_Torso_Inner_{prefix}", in_prof, segs_u=32, mat=mat_inner, cap_bot=True, cap_top=True)
-        created.append(inner_shirt)
+    torso_circ = math.pi * (rx * 1.18 + ry * 1.18)
+    torso_h = z_top_hi - z_top_bot
 
-        # Formal Shirt Collar + Silk Necktie for Male Dress Suit!
-        if top_style == "suit_blazer":
-            col_prof = [(rx * 0.42, ry * 0.46, z_chest - 0.01, 0.0), (rx * 0.46, ry * 0.50, z_neck + 0.025, 0.0)]
-            collar = make_uv_torso_garment(f"Cloth_Chest_Collar_{prefix}", col_prof, segs_u=24, mat=mat_inner)
-            tie_knot = make_box_uv(f"Cloth_Chest_TieKnot_{prefix}",
-                                   Vector((0.0, -(ry * 0.56), z_chest + 0.002)), (0.016, 0.012, 0.016), mat_accent, bevel_w=0.003)
-            tie_blade = make_box_uv(f"Cloth_Torso_TieBlade_{prefix}",
-                                    Vector((0.0, -(ry * 1.12), z_pelvis + 0.25)), (0.022, 0.008, 0.145), mat_accent, bevel_w=0.003)
-            created.extend([collar, tie_knot, tie_blade])
+    # Materials (100% clean lightweight animated toon shaders!)
+    mat_top_clean = make_toon_mat(
+        f"{prefix}_TopClean", spec["top_rgb"],
+        roughness=spec.get("top_rough", 0.82), coat=spec.get("top_coat", 0.0)
+    )
+    if spec.get("back_kei_only") and kei_png:
+        # Backside KEI Logo ONLY on hoodie torso; sleeves/hood/pocket use pure solid grey!
+        mat_top_torso = make_hero_back_kei_mat(
+            f"{prefix}_TorsoBackKEI", spec["top_rgb"], kei_png, tex_dir, torso_circ, torso_h
+        )
+    else:
+        mat_top_torso = mat_top_clean
 
-        # Outer Jacket / Tailored Blazer / Coat Shell (with structured V-lapel front opening!)
-        jk_prof = []
-        n_jk = 20
-        for i in range(n_jk):
-            t = i / float(n_jk - 1)
-            z = z_top_bot + (z_top_hi - z_top_bot) * t
-            # Tailored waist cinch for Female Party Suit Blazer!
-            if top_style == "party_suit_blazer":
-                cinch = 1.0 - 0.09 * math.exp(-((t - 0.38) / 0.22) ** 2)
-                flare = 1.18 * (1.0 - t) + 1.15 * t
-                sx, sy = rx * flare * cinch, ry * flare * cinch
-            elif top_style == "trench_coat":
-                flare = 1.48 * ((1.0 - t) ** 1.3) + 1.16 * (1.0 - ((1.0 - t) ** 1.3))
-                sx, sy = rx * flare, ry * flare
+    mat_trim = make_toon_mat(f"{prefix}_Trim", spec.get("trim_rgb", tuple(max(0.0, c * 0.88) for c in spec["top_rgb"])), roughness=0.84)
+    mat_bot = make_toon_mat(f"{prefix}_Bot", spec["bot_rgb"], roughness=spec.get("bot_rough", 0.84), coat=spec.get("bot_coat", 0.0))
+    mat_inner = make_toon_mat(f"{prefix}_Inner", spec.get("inner_rgb", (0.96, 0.96, 0.98)), roughness=0.76)
+    mat_accent = make_toon_mat(f"{prefix}_Accent", spec.get("accent_rgb", (0.62, 0.10, 0.16)), roughness=0.45, coat=0.20)
+    mat_gold = make_toon_mat(f"{prefix}_Gold", (0.88, 0.70, 0.24), roughness=0.28, metallic=0.85)
+    mat_belt = make_toon_mat(f"{prefix}_Belt", (0.08, 0.07, 0.08), roughness=0.45)
+
+    created = []
+
+    # ------------------------------------------------------------------
+    # A) BOTTOMS (JEANS, TROUSERS, CHINOS, JOGGERS, SKIRTS)
+    # ------------------------------------------------------------------
+    z_waist = z_pelvis + 0.082
+    z_hip_bot = z_pelvis - 0.075
+
+    if bot_style in ("jeans", "trousers", "chinos", "joggers", "flared_suit_pants"):
+        pel_prof = []
+        for i in range(10):
+            t = i / 9.0
+            z = z_hip_bot + (z_waist - z_hip_bot) * t
+            s = 1.05 + 0.03 * math.sin(t * math.pi)
+            pel_prof.append((rx * s, ry * s, z, 0.0))
+        pel = make_uv_torso_garment(f"Cloth_Pelvis_{prefix}", pel_prof, segs_u=32, mat=mat_bot, cap_bot=True, cap_top=True)
+        created.extend([pel, create_outline_shell(pel, outline_mat, out_t)])
+
+        if bot_style in ("trousers", "chinos") and top_style not in ("hoodie", "suit_blazer", "trench_coat", "knit_turtleneck"):
+            belt_p = [(rx * 1.10, ry * 1.10, z_waist - 0.022, 0.0), (rx * 1.10, ry * 1.10, z_waist + 0.012, 0.0)]
+            bm = make_uv_torso_garment(f"Cloth_Pelvis_Belt_{prefix}", belt_p, segs_u=32, mat=mat_belt, cap_bot=False, cap_top=False)
+            bk = make_pill_box(f"Cloth_Pelvis_Buckle_{prefix}", Vector((0, -(ry * 1.12), z_waist - 0.005)), (0.020, 0.006, 0.015), mat_gold, bevel_w=0.002)
+            created.extend([bm, bk])
+
+        for side, hp_k, an_k in (("L", "hp_l", "an_l"), ("R", "hp_r", "an_r")):
+            hp, an = metrics[hp_k].copy(), metrics[an_k].copy()
+            r_top = leg_r * (1.16 if bot_style in ("jeans", "joggers") else 1.14)
+            if bot_style == "flared_suit_pants":
+                r_bot, z_hem = leg_r * 1.24, an.z - 0.028
+            elif bot_style == "joggers":
+                r_bot, z_hem = leg_r * 0.94, an.z + 0.015
             else:
-                bulge = 1.16 + 0.05 * math.sin(t * math.pi)
-                sx, sy = rx * bulge, ry * bulge
-            jk_prof.append((sx, sy, z, 0.0))
+                r_bot, z_hem = leg_r * (1.06 if bot_style == "jeans" else 1.03), an.z + 0.004
+            leg = make_smooth_tube(
+                f"Cloth_Leg_{side}_{prefix}",
+                Vector((hp.x, hp.y, hp.z + 0.060)), Vector((an.x, an.y, z_hem)),
+                r_top, r_bot, rings_len=24, segs_u=24, mat=mat_bot,
+                cap_start_dome=True, cap_end_dome=False
+            )
+            created.extend([leg, create_outline_shell(leg, outline_mat, out_t)])
+            if bot_style == "joggers":
+                cuff = make_smooth_tube(
+                    f"Cloth_Leg_{side}_Cuff_{prefix}",
+                    Vector((an.x, an.y, z_hem - 0.025)), Vector((an.x, an.y, z_hem + 0.012)),
+                    leg_r * 0.92, leg_r * 0.94, rings_len=4, segs_u=20, mat=mat_trim, cap_start_dome=False
+                )
+                created.append(cuff)
+
+    elif bot_style in ("pleated_skirt", "midi_skirt", "party_gown_skirt"):
+        z_hem = 0.36 if bot_style == "pleated_skirt" else (0.28 if bot_style == "midi_skirt" else 0.16)
+        flare_x = rx * (1.58 if bot_style != "party_gown_skirt" else 1.85)
+        flare_y = ry * (1.55 if bot_style != "party_gown_skirt" else 1.82)
+        sk_prof = []
+        for i in range(18):
+            t = i / 17.0
+            z = z_hem + (z_waist + 0.025 - z_hem) * t
+            k = (1.0 - t) ** 1.22
+            sk_prof.append((rx * 1.05 * (1.0 - k) + flare_x * k, ry * 1.05 * (1.0 - k) + flare_y * k, z, 0.0))
+        skirt = make_uv_torso_garment(f"Cloth_Skirt_{prefix}", sk_prof, segs_u=38, mat=mat_bot, cap_bot=False, cap_top=True)
+        sash_p = [(rx * 1.11, ry * 1.11, z_waist - 0.014, 0.0), (rx * 1.11, ry * 1.11, z_waist + 0.026, 0.0)]
+        sash = make_uv_torso_garment(f"Cloth_Torso_Sash_{prefix}", sash_p, segs_u=32, mat=mat_accent, cap_bot=False, cap_top=False)
+        bk = make_pill_box(f"Cloth_Torso_Buckle_{prefix}", Vector((0, -(ry * 1.13), z_waist + 0.006)), (0.020, 0.006, 0.016), mat_gold, bevel_w=0.002)
+        created.extend([skirt, create_outline_shell(skirt, outline_mat, out_t), sash, bk])
+
+    # ------------------------------------------------------------------
+    # B) TOPS (SMOOTH ROUNDED HERO HOODIE, SUITS, PARTY BLAZER, COATS, DRESSES)
+    # ------------------------------------------------------------------
+    is_jacket = top_style in ("suit_blazer", "party_suit_blazer", "denim_jacket", "bomber_jacket", "trench_coat")
+
+    # Smooth rounded pill-capsule silhouette matching hero_rubberhose_v1.glb!
+    top_prof = []
+    n_tp = 24
+    for i in range(n_tp):
+        t = i / float(n_tp - 1)
+        z = z_top_bot + (z_top_hi - z_top_bot) * t
+        if top_style == "trench_coat":
+            k = (1.0 - t) ** 1.35
+            sx, sy = rx * (1.16 * (1.0 - k) + 1.50 * k), ry * (1.16 * (1.0 - k) + 1.48 * k)
+        elif top_style == "party_suit_blazer":
+            cinch = 1.0 - 0.08 * math.exp(-((t - 0.36) / 0.22) ** 2)
+            base_s = 1.16 if t > 0.08 else (1.10 + 0.06 * (t / 0.08))
+            if t > 0.88:
+                base_s *= math.cos(((t - 0.88) / 0.12) * 0.40 * math.pi)
+            sx, sy = rx * base_s * cinch, ry * base_s * cinch
+        elif top_style in ("hoodie", "cropped_hoodie"):
+            # Exact smooth rounded capsule hoodie of hero_rubberhose_v1.glb!
+            if t < 0.10:
+                k = math.sin((t / 0.10) * 0.5 * math.pi)
+                s = 0.88 + 0.30 * k
+            elif t > 0.88:
+                k = math.cos(((t - 0.88) / 0.12) * 0.42 * math.pi)
+                s = 1.18 * k
+            else:
+                s = 1.18 + 0.03 * math.sin(((t - 0.10) / 0.78) * math.pi)
+            sx, sy = rx * s, ry * s
+        else:
+            if t < 0.08:
+                s = 1.08 + 0.06 * (t / 0.08)
+            elif t > 0.88:
+                s = 1.14 * math.cos(((t - 0.88) / 0.12) * 0.40 * math.pi)
+            else:
+                s = 1.14 + 0.03 * math.sin(t * math.pi)
+            sx, sy = rx * s, ry * s
+        top_prof.append((sx, sy, z, 0.0))
+
+    if is_jacket:
+        # Clean SINGLE-SHELL tailored blazer/jacket with crisp V-neck upper opening + cleanly seated inner shirt V-insert (ZERO layer fighting!)
+        v_depth = 0.44 if top_style in ("suit_blazer", "party_suit_blazer") else 0.36
+        v_hu = 0.062 if top_style in ("suit_blazer", "party_suit_blazer") else 0.048
         jacket = make_uv_torso_garment(
-            f"Cloth_Torso_Jacket_{prefix}", jk_prof, segs_u=36, mat=mat_top,
-            front_opening_width=0.055 if top_style != "bomber_jacket" else 0.025
+            f"Cloth_Torso_Jacket_{prefix}", top_prof, segs_u=36, mat=mat_top_torso,
+            cap_bot=True, cap_top=False, v_neck_depth=v_depth, v_neck_half_u=v_hu
         )
         created.extend([jacket, create_outline_shell(jacket, outline_mat, out_t)])
 
-        # Sculpted Left & Right Suit Lapels (Satin lapels for Female Party Suit, Wool lapels for Male Dress Suit!)
-        if top_style in ("suit_blazer", "party_suit_blazer", "denim_jacket", "trench_coat"):
-            lap_mat = make_fabric_material(f"{prefix}_Lapel", tex_dir, "satin",
-                                           spec.get("lapel_rgb", spec["top_rgb"]),
-                                           roughness=0.28, bump_strength=0.06, coat=0.45, size=256) if top_style == "party_suit_blazer" else mat_top
-            for lsign in (-1.0, 1.0):
-                lap = make_box_uv(
-                    f"Cloth_Chest_Lapel_{int(lsign+2)}_{prefix}",
-                    Vector((lsign * 0.062, -(ry * 1.18), z_chest - 0.11)),
-                    (0.026, 0.010, 0.125), lap_mat,
-                    rot_euler=(math.radians(-6), math.radians(lsign * 15), math.radians(-lsign * 18)),
-                    bevel_w=0.003
-                )
-                created.append(lap)
-            # Jacket buttons (gold for party suit, dark horn for male suit)
-            btn_mat = mat_gold if top_style in ("party_suit_blazer", "trench_coat") else mat_belt
-            for bz in (z_pelvis + 0.15, z_pelvis + 0.07):
-                created.append(make_box_uv(f"Cloth_Torso_Btn_{int(bz*100)}",
-                                           Vector((0.028, -(ry * 1.20), bz)), (0.009, 0.006, 0.009), btn_mat, bevel_w=0.002))
+        # Clean inner shirt chest insert ONLY across the upper V-neck (zero back/side overlap!)
+        z_v_lo = z_top_bot + (z_top_hi - z_top_bot) * (1.0 - v_depth - 0.08)
+        in_prof = [
+            (rx * 1.05, ry * 1.05, z_v_lo, 0.0),
+            (rx * 1.08, ry * 1.08, 0.5 * (z_v_lo + z_top_hi), 0.0),
+            (rx * 0.82, ry * 0.82, z_top_hi, 0.0),
+        ]
+        inner = make_uv_torso_garment(f"Cloth_Chest_InnerV_{prefix}", in_prof, segs_u=28, mat=mat_inner, cap_bot=True, cap_top=True)
+        created.append(inner)
+
+        # Crisp tailored lapels framing the V-neck!
+        lap_mat = make_toon_mat(f"{prefix}_Lapel", spec.get("lapel_rgb", spec["top_rgb"]),
+                                roughness=0.35, coat=0.35) if top_style == "party_suit_blazer" else mat_trim
+        for lsign in (-1.0, 1.0):
+            lap = make_pill_box(
+                f"Cloth_Chest_Lapel_{int(lsign+2)}_{prefix}",
+                Vector((lsign * 0.052, -(ry * 1.15), z_top_hi - 0.105)),
+                (0.022, 0.008, 0.115), lap_mat,
+                rot_euler=(math.radians(-6), math.radians(lsign * 18), math.radians(-lsign * 18)),
+                bevel_w=0.003
+            )
+            created.append(lap)
+
+        # Male Dress Suit Collar + Silk Tie
+        if top_style == "suit_blazer":
+            col_p = [(rx * 0.42, ry * 0.46, z_chest - 0.005, 0.0), (rx * 0.46, ry * 0.50, z_neck + 0.022, 0.0)]
+            col = make_uv_torso_garment(f"Cloth_Chest_Collar_{prefix}", col_p, segs_u=24, mat=mat_inner, cap_bot=False, cap_top=False)
+            tk = make_pill_box(f"Cloth_Chest_TieKnot_{prefix}", Vector((0, -(ry * 0.85), z_chest - 0.005)), (0.015, 0.010, 0.014), mat_accent, bevel_w=0.003)
+            tb = make_pill_box(f"Cloth_Chest_TieBlade_{prefix}", Vector((0, -(ry * 1.10), z_chest - 0.105)), (0.020, 0.007, 0.095), mat_accent, bevel_w=0.003)
+            created.extend([col, tk, tb])
+
+        # Clean Front Jacket Buttons
+        bmat = mat_gold if top_style in ("party_suit_blazer", "trench_coat") else mat_belt
+        for bz in (z_pelvis + 0.14, z_pelvis + 0.06):
+            created.append(make_pill_box(f"Cloth_Torso_Btn_{int(bz*100)}", Vector((0.022, -(ry * 1.16), bz)), (0.008, 0.005, 0.008), bmat, bevel_w=0.002))
 
     else:
-        # Continuous Pullover Top / Hoodie / Oxford Shirt / Knit Sweater / Evening Bodice!
-        top_prof = []
-        n_tp = 22
-        for i in range(n_tp):
-            t = i / float(n_tp - 1)
-            z = z_top_bot + (z_top_hi - z_top_bot) * t
-            if top_style in ("hoodie", "cropped_hoodie"):
-                # Real relaxed cotton fleece hoodie drape (slight gentle puff above ribbed waist hem!)
-                drape = 1.15 + 0.06 * math.sin(t * math.pi)
-                if t < 0.12:
-                    drape = 1.09 + 0.06 * (t / 0.12)
-                elif t > 0.90:
-                    drape = 1.15 * (1.0 - 0.18 * ((t - 0.90) / 0.10))
-                sx, sy = rx * drape, ry * drape
-            elif top_style == "evening_bodice":
-                cinch = 1.03 + 0.05 * math.sin(t * math.pi)
-                sx, sy = rx * cinch, ry * cinch
-            else:
-                sx, sy = rx * (1.10 + 0.05 * math.sin(t * math.pi)), ry * (1.10 + 0.05 * math.sin(t * math.pi))
-            top_prof.append((sx, sy, z, 0.0))
-
-        torso_garment = make_uv_torso_garment(
-            f"Cloth_Torso_{prefix}", top_prof, segs_u=36, mat=mat_top, cap_bot=True, cap_top=True
-        )
-        created.extend([torso_garment, create_outline_shell(torso_garment, outline_mat, out_t)])
+        torso_g = make_uv_torso_garment(f"Cloth_Torso_{prefix}", top_prof, segs_u=36, mat=mat_top_torso, cap_bot=True, cap_top=True)
+        created.extend([torso_g, create_outline_shell(torso_g, outline_mat, out_t)])
 
         if top_style in ("hoodie", "cropped_hoodie"):
-            # Rib-knit bottom hem band
-            hem_prof = [(rx * 1.10, ry * 1.10, z_top_bot - 0.015, 0.0), (rx * 1.12, ry * 1.12, z_top_bot + 0.042, 0.0)]
-            hem = make_uv_torso_garment(f"Cloth_Torso_RibHem_{prefix}", hem_prof, segs_u=36, mat=mat_rib)
-            # Sculpted fleece Hood draped naturally behind the neck!
-            hood_prof = []
-            for hi in range(10):
-                ht = hi / 9.0
-                hz = (z_chest - 0.06) + 0.15 * ht
-                hrx = rx * (0.76 - 0.10 * ht)
-                hry = ry * (0.64 + 0.14 * math.sin(ht * math.pi))
-                hood_prof.append((hrx, hry, hz, ry * (0.58 + 0.25 * math.sin(ht * math.pi))))
-            hood = make_uv_torso_garment(f"Cloth_Chest_Hood_{prefix}", hood_prof, segs_u=28, mat=mat_rib, cap_bot=True, cap_top=True)
-            # Sculpted front Kangaroo Pocket!
-            pkt = make_box_uv(
-                f"Cloth_Torso_KangarooPkt_{prefix}",
-                Vector((0.0, -(ry * 1.16), z_top_bot + 0.105)),
-                (rx * 0.62, 0.024, 0.065), mat_rib, rot_euler=(math.radians(5), 0, 0), bevel_w=0.012
-            )
-            # Woven hoodie drawstrings with metallic aglet tips!
-            str_mat = make_solid_mat(f"{prefix}_Drawstring", (0.90, 0.90, 0.92, 1.0), roughness=0.75)
-            for dsign in (-1.0, 1.0):
-                ds = make_uv_tube_garment(
-                    f"Cloth_Chest_Drawstring_{int(dsign+2)}_{prefix}",
-                    Vector((dsign * 0.036, -(ry * 0.85), z_chest + 0.015)),
-                    Vector((dsign * 0.042, -(ry * 1.22), z_chest - 0.145)),
-                    0.0055, 0.0055, rings_len=6, segs_u=10, mat=str_mat, cap_start=True, cap_end=True
+            # Smooth collar rim + plump rounded teardrop hood behind neck (exact hero_rubberhose_v1 look!)
+            col_p = [(rx * 0.62, ry * 0.65, z_chest - 0.020, 0.0), (rx * 0.56, ry * 0.60, z_chest + 0.036, 0.0)]
+            collar = make_uv_torso_garment(f"Cloth_Chest_HoodCollar_{prefix}", col_p, segs_u=28, mat=mat_trim, cap_bot=False, cap_top=True)
+            hood = make_plump_teardrop_hood(f"Cloth_Chest_Hood_{prefix}", z_chest, rx, ry, mat_top_clean)
+            # Sleek contoured kangaroo pocket hugging the front hoodie curve!
+            pkt = make_curved_pocket(f"Cloth_Torso_KangarooPkt_{prefix}", rx * 1.18, ry * 1.18, z_top_bot + 0.045, z_top_bot + 0.175, mat_trim)
+            # Crisp vertical white hoodie drawstrings with dark outline (just like hero_rubberhose_v1.glb!)
+            str_mat = make_toon_mat(f"{prefix}_Drawstring", (0.96, 0.96, 0.98), roughness=0.70)
+            for ds in (-1.0, 1.0):
+                d_obj = make_smooth_tube(
+                    f"Cloth_Chest_Drawstring_{int(ds+2)}_{prefix}",
+                    Vector((ds * 0.034, -(ry * 1.15), z_chest + 0.008)),
+                    Vector((ds * 0.038, -(ry * 1.22), z_chest - 0.125)),
+                    0.0060, 0.0060, rings_len=6, segs_u=12, mat=str_mat,
+                    cap_start_dome=True, cap_end_dome=True
                 )
-                created.append(ds)
-            created.extend([hem, hood, create_outline_shell(hood, outline_mat, out_t * 0.85), pkt, create_outline_shell(pkt, outline_mat, out_t * 0.7)])
-
+                created.extend([d_obj, create_outline_shell(d_obj, outline_mat, 0.0025)])
+            created.extend([
+                collar, create_outline_shell(collar, outline_mat, out_t * 0.85),
+                hood, create_outline_shell(hood, outline_mat, out_t * 0.90),
+                pkt, create_outline_shell(pkt, outline_mat, out_t * 0.65),
+            ])
         elif top_style in ("oxford_shirt", "polo_shirt", "knit_turtleneck"):
-            col_h = 0.065 if top_style == "knit_turtleneck" else 0.035
-            col_prof = [(rx * 0.44, ry * 0.48, z_chest - 0.01, 0.0), (rx * 0.46, ry * 0.50, z_chest + col_h, 0.0)]
-            col = make_uv_torso_garment(f"Cloth_Chest_Collar_{prefix}", col_prof, segs_u=24, mat=mat_rib if top_style == "knit_turtleneck" else mat_top)
+            col_h = 0.062 if top_style == "knit_turtleneck" else 0.032
+            col_p = [(rx * 0.44, ry * 0.48, z_chest - 0.010, 0.0), (rx * 0.46, ry * 0.50, z_chest + col_h, 0.0)]
+            col = make_uv_torso_garment(f"Cloth_Chest_Collar_{prefix}", col_p, segs_u=24, mat=mat_trim if top_style == "knit_turtleneck" else mat_top_clean, cap_bot=False, cap_top=False)
             created.append(col)
 
     # ------------------------------------------------------------------
-    # C) SLEEVES (LONG, 3/4, OR SHORT SLEEVES JOINING CLEANLY ABOVE V3 HANDS!)
+    # C) SLEEVES (BALL-AND-SOCKET SHOULDER TUCKED INTO TORSO + ZERO LOGO!)
     # ------------------------------------------------------------------
-    sleeve_len_frac = spec.get("sleeve_frac", 0.96)  # 0.96 = full wrist cuff, 0.42 = short sleeve, 0.0 = sleeveless
-    if sleeve_len_frac > 0.05:
-        for side, sh_k, wr_k, sign in (("L", "sh_l", "wr_l", 1.0), ("R", "sh_r", "wr_r", -1.0)):
+    sleeve_frac = spec.get("sleeve_frac", 0.96)
+    if sleeve_frac > 0.05:
+        for side, sh_k, wr_k in (("L", "sh_l", "wr_l"), ("R", "sh_r", "wr_r")):
             sh = metrics[sh_k].copy()
             wr = metrics[wr_k].copy()
-            sh_in = Vector((sh.x - sign * 0.025, sh.y, sh.z + 0.008))
-            p_end = sh_in.lerp(wr, sleeve_len_frac)
-            # Sleeve radius clears arm cleanly and narrows neatly to ribbed wrist cuff!
-            r_sh = arm_r * (1.28 if top_style in ("hoodie", "cropped_hoodie", "bomber_jacket", "trench_coat") else 1.18)
-            r_en = (0.044 if sleeve_len_frac > 0.80 else arm_r * 1.10)
-            slv = make_uv_tube_garment(
-                f"Cloth_Arm_{side}_{prefix}", sh_in, p_end, r_sh, r_en,
-                rings_len=20, segs_u=22, mat=mat_top, uv_scale_v=1.5, cap_start=True, cap_end=False
+            e_arm = (wr - sh).normalized()
+            # Embed sleeve 4.5cm smoothly into upper chest -> seamless shoulder curve at ALL poses!
+            p_start = sh - e_arm * 0.045
+            p_end = sh.lerp(wr, sleeve_frac)
+            r_sh = arm_r * (1.28 if top_style in ("hoodie", "cropped_hoodie", "bomber_jacket", "trench_coat") else 1.20)
+            r_en = (0.043 if sleeve_frac > 0.80 else arm_r * 1.12)
+            # ALWAYS uses mat_top_clean (NEVER mat_top_torso -> KEI logo NEVER appears on sleeves!)
+            slv = make_smooth_tube(
+                f"Cloth_Arm_{side}_{prefix}", p_start, p_end, r_sh, r_en,
+                rings_len=22, segs_u=22, mat=mat_top_clean,
+                cap_start_dome=True, cap_end_dome=False
             )
             created.extend([slv, create_outline_shell(slv, outline_mat, out_t)])
-            if sleeve_len_frac > 0.85 and top_style in ("hoodie", "cropped_hoodie", "bomber_jacket", "knit_turtleneck", "athleisure"):
-                c_end = sh_in.lerp(wr, 0.995)
-                cuff = make_uv_tube_garment(
+            if sleeve_frac > 0.85 and top_style in ("hoodie", "cropped_hoodie", "bomber_jacket", "knit_turtleneck", "athleisure"):
+                c_end = sh.lerp(wr, 0.995)
+                cuff = make_smooth_tube(
                     f"Cloth_Arm_{side}_Cuff_{prefix}", p_end, c_end,
-                    r_en * 0.94, 0.036, rings_len=6, segs_u=20, mat=mat_rib, cap_start=False, cap_end=False
+                    r_en * 0.96, 0.036, rings_len=6, segs_u=20, mat=mat_trim,
+                    cap_start_dome=False, cap_end_dome=False
                 )
                 created.extend([cuff, create_outline_shell(cuff, outline_mat, out_t * 0.85)])
 
     # ------------------------------------------------------------------
     # D) SHOES PAIR
     # ------------------------------------------------------------------
-    shoes = build_shoe_pair(
-        prefix, spec["shoe_style"], metrics, tex_dir,
-        spec["shoe_rgb"], spec.get("shoe_accent_rgb", (0.95, 0.95, 0.96)), outline_mat
-    )
-    created.extend(shoes)
+    created.extend(build_shoe_pair(
+        prefix, spec["shoe_style"], metrics,
+        spec["shoe_rgb"], spec.get("shoe_accent_rgb", (0.96, 0.96, 0.97)), outline_mat
+    ))
 
     # ------------------------------------------------------------------
-    # E) SKIN ALL CLOTHING TO LOCKED V3 RUBBER-HOSE ARMATURE!
+    # E) SKIN ALL CLOTHING WITH MATCHED HERMITE SHOULDER BLEND!
     # ------------------------------------------------------------------
-    skin_clothes_to_rig(created, arm_obj)
+    skin_clothes_to_rig(created, arm_obj, metrics)
     return created
 
 def dist_to_segment(p, a, b):
@@ -993,14 +848,12 @@ def dist_to_segment(p, a, b):
     t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
     return (p - (a + ab * t)).length
 
-def skin_clothes_to_rig(cloth_objs, arm_obj):
+def skin_clothes_to_rig(cloth_objs, arm_obj, metrics):
     bone_segs = {
         b.name: (arm_obj.matrix_world @ b.head_local, arm_obj.matrix_world @ b.tail_local)
         for b in arm_obj.data.bones if b.use_deform
     }
     spine_names = ["Pelvis", "Spine_01", "Spine_02", "Spine_03", "Chest"]
-    arm_l_names = ["Chest"] + [f"Arm_0{i}.L" for i in range(1, 7)]
-    arm_r_names = ["Chest"] + [f"Arm_0{i}.R" for i in range(1, 7)]
     leg_l_names = ["Pelvis"] + [f"Leg_0{i}.L" for i in range(1, 7)]
     leg_r_names = ["Pelvis"] + [f"Leg_0{i}.R" for i in range(1, 7)]
     skirt_names = ["Pelvis", "Leg_01.L", "Leg_02.L", "Leg_03.L", "Leg_01.R", "Leg_02.R", "Leg_03.R"]
@@ -1032,27 +885,52 @@ def skin_clothes_to_rig(cloth_objs, arm_obj):
             get_vg("Pelvis").add([v.index for v in obj.data.vertices], 1.0, 'REPLACE')
             continue
 
-        if n.startswith("Cloth_Arm_L"):
-            cands, sigma = arm_l_names, 0.056
-        elif n.startswith("Cloth_Arm_R"):
-            cands, sigma = arm_r_names, 0.056
-        elif n.startswith("Cloth_Leg_L"):
+        # Sleeves use the EXACT SAME Hermite Chest->Arm_01 shoulder socket blend as the fixed Base!
+        if n.startswith("Cloth_Arm_L") or n.startswith("Cloth_Arm_R"):
+            side = "L" if n.startswith("Cloth_Arm_L") else "R"
+            sh = metrics["sh_l"] if side == "L" else metrics["sh_r"]
+            wr = metrics["wr_l"] if side == "L" else metrics["wr_r"]
+            e_arm = (wr - sh).normalized()
+            arm_chain = [f"Arm_0{i}.{side}" for i in range(1, 7)]
+            mw = obj.matrix_world
+            for v in obj.data.vertices:
+                p = mw @ v.co
+                w_from_sh = (p - sh).dot(e_arm)
+                if w_from_sh <= -0.016:
+                    get_vg("Chest").add([v.index], 1.0, 'REPLACE')
+                    continue
+                if w_from_sh < 0.055:
+                    t_sh = max(0.0, min(1.0, (w_from_sh + 0.016) / 0.071))
+                    t_sh = t_sh * t_sh * (3.0 - 2.0 * t_sh)
+                    if (1.0 - t_sh) > 0.002:
+                        get_vg("Chest").add([v.index], 1.0 - t_sh, 'REPLACE')
+                    if t_sh * 0.88 > 0.002:
+                        get_vg(f"Arm_01.{side}").add([v.index], t_sh * 0.88, 'REPLACE')
+                    if t_sh * 0.12 > 0.002:
+                        get_vg(f"Arm_02.{side}").add([v.index], t_sh * 0.12, 'REPLACE')
+                    continue
+                ws = [(bn, math.exp(-(dist_to_segment(p, *bone_segs[bn]) ** 2) / (2.0 * 0.054 * 0.054))) for bn in arm_chain]
+                ws.sort(key=lambda x: x[1], reverse=True)
+                top4 = ws[:4]
+                tot = sum(w for _, w in top4)
+                for bn, w in top4:
+                    if tot > 1e-8 and (w / tot) > 0.001:
+                        get_vg(bn).add([v.index], w / tot, 'REPLACE')
+            continue
+
+        if n.startswith("Cloth_Leg_L"):
             cands, sigma = leg_l_names, 0.068
         elif n.startswith("Cloth_Leg_R"):
             cands, sigma = leg_r_names, 0.068
         elif n.startswith("Cloth_Skirt_"):
-            cands, sigma = skirt_names, 0.140
+            cands, sigma = skirt_names, 0.145
         else:
             cands, sigma = spine_names, 0.095
 
         mw = obj.matrix_world
         for v in obj.data.vertices:
             p = mw @ v.co
-            ws = []
-            for bn in cands:
-                a, b = bone_segs[bn]
-                d = dist_to_segment(p, a, b)
-                ws.append((bn, math.exp(-(d * d) / (2.0 * sigma * sigma))))
+            ws = [(bn, math.exp(-(dist_to_segment(p, *bone_segs[bn]) ** 2) / (2.0 * sigma * sigma))) for bn in cands]
             ws.sort(key=lambda x: x[1], reverse=True)
             top4 = ws[:4]
             tot = sum(w for _, w in top4)
@@ -1060,157 +938,139 @@ def skin_clothes_to_rig(cloth_objs, arm_obj):
                 get_vg(cands[0]).add([v.index], 1.0, 'REPLACE')
             else:
                 for bn, w in top4:
-                    nw = w / tot
-                    if nw > 0.001:
-                        get_vg(bn).add([v.index], nw, 'REPLACE')
+                    if (w / tot) > 0.001:
+                        get_vg(bn).add([v.index], w / tot, 'REPLACE')
 
 # ==============================================================================
-# 5. COMPLETE OUTFIT CATALOGS (HERO KEI + 8 MALE + 8 FEMALE!)
+# 6. CATALOGS: DEFAULT HERO (BACKSIDE KEI ONLY) + 8 MALE + 8 FEMALE
 # ==============================================================================
-HERO_KEI_SPEC = {
-    "id": "hero_kei_v3",
-    "label": "Hero KEI Grey Hoodie + Navy Jeans + All-Star",
+HERO_DEFAULT_SPEC = {
+    "id": "hero_main_v3",
+    "label": "Default Hero — Smooth Grey Hoodie (Back KEI Only) + Navy Jeans + All-Stars",
     "top_style": "hoodie",
-    "top_fabric": "fleece",
-    "top_rgb": (0.56, 0.58, 0.61),      # Heather Grey Cotton Fleece!
-    "rib_rgb": (0.48, 0.50, 0.53),
-    "top_rough": 0.88, "top_bump": 0.30,
-    "embed_kei": True,                  # Embeds GitHub KEI PNG on BACK (large) + LEFT CHEST HEART (small)!
+    "top_rgb": (0.56, 0.59, 0.63),      # Smooth Animated Heather Grey Hoodie!
+    "trim_rgb": (0.47, 0.50, 0.54),
+    "back_kei_only": True,              # BACKSIDE KEI LOGO ONLY! (Zero chest/sleeve logo!)
     "sleeve_frac": 0.96,
     "bot_style": "jeans",
-    "bot_fabric": "denim",
-    "bot_rgb": (0.09, 0.16, 0.31),      # Real Navy Blue Denim Jeans!
-    "stitch_rgb": (0.82, 0.60, 0.24),
-    "bot_rough": 0.88, "bot_bump": 0.34,
-    "shoe_style": "allstar_hightop",    # Black & White High-Top All-Star Shoes!
-    "shoe_rgb": (0.05, 0.05, 0.06),
-    "shoe_accent_rgb": (0.96, 0.96, 0.97),
+    "bot_rgb": (0.12, 0.21, 0.38),      # Smooth Animated Navy Blue Jeans!
+    "shoe_style": "allstar_hightop",    # Clean Black & White High-Top All-Stars!
+    "shoe_rgb": (0.06, 0.06, 0.08),
+    "shoe_accent_rgb": (0.96, 0.96, 0.98),
 }
 
 MALE_OUTFITS = [
     {   # 1) TAILORED MALE DRESS SUIT
         "id": "m_01_dress_suit", "label": "Male Dress Suit",
-        "top_style": "suit_blazer", "top_fabric": "wool", "top_rgb": (0.10, 0.12, 0.18),
-        "inner_fabric": "oxford", "inner_rgb": (0.96, 0.97, 0.99), "accent_rgb": (0.58, 0.09, 0.14),
-        "top_rough": 0.68, "sleeve_frac": 0.95,
-        "bot_style": "trousers", "bot_fabric": "wool", "bot_rgb": (0.10, 0.12, 0.18), "bot_rough": 0.68,
-        "shoe_style": "dress_oxford", "shoe_rgb": (0.04, 0.04, 0.05),
+        "top_style": "suit_blazer", "top_rgb": (0.12, 0.14, 0.21), "trim_rgb": (0.09, 0.11, 0.17),
+        "inner_rgb": (0.97, 0.97, 0.99), "accent_rgb": (0.64, 0.11, 0.16), "sleeve_frac": 0.95,
+        "bot_style": "trousers", "bot_rgb": (0.12, 0.14, 0.21),
+        "shoe_style": "dress_oxford", "shoe_rgb": (0.05, 0.05, 0.06),
     },
-    {   # 2) STREETWEAR HOODIE + SLIM JEANS
-        "id": "m_02_street_hoodie", "label": "Olive Hoodie & Charcoal Jeans",
-        "top_style": "hoodie", "top_fabric": "fleece", "top_rgb": (0.18, 0.28, 0.20),
-        "rib_rgb": (0.14, 0.22, 0.16), "top_rough": 0.88, "sleeve_frac": 0.96,
-        "bot_style": "jeans", "bot_fabric": "denim", "bot_rgb": (0.13, 0.14, 0.17),
-        "shoe_style": "sneaker", "shoe_rgb": (0.92, 0.93, 0.95), "shoe_accent_rgb": (0.14, 0.15, 0.18),
+    {   # 2) OLIVE HOODIE + CHARCOAL JEANS
+        "id": "m_02_street_hoodie", "label": "Olive Hoodie & Jeans",
+        "top_style": "hoodie", "top_rgb": (0.22, 0.34, 0.25), "trim_rgb": (0.17, 0.27, 0.20), "sleeve_frac": 0.96,
+        "bot_style": "jeans", "bot_rgb": (0.16, 0.18, 0.22),
+        "shoe_style": "sneaker", "shoe_rgb": (0.94, 0.95, 0.97), "shoe_accent_rgb": (0.22, 0.34, 0.25),
     },
     {   # 3) NAVY BOMBER + KHAKI CHINOS + BOOTS
-        "id": "m_03_bomber_chinos", "label": "Navy Bomber & Khaki Chinos",
-        "top_style": "bomber_jacket", "top_fabric": "chino", "top_rgb": (0.11, 0.18, 0.30),
-        "rib_rgb": (0.08, 0.13, 0.22), "inner_rgb": (0.95, 0.95, 0.96), "sleeve_frac": 0.95,
-        "bot_style": "chinos", "bot_fabric": "chino", "bot_rgb": (0.64, 0.55, 0.40),
-        "shoe_style": "boot", "shoe_rgb": (0.28, 0.16, 0.09),
+        "id": "m_03_bomber_chinos", "label": "Navy Bomber & Chinos",
+        "top_style": "bomber_jacket", "top_rgb": (0.14, 0.22, 0.36), "trim_rgb": (0.10, 0.16, 0.28),
+        "inner_rgb": (0.96, 0.96, 0.98), "sleeve_frac": 0.95,
+        "bot_style": "chinos", "bot_rgb": (0.68, 0.59, 0.44),
+        "shoe_style": "boot", "shoe_rgb": (0.30, 0.18, 0.11),
     },
-    {   # 4) DENIM TRUCKER JACKET + BLACK JEANS + ALL-STARS
+    {   # 4) BLUE DENIM JACKET + BLACK JEANS + ALL-STARS
         "id": "m_04_denim_trucker", "label": "Denim Jacket & Black Jeans",
-        "top_style": "denim_jacket", "top_fabric": "denim", "top_rgb": (0.19, 0.34, 0.55),
-        "inner_rgb": (0.76, 0.78, 0.81), "sleeve_frac": 0.95,
-        "bot_style": "jeans", "bot_fabric": "denim", "bot_rgb": (0.09, 0.09, 0.11),
-        "shoe_style": "allstar_hightop", "shoe_rgb": (0.42, 0.08, 0.12), "shoe_accent_rgb": (0.96, 0.96, 0.97),
+        "top_style": "denim_jacket", "top_rgb": (0.23, 0.39, 0.62), "trim_rgb": (0.18, 0.31, 0.52),
+        "inner_rgb": (0.86, 0.87, 0.90), "sleeve_frac": 0.95,
+        "bot_style": "jeans", "bot_rgb": (0.11, 0.11, 0.14),
+        "shoe_style": "allstar_hightop", "shoe_rgb": (0.48, 0.10, 0.15), "shoe_accent_rgb": (0.96, 0.96, 0.98),
     },
-    {   # 5) OXFORD BUTTON-DOWN + NAVY CHINOS + LOAFERS
+    {   # 5) SKY OXFORD SHIRT + NAVY CHINOS + LOAFERS
         "id": "m_05_oxford_smart", "label": "Sky Oxford & Loafers",
-        "top_style": "oxford_shirt", "top_fabric": "oxford", "top_rgb": (0.56, 0.73, 0.88),
-        "sleeve_frac": 0.94,
-        "bot_style": "chinos", "bot_fabric": "chino", "bot_rgb": (0.12, 0.17, 0.28),
-        "shoe_style": "loafer", "shoe_rgb": (0.42, 0.25, 0.13),
+        "top_style": "oxford_shirt", "top_rgb": (0.58, 0.75, 0.91), "trim_rgb": (0.48, 0.66, 0.84), "sleeve_frac": 0.94,
+        "bot_style": "chinos", "bot_rgb": (0.14, 0.20, 0.33),
+        "shoe_style": "loafer", "shoe_rgb": (0.44, 0.26, 0.14),
     },
-    {   # 6) CHUNKY KNIT TURTLENECK + WOOL TROUSERS + CHELSEA BOOTS
-        "id": "m_06_knit_winter", "label": "Cream Knit & Wool Trousers",
-        "top_style": "knit_turtleneck", "top_fabric": "rib_knit", "top_rgb": (0.86, 0.82, 0.74),
-        "rib_rgb": (0.80, 0.76, 0.68), "sleeve_frac": 0.96,
-        "bot_style": "trousers", "bot_fabric": "wool", "bot_rgb": (0.22, 0.18, 0.16),
-        "shoe_style": "boot", "shoe_rgb": (0.14, 0.10, 0.08),
+    {   # 6) CREAM KNIT TURTLENECK + ESPRESSO TROUSERS + BOOTS
+        "id": "m_06_knit_winter", "label": "Cream Knit & Trousers",
+        "top_style": "knit_turtleneck", "top_rgb": (0.88, 0.84, 0.76), "trim_rgb": (0.80, 0.76, 0.68), "sleeve_frac": 0.96,
+        "bot_style": "trousers", "bot_rgb": (0.25, 0.20, 0.18),
+        "shoe_style": "boot", "shoe_rgb": (0.15, 0.11, 0.09),
     },
-    {   # 7) ATHLETIC TRACKSUIT + RUNNING SNEAKERS
+    {   # 7) COBALT TRACKSUIT + RUNNING SNEAKERS
         "id": "m_07_athletic_track", "label": "Cobalt Tracksuit",
-        "top_style": "athleisure", "top_fabric": "fleece", "top_rgb": (0.12, 0.30, 0.62),
-        "rib_rgb": (0.92, 0.94, 0.97), "sleeve_frac": 0.95,
-        "bot_style": "joggers", "bot_fabric": "fleece", "bot_rgb": (0.12, 0.15, 0.22),
-        "shoe_style": "sneaker", "shoe_rgb": (0.16, 0.36, 0.70), "shoe_accent_rgb": (0.96, 0.96, 0.97),
+        "top_style": "athleisure", "top_rgb": (0.16, 0.36, 0.70), "trim_rgb": (0.94, 0.95, 0.98), "sleeve_frac": 0.95,
+        "bot_style": "joggers", "bot_rgb": (0.14, 0.17, 0.24),
+        "shoe_style": "sneaker", "shoe_rgb": (0.18, 0.38, 0.74), "shoe_accent_rgb": (0.96, 0.96, 0.98),
     },
-    {   # 8) TERRACOTTA POLO + STONE CHINOS + WHITE SNEAKERS
+    {   # 8) TERRACOTTA SHORT-SLEEVE POLO + STONE CHINOS + SNEAKERS
         "id": "m_08_casual_polo", "label": "Terracotta Polo & Chinos",
-        "top_style": "polo_shirt", "top_fabric": "oxford", "top_rgb": (0.68, 0.30, 0.22),
-        "sleeve_frac": 0.42,
-        "bot_style": "chinos", "bot_fabric": "chino", "bot_rgb": (0.76, 0.73, 0.66),
-        "shoe_style": "sneaker", "shoe_rgb": (0.94, 0.94, 0.95), "shoe_accent_rgb": (0.68, 0.30, 0.22),
+        "top_style": "polo_shirt", "top_rgb": (0.74, 0.33, 0.24), "trim_rgb": (0.62, 0.26, 0.19), "sleeve_frac": 0.42,
+        "bot_style": "chinos", "bot_rgb": (0.78, 0.75, 0.68),
+        "shoe_style": "sneaker", "shoe_rgb": (0.95, 0.95, 0.97), "shoe_accent_rgb": (0.74, 0.33, 0.24),
     },
 ]
 
 FEMALE_OUTFITS = [
-    {   # 1) FEMALE PARTY DRESS SUIT (TAILORED SATIN-LAPEL PARTY BLAZER + FLARED SUIT PANTS + PUMPS!)
+    {   # 1) FEMALE PARTY DRESS SUIT (TAILORED CRIMSON BLAZER + SATIN LAPELS + FLARED SUIT PANTS + PUMPS)
         "id": "f_01_party_dress_suit", "label": "Female Party Dress Suit",
-        "top_style": "party_suit_blazer", "top_fabric": "satin", "top_rgb": (0.62, 0.08, 0.18),
-        "lapel_rgb": (0.14, 0.04, 0.08), "inner_fabric": "satin", "inner_rgb": (0.94, 0.86, 0.74),
-        "top_rough": 0.32, "top_coat": 0.45, "sleeve_frac": 0.95,
-        "bot_style": "flared_suit_pants", "bot_fabric": "satin", "bot_rgb": (0.62, 0.08, 0.18),
-        "bot_rough": 0.34, "bot_coat": 0.35,
-        "shoe_style": "party_heel", "shoe_rgb": (0.10, 0.08, 0.10),
+        "top_style": "party_suit_blazer", "top_rgb": (0.68, 0.11, 0.21), "lapel_rgb": (0.16, 0.05, 0.10),
+        "inner_rgb": (0.96, 0.90, 0.80), "top_rough": 0.42, "top_coat": 0.32, "sleeve_frac": 0.95,
+        "bot_style": "flared_suit_pants", "bot_rgb": (0.68, 0.11, 0.21), "bot_rough": 0.44, "bot_coat": 0.25,
+        "shoe_style": "party_heel", "shoe_rgb": (0.10, 0.08, 0.11),
     },
-    {   # 2) EVENING COCKTAIL PARTY GOWN / DRESS
-        "id": "f_02_cocktail_party_dress", "label": "Midnight Satin Party Dress",
-        "top_style": "evening_bodice", "top_fabric": "satin", "top_rgb": (0.08, 0.14, 0.34),
-        "accent_rgb": (0.86, 0.70, 0.28), "top_rough": 0.30, "top_coat": 0.48, "sleeve_frac": 0.0,
-        "bot_style": "party_gown_skirt", "bot_fabric": "satin", "bot_rgb": (0.08, 0.14, 0.34),
-        "bot_rough": 0.30, "bot_coat": 0.48,
-        "shoe_style": "party_heel", "shoe_rgb": (0.85, 0.70, 0.30),
+    {   # 2) MIDNIGHT SATIN PARTY DRESS (SLEEVELESS WITH FIXED SHOULDERS!)
+        "id": "f_02_cocktail_party_dress", "label": "Midnight Party Dress",
+        "top_style": "evening_bodice", "top_rgb": (0.11, 0.18, 0.42), "accent_rgb": (0.88, 0.72, 0.28),
+        "top_rough": 0.38, "top_coat": 0.38, "sleeve_frac": 0.0,
+        "bot_style": "party_gown_skirt", "bot_rgb": (0.11, 0.18, 0.42), "bot_rough": 0.38, "bot_coat": 0.38,
+        "shoe_style": "party_heel", "shoe_rgb": (0.86, 0.70, 0.28),
     },
-    {   # 3) LAVENDER CROPPED HOODIE + BLUE DENIM JEANS + SNEAKERS
+    {   # 3) LAVENDER CROPPED HOODIE + BLUE JEANS + SNEAKERS
         "id": "f_03_lavender_hoodie_jeans", "label": "Lavender Hoodie & Jeans",
-        "top_style": "cropped_hoodie", "top_fabric": "fleece", "top_rgb": (0.66, 0.56, 0.82),
-        "rib_rgb": (0.58, 0.48, 0.74), "sleeve_frac": 0.95,
-        "bot_style": "jeans", "bot_fabric": "denim", "bot_rgb": (0.20, 0.36, 0.58),
-        "shoe_style": "sneaker", "shoe_rgb": (0.94, 0.93, 0.96), "shoe_accent_rgb": (0.66, 0.56, 0.82),
+        "top_style": "cropped_hoodie", "top_rgb": (0.68, 0.58, 0.86), "trim_rgb": (0.58, 0.48, 0.76), "sleeve_frac": 0.95,
+        "bot_style": "jeans", "bot_rgb": (0.22, 0.38, 0.62),
+        "shoe_style": "sneaker", "shoe_rgb": (0.95, 0.94, 0.98), "shoe_accent_rgb": (0.68, 0.58, 0.86),
     },
     {   # 4) PARISIAN CAMEL TRENCH COAT + BLACK TROUSERS + ANKLE BOOTS
         "id": "f_04_camel_trench", "label": "Camel Trench & Boots",
-        "top_style": "trench_coat", "top_fabric": "wool", "top_rgb": (0.70, 0.54, 0.36),
-        "inner_rgb": (0.94, 0.91, 0.86), "sleeve_frac": 0.95,
-        "bot_style": "trousers", "bot_fabric": "wool", "bot_rgb": (0.09, 0.09, 0.11),
-        "shoe_style": "boot", "shoe_rgb": (0.16, 0.10, 0.08),
+        "top_style": "trench_coat", "top_rgb": (0.74, 0.58, 0.40), "trim_rgb": (0.64, 0.48, 0.32),
+        "inner_rgb": (0.96, 0.93, 0.88), "sleeve_frac": 0.95,
+        "bot_style": "trousers", "bot_rgb": (0.10, 0.10, 0.13),
+        "shoe_style": "boot", "shoe_rgb": (0.18, 0.11, 0.09),
     },
     {   # 5) DENIM JACKET + CORAL-ROSE MIDI DRESS + WHITE ALL-STARS
         "id": "f_05_denim_sundress", "label": "Denim Jacket & Rose Dress",
-        "top_style": "denim_jacket", "top_fabric": "denim", "top_rgb": (0.24, 0.42, 0.66),
-        "inner_rgb": (0.86, 0.42, 0.48), "accent_rgb": (0.95, 0.93, 0.90), "sleeve_frac": 0.94,
-        "bot_style": "midi_skirt", "bot_fabric": "oxford", "bot_rgb": (0.86, 0.42, 0.48),
-        "shoe_style": "allstar_hightop", "shoe_rgb": (0.94, 0.94, 0.95), "shoe_accent_rgb": (0.10, 0.10, 0.12),
+        "top_style": "denim_jacket", "top_rgb": (0.26, 0.44, 0.68), "trim_rgb": (0.20, 0.36, 0.58),
+        "inner_rgb": (0.88, 0.44, 0.50), "accent_rgb": (0.96, 0.94, 0.92), "sleeve_frac": 0.94,
+        "bot_style": "midi_skirt", "bot_rgb": (0.88, 0.44, 0.50),
+        "shoe_style": "allstar_hightop", "shoe_rgb": (0.94, 0.95, 0.97), "shoe_accent_rgb": (0.10, 0.10, 0.14),
     },
-    {   # 6) OFFICE SILK BLOUSE + NAVY PLEATED SKIRT + LOAFERS
+    {   # 6) IVORY OFFICE BLOUSE + NAVY PLEATED SKIRT + LOAFERS
         "id": "f_06_office_blouse_skirt", "label": "Ivory Blouse & Navy Skirt",
-        "top_style": "oxford_shirt", "top_fabric": "satin", "top_rgb": (0.95, 0.93, 0.88),
-        "accent_rgb": (0.12, 0.16, 0.28), "top_rough": 0.45, "sleeve_frac": 0.94,
-        "bot_style": "pleated_skirt", "bot_fabric": "wool", "bot_rgb": (0.11, 0.16, 0.30),
-        "shoe_style": "loafer", "shoe_rgb": (0.12, 0.10, 0.10),
+        "top_style": "oxford_shirt", "top_rgb": (0.96, 0.94, 0.89), "trim_rgb": (0.90, 0.88, 0.82),
+        "accent_rgb": (0.14, 0.18, 0.34), "sleeve_frac": 0.94,
+        "bot_style": "pleated_skirt", "bot_rgb": (0.13, 0.19, 0.35),
+        "shoe_style": "loafer", "shoe_rgb": (0.13, 0.11, 0.12),
     },
-    {   # 7) COZY DUSTY-ROSE KNIT SWEATER + NAVY JEANS + SUEDE BOOTS
+    {   # 7) DUSTY-ROSE KNIT SWEATER + NAVY JEANS + CHESTNUT BOOTS
         "id": "f_07_rose_knit_jeans", "label": "Rose Knit & Navy Jeans",
-        "top_style": "knit_turtleneck", "top_fabric": "rib_knit", "top_rgb": (0.78, 0.46, 0.52),
-        "rib_rgb": (0.70, 0.39, 0.45), "sleeve_frac": 0.96,
-        "bot_style": "jeans", "bot_fabric": "denim", "bot_rgb": (0.10, 0.18, 0.34),
-        "shoe_style": "boot", "shoe_rgb": (0.48, 0.31, 0.19),
+        "top_style": "knit_turtleneck", "top_rgb": (0.82, 0.48, 0.54), "trim_rgb": (0.72, 0.40, 0.46), "sleeve_frac": 0.96,
+        "bot_style": "jeans", "bot_rgb": (0.12, 0.21, 0.38),
+        "shoe_style": "boot", "shoe_rgb": (0.50, 0.32, 0.20),
     },
-    {   # 8) MODERN MINT ATHLEISURE + CHARCOAL JOGGERS + SNEAKERS
+    {   # 8) MINT ATHLEISURE PULLOVER + CHARCOAL JOGGERS + SNEAKERS
         "id": "f_08_mint_athleisure", "label": "Mint Athleisure Set",
-        "top_style": "athleisure", "top_fabric": "fleece", "top_rgb": (0.28, 0.68, 0.62),
-        "rib_rgb": (0.22, 0.56, 0.50), "sleeve_frac": 0.95,
-        "bot_style": "joggers", "bot_fabric": "fleece", "bot_rgb": (0.18, 0.19, 0.22),
-        "shoe_style": "sneaker", "shoe_rgb": (0.94, 0.96, 0.96), "shoe_accent_rgb": (0.28, 0.68, 0.62),
+        "top_style": "athleisure", "top_rgb": (0.28, 0.70, 0.64), "trim_rgb": (0.22, 0.58, 0.52), "sleeve_frac": 0.95,
+        "bot_style": "joggers", "bot_rgb": (0.19, 0.20, 0.24),
+        "shoe_style": "sneaker", "shoe_rgb": (0.95, 0.97, 0.97), "shoe_accent_rgb": (0.28, 0.70, 0.64),
     },
 ]
 
 # ==============================================================================
-# 6. RIG METRIC READER & MODEL BUILDERS (HERO KEI + 8 MALE + 8 FEMALE)
+# 7. RIG HELPERS + DEFAULT HERO BUILDER (EXACT MALE BASE FACE + WHITE COWLICK!)
 # ==============================================================================
 def extract_metrics_from_v3_blend(arm_obj):
     bones = arm_obj.data.bones
@@ -1226,7 +1086,6 @@ def extract_metrics_from_v3_blend(arm_obj):
     sh_r, wr_r = bhead("Arm_01.R"), bhead("Hand.R")
     hp_l, an_l = bhead("Leg_01.L"), bhead("Foot.L")
     hp_r, an_r = bhead("Leg_01.R"), bhead("Foot.R")
-
     head_r = 0.5 * (z_head_top - z_neck)
     return {
         "z_pelvis": z_pelvis, "z_chest": z_chest, "z_neck": z_neck, "z_head_top": z_head_top,
@@ -1251,38 +1110,64 @@ def get_or_create_outline_mat():
     mat.use_backface_culling = True
     return mat
 
-def dress_and_export(base_blend, spec, out_dir, tex_dir, kei_png=None, is_hero=False):
+def append_hero_white_cowlick(old_hero_blend, arm_obj, z_head_top, outline_mat):
+    """
+    Copies ONLY Hero's locked White Cowlick Hair Tuft (+ its ink outline) from old_hero_blend
+    onto the clean Universal Base Male Head bone -> guarantees 100% IDENTICAL crisp Male Face!
+    """
+    with bpy.data.libraries.load(old_hero_blend, link=False) as (df, dt):
+        dt.objects = [n for n in df.objects]
+    imported = [o for o in dt.objects if o is not None]
+    for o in imported:
+        bpy.context.collection.objects.link(o)
+
+    # Clear animation on imported rig temporarily so cowlick is read at exact rest pose
+    for o in imported:
+        if o.type == 'ARMATURE' and o.animation_data:
+            o.animation_data.action = None
+    bpy.context.view_layer.update()
+
+    kept_cowlick = []
+    for o in imported:
+        if o.type == 'MESH' and len(o.data.vertices) > 0:
+            omn, omx = world_bbox([o])
+            # White cowlick tuft sits strictly at the top crown of the head (rising above z_head_top!)
+            is_cowlick = (omx.z > z_head_top + 0.006) and (omn.z > z_head_top - 0.16) and (len(o.data.vertices) != 693)
+            if is_cowlick:
+                mw = o.matrix_world.copy()
+                o.parent = None
+                o.modifiers.clear()
+                o.vertex_groups.clear()
+                o.matrix_world = mw
+                o.parent = arm_obj
+                mod = o.modifiers.new("Armature", 'ARMATURE')
+                mod.object = arm_obj
+                vg = o.vertex_groups.new(name="Head")
+                vg.add([v.index for v in o.data.vertices], 1.0, 'REPLACE')
+                o.name = f"Hero_WhiteCowlick_{len(kept_cowlick)}"
+                kept_cowlick.append(o)
+                continue
+        bpy.data.objects.remove(o, do_unlink=True)
+
+    slog(f"[HERO FACE & COWLICK] Built on exact clean Universal Base Male Face; attached {len(kept_cowlick)} locked White Cowlick mesh(es).")
+    assert len(kept_cowlick) >= 1, "Failed to transfer Hero White Cowlick hair tuft!"
+    return kept_cowlick
+
+def dress_and_export(base_blend, spec, out_dir, tex_dir, kei_png=None, old_hero_blend=None, extra_glb_alias=None):
     bpy.ops.wm.open_mainfile(filepath=base_blend)
     bpy.context.scene.frame_set(1)
     arm_obj = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
     metrics = extract_metrics_from_v3_blend(arm_obj)
     outline_mat = get_or_create_outline_mat()
 
-    if is_hero:
-        # Strip Hero's OLD dark hoodie, old joggers & old sneakers; KEEP locked Head, Face, White Cowlick Hair & V3 5-Finger Hands!
-        removed = 0
-        for o in list(bpy.data.objects):
-            if o.type != 'MESH':
-                continue
-            if o.name.startswith("Hero_Hand_"):
-                continue
-            # Check if weighted to Head bone -> KEEP (Head, Face Overlay, Locked White Cowlick Hair!)
-            vg_names = {vg.name for vg in o.vertex_groups}
-            if "Head" in vg_names and len(vg_names) == 1:
-                continue
-            # Also keep any upper-head mesh strictly above neck
-            omn, omx = world_bbox([o])
-            if omn.z > metrics["z_neck"] + 0.06:
-                continue
-            bpy.data.objects.remove(o, do_unlink=True)
-            removed += 1
-        slog(f"[HERO RE-DRESS] Removed {removed} old Hero cloth/shoe meshes; preserved Head, Face, White Cowlick & V3 5-Finger Hands.")
-    else:
-        # For Universal Bases: hide base feet under sculpted shoes so bare soles never poke through shoes!
-        for o in list(bpy.data.objects):
-            if o.type == 'MESH' and o.name.startswith("Base_Foot_"):
-                bpy.data.objects.remove(o, do_unlink=True)
+    # If building Default Hero: attach locked White Cowlick onto clean Universal Base Male head!
+    if old_hero_blend:
+        append_hero_white_cowlick(old_hero_blend, arm_obj, metrics["z_head_top"], outline_mat)
 
+    # Trim/remove ALL covered under-body parts -> ZERO poke-through at ANY pose!
+    clean_covered_underbody(metrics, spec)
+
+    # Build clean lightweight animated toon outfit!
     build_outfit_on_rig(arm_obj, metrics, spec, tex_dir, outline_mat, kei_png=kei_png)
 
     bpy.context.scene.frame_set(1)
@@ -1296,11 +1181,15 @@ def dress_and_export(base_blend, spec, out_dir, tex_dir, kei_png=None, is_hero=F
         export_animations=True, export_skins=True, export_def_bones=True,
         export_bake_animation=True, export_force_sampling=True, export_apply=False,
     )
-    slog(f"[EXPORTED OUTFIT] {spec['id']} -> {os.path.basename(glb_out)}")
+    if extra_glb_alias:
+        import shutil
+        shutil.copy2(glb_out, os.path.join(out_dir, extra_glb_alias))
+    sz_mb = os.path.getsize(glb_out) / (1024 * 1024)
+    slog(f"[EXPORTED] {os.path.basename(glb_out)} ({sz_mb:.2f} MB)")
     return blend_out, glb_out
 
 # ==============================================================================
-# 7. STUDIO QA RENDERS (HERO FRONT/BACK/CLOSEUP + 8 MALE + 8 FEMALE CATALOGS!)
+# 8. QA RENDERS (DEFAULT HERO + FIXED BASES SHOULDER CHECK + 8M & 8F CATALOGS!)
 # ==============================================================================
 def setup_qa_studio(res_x, res_y):
     clear_scene()
@@ -1324,25 +1213,25 @@ def setup_qa_studio(res_x, res_y):
         bg.inputs[1].default_value = 1.15
 
     sun1 = bpy.data.lights.new("KeySun", 'SUN')
-    sun1.energy = 2.5
+    sun1.energy = 2.4
     s1 = bpy.data.objects.new("KeySun", sun1)
     s1.rotation_euler = (math.radians(46), math.radians(16), math.radians(-26))
     bpy.context.collection.objects.link(s1)
 
     sun2 = bpy.data.lights.new("FillSun", 'SUN')
-    sun2.energy = 1.1
+    sun2.energy = 1.05
     s2 = bpy.data.objects.new("FillSun", sun2)
     s2.rotation_euler = (math.radians(55), math.radians(-18), math.radians(150))
     bpy.context.collection.objects.link(s2)
 
-    bpy.ops.mesh.primitive_plane_add(size=24, location=(0, 0, 0))
+    bpy.ops.mesh.primitive_plane_add(size=26, location=(0, 0, 0))
     gmat = bpy.data.materials.new("Floor")
     gmat.use_nodes = True
     gmat.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.87, 0.89, 0.93, 1.0)
     bpy.context.active_object.data.materials.append(gmat)
     return scene
 
-def append_rig_at(blend_path, loc, yaw_deg=0.0):
+def append_rig_at(blend_path, loc, yaw_deg=0.0, keep_anim=False, eval_frame=1):
     with bpy.data.libraries.load(blend_path, link=False) as (df, dt):
         dt.objects = df.objects
     objs = [o for o in dt.objects if o is not None]
@@ -1350,27 +1239,52 @@ def append_rig_at(blend_path, loc, yaw_deg=0.0):
         bpy.context.collection.objects.link(o)
     for o in objs:
         if o.type == 'ARMATURE':
-            if o.animation_data:
+            if not keep_anim and o.animation_data:
                 o.animation_data.action = None
             o.location = Vector(loc)
             o.rotation_euler = (0.0, 0.0, math.radians(yaw_deg))
+    if keep_anim:
+        bpy.context.scene.frame_set(eval_frame)
     return objs
 
-def render_hero_kei_qa(hero_blend, out_png):
-    """3-view showcase: Front (Left Chest Heart KEI + Navy Jeans + All-Stars) | 3/4 Turn | Back (Large KEI Logo)!"""
-    scene = setup_qa_studio(1800, 1000)
-    append_rig_at(hero_blend, (-0.98, 0.0, 0.0), yaw_deg=0.0)     # Full Front
-    append_rig_at(hero_blend, ( 0.00, 0.0, 0.0), yaw_deg=-26.0)   # 3/4 View (Chest KEI + Shoe Profile!)
-    append_rig_at(hero_blend, (+0.98, 0.0, 0.0), yaw_deg=180.0)   # Full Back (Large KEI Logo!)
+def render_hero_qa(hero_blend, out_png):
+    """4-view Default Hero QA: Front | 3/4 | Back (Crisp KEI Logo ONLY!) | Animated Pose (Zero Poke-Through!)"""
+    scene = setup_qa_studio(2000, 1000)
+    append_rig_at(hero_blend, (-1.35, 0.0, 0.0), yaw_deg=0.0,   keep_anim=False)
+    append_rig_at(hero_blend, (-0.45, 0.0, 0.0), yaw_deg=-26.0, keep_anim=False)
+    append_rig_at(hero_blend, (+0.45, 0.0, 0.0), yaw_deg=180.0, keep_anim=False)
+    append_rig_at(hero_blend, (+1.35, 0.0, 0.0), yaw_deg=-18.0, keep_anim=True, eval_frame=48)
 
-    scene.frame_set(1)
+    scene.frame_set(48)
     bpy.context.view_layer.update()
 
     cam_d = bpy.data.cameras.new("HeroCam")
-    cam_d.lens = 48
+    cam_d.lens = 50
     cam_o = bpy.data.objects.new("HeroCam", cam_d)
-    cam_o.location = (0.0, -4.15, 0.96)
-    cam_o.rotation_euler = (math.radians(88.5), 0, 0)
+    cam_o.location = (0.0, -5.0, 0.96)
+    cam_o.rotation_euler = (math.radians(88.8), 0, 0)
+    bpy.context.collection.objects.link(cam_o)
+    scene.camera = cam_o
+    scene.render.filepath = out_png
+    bpy.ops.render.render(write_still=True)
+    slog(f"[QA RENDER] {os.path.basename(out_png)}")
+
+def render_bases_shoulder_qa(male_blend, female_blend, out_png):
+    """4-figure QA proving Universal Male & Female Shoulders stay 100% attached in Rest AND Animated Poses!"""
+    scene = setup_qa_studio(2000, 1000)
+    append_rig_at(male_blend,   (-1.35, 0.0, 0.0), yaw_deg=-15.0, keep_anim=False)
+    append_rig_at(male_blend,   (-0.45, 0.0, 0.0), yaw_deg=-28.0, keep_anim=True, eval_frame=48)
+    append_rig_at(female_blend, (+0.45, 0.0, 0.0), yaw_deg=-15.0, keep_anim=False)
+    append_rig_at(female_blend, (+1.35, 0.0, 0.0), yaw_deg=-28.0, keep_anim=True, eval_frame=48)
+
+    scene.frame_set(48)
+    bpy.context.view_layer.update()
+
+    cam_d = bpy.data.cameras.new("BaseCam")
+    cam_d.lens = 50
+    cam_o = bpy.data.objects.new("BaseCam", cam_d)
+    cam_o.location = (0.0, -5.0, 0.96)
+    cam_o.rotation_euler = (math.radians(88.8), 0, 0)
     bpy.context.collection.objects.link(cam_o)
     scene.camera = cam_o
     scene.render.filepath = out_png
@@ -1378,23 +1292,19 @@ def render_hero_kei_qa(hero_blend, out_png):
     slog(f"[QA RENDER] {os.path.basename(out_png)}")
 
 def render_catalog_8(blend_paths, out_png):
-    """Clean 2-row x 4-column studio catalog render of all 8 outfits!"""
     scene = setup_qa_studio(2000, 1200)
     xs = [-1.44, -0.48, +0.48, +1.44]
-    # Front row (4 outfits at z=0, y=-0.35), Raised back row (4 outfits on clean studio riser at z=0.0, y=+1.1) -> OR side-by-side 4x2 vertical camera!
-    # Actually 2 clean shelves (bottom shelf z=0.0, top shelf z=2.05) with orthographic-feel 65mm camera shows ALL 8 outfits head-to-toe with ZERO overlap!
     for idx, bpath in enumerate(blend_paths):
-        row = idx // 4  # 0 = top row, 1 = bottom row
+        row = idx // 4
         col = idx % 4
         z_off = 2.02 if row == 0 else 0.0
-        append_rig_at(bpath, (xs[col], 0.0, z_off), yaw_deg=-10.0)
+        # Render half in clean rest pose and alternating ones in animated gesture pose to verify ZERO poke-through!
+        append_rig_at(bpath, (xs[col], 0.0, z_off), yaw_deg=-12.0, keep_anim=(idx % 2 == 1), eval_frame=48)
         if row == 0:
-            # Subtle clean studio shelf strip under top row
             bpy.ops.mesh.primitive_cube_add(size=1.0, location=(xs[col], 0.0, z_off - 0.02))
-            shelf = bpy.context.active_object
-            shelf.scale = (0.90, 0.70, 0.04)
+            bpy.context.active_object.scale = (0.90, 0.70, 0.04)
 
-    scene.frame_set(1)
+    scene.frame_set(48)
     bpy.context.view_layer.update()
 
     cam_d = bpy.data.cameras.new("CatCam")
@@ -1410,26 +1320,26 @@ def render_catalog_8(blend_paths, out_png):
 
 def main():
     argv = sys.argv[sys.argv.index("--") + 1:]
-    male_base, female_base, hero_base, kei_png, out_dir = argv[0], argv[1], argv[2], argv[3], argv[4]
+    male_base, female_base, old_hero_base, kei_png, out_dir = argv[0], argv[1], argv[2], argv[3], argv[4]
     os.makedirs(out_dir, exist_ok=True)
-    tex_dir = os.path.join(out_dir, "_fabric_textures")
+    tex_dir = os.path.join(out_dir, "_toon_textures")
 
-    # 1) Hero Main KEI Hoodie + Navy Blue Jeans + Black/White High-Top All-Stars
-    hero_b, _ = dress_and_export(hero_base, HERO_KEI_SPEC, out_dir, tex_dir, kei_png=kei_png, is_hero=True)
-    render_hero_kei_qa(hero_b, os.path.join(out_dir, "hero_kei_v3_qa.png"))
+    # 1) QA Check of Fixed Universal Bases (Rest + Animated Shoulder Attachment!)
+    render_bases_shoulder_qa(male_base, female_base, os.path.join(out_dir, "bases_shoulder_fix_qa.png"))
 
-    # 2) All 8 Male Outfits (incl. Tailored Dress Suit)
-    male_blends = []
-    for sp in MALE_OUTFITS:
-        mb, _ = dress_and_export(male_base, sp, out_dir, tex_dir, is_hero=False)
-        male_blends.append(mb)
+    # 2) Default Main Character (Exact Universal Male Base Face + White Cowlick + Smooth Grey Back-KEI Hoodie + Navy Jeans + All-Stars)
+    hero_b, _ = dress_and_export(
+        male_base, HERO_DEFAULT_SPEC, out_dir, tex_dir,
+        kei_png=kei_png, old_hero_blend=old_hero_base, extra_glb_alias="hero_kei_v3.glb"
+    )
+    render_hero_qa(hero_b, os.path.join(out_dir, "hero_main_v3_qa.png"))
+
+    # 3) All 8 Male Outfits (Smooth Animated Toon Style, Zero Poke-Through)
+    male_blends = [dress_and_export(male_base, sp, out_dir, tex_dir)[0] for sp in MALE_OUTFITS]
     render_catalog_8(male_blends, os.path.join(out_dir, "male_outfits_v3_catalog.png"))
 
-    # 3) All 8 Female Outfits (incl. Party Dress Suit + Evening Gown)
-    fem_blends = []
-    for sp in FEMALE_OUTFITS:
-        fb, _ = dress_and_export(female_base, sp, out_dir, tex_dir, is_hero=False)
-        fem_blends.append(fb)
+    # 4) All 8 Female Outfits (Smooth Animated Toon Style, Zero Poke-Through)
+    fem_blends = [dress_and_export(female_base, sp, out_dir, tex_dir)[0] for sp in FEMALE_OUTFITS]
     render_catalog_8(fem_blends, os.path.join(out_dir, "female_outfits_v3_catalog.png"))
 
     with open(os.path.join(out_dir, "outfit_v3_summary.txt"), "w") as f:

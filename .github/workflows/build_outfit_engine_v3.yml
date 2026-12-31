@@ -1,4 +1,4 @@
-name: Build Outfit Engine V3 + Hero KEI Hoodie (Free CPU)
+name: Build Fixed Bases + Lightweight Toon Outfit Engine V3 + Default Hero (Free CPU)
 
 on:
   workflow_dispatch:
@@ -21,37 +21,64 @@ jobs:
           fi
           "$HOME/blender/blender" --version
 
-      - name: Download V3 Bases + KEI Logo PNG from Release rig-inputs-v1
+      - name: Download Base Inputs + KEI Logo PNG from Release rig-inputs-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p /tmp/of_in /tmp/of_out
+          mkdir -p /tmp/of_in /tmp/base_out /tmp/of_out
           gh release download rig-inputs-v1 -D /tmp/of_in --clobber
           ls -lh /tmp/of_in
 
-      - name: Run Outfit Engine V3 (Hero KEI + 8 Male + 8 Female + QA Catalogs)
+      - name: Step A - Rebuild Shoulder-Fixed Universal Male & Female Bases (V3)
+        run: |
+          xvfb-run -a -s "-screen 0 1800x1080x24" \
+            "$HOME/blender/blender" --background --python v24/build_seamless_hands_v24.py -- \
+            /tmp/of_in/hero_source.glb \
+            /tmp/of_in/face_engine_12fps.glb \
+            /tmp/of_in/character_factory.glb \
+            /tmp/base_out
+          cat /tmp/base_out/hands_v3_summary.txt
+          cp -f /tmp/base_out/male_base_rubberhose_v3.glb /tmp/of_out/
+          cp -f /tmp/base_out/female_base_rubberhose_v3.glb /tmp/of_out/
+          cp -f /tmp/base_out/male_base_rubberhose_v3.blend /tmp/of_out/
+          cp -f /tmp/base_out/female_base_rubberhose_v3.blend /tmp/of_out/
+
+      - name: Step B - Build Default Hero + 8 Male + 8 Female Lightweight Toon Outfits
         run: |
           xvfb-run -a -s "-screen 0 2000x1200x24" \
             "$HOME/blender/blender" --background --python v24/outfit_engine_v3.py -- \
-            /tmp/of_in/male_base_rubberhose_v3.blend \
-            /tmp/of_in/female_base_rubberhose_v3.blend \
-            /tmp/of_in/hero_main_rubberhose_v3.blend \
+            /tmp/base_out/male_base_rubberhose_v3.blend \
+            /tmp/base_out/female_base_rubberhose_v3.blend \
+            /tmp/base_out/hero_main_rubberhose_v3.blend \
             /tmp/of_in/kei_logo.png \
             /tmp/of_out
           cat /tmp/of_out/outfit_v3_summary.txt
           (cd /tmp/of_out && zip -q stryga_outfit_engine_v3_glbs.zip *.glb)
           ls -lh /tmp/of_out
 
-      - name: Upload Outfit Engine V3 Pack + QA Catalogs
+      - name: Update rig-inputs-v1 with Shoulder-Fixed V3 Bases + Default Hero
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload rig-inputs-v1 \
+            /tmp/of_out/male_base_rubberhose_v3.blend \
+            /tmp/of_out/female_base_rubberhose_v3.blend \
+            /tmp/of_out/hero_main_v3.blend \
+            --clobber
+
+      - name: Upload Fixed Bases + Default Hero + Lightweight Toon Outfits + QA Sheets
         uses: actions/upload-artifact@v4
         with:
           name: stryga-outfit-engine-v3
           path: |
-            /tmp/of_out/hero_kei_v3_qa.png
+            /tmp/of_out/hero_main_v3_qa.png
+            /tmp/of_out/bases_shoulder_fix_qa.png
             /tmp/of_out/male_outfits_v3_catalog.png
             /tmp/of_out/female_outfits_v3_catalog.png
             /tmp/of_out/outfit_v3_summary.txt
-            /tmp/of_out/hero_kei_v3.glb
-            /tmp/of_out/hero_kei_v3.blend
+            /tmp/of_out/hero_main_v3.glb
+            /tmp/of_out/hero_main_v3.blend
+            /tmp/of_out/male_base_rubberhose_v3.glb
+            /tmp/of_out/female_base_rubberhose_v3.glb
             /tmp/of_out/stryga_outfit_engine_v3_glbs.zip
           retention-days: 7

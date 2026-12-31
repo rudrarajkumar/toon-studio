@@ -432,7 +432,7 @@ def load_and_isolate_single_hero(hero_glb):
     wr_r_cuff = cuff_bottom(cuff_r_cands, wr_r)
 
     # Symmetrize cleanly around X=0
-    sh_x = 0.5 * (abs(sh_l.x) + abs(sh_r.x))
+    sh_x = min(0.5 * (abs(sh_l.x) + abs(sh_r.x)), 0.162)
     sh_y = 0.5 * (sh_l.y + sh_r.y)
     sh_z = 0.5 * (sh_l.z + sh_r.z)
     wr_x = 0.5 * (abs(wr_l_cuff.x) + abs(wr_r_cuff.x))
@@ -794,7 +794,7 @@ def build_seamless_arm_hand_mesh(name, frame, layout, arm_len, r_shoulder, r_wri
 
     if include_full_arm:
         # 18 smooth rings from shoulder tuck (-arm_len - 0.025) to wrist (0.0)
-        arm_ws = list(np.linspace(-arm_len - 0.020, -0.015, 18))
+        arm_ws = list(np.linspace(-arm_len - 0.048, -0.015, 22))
     else:
         # 4 snug wrist-collar rings tucked 5.5cm inside Hero's sleeve cuff!
         arm_ws = [-0.055, -0.036, -0.020, -0.008]
@@ -1074,9 +1074,9 @@ def build_base_torso_neck_legs(metrics, skin_mat, outline_mat):
         if t < 0.14:
             k = math.sin((t / 0.14) * 0.5 * math.pi)
             sx, sy = rx * 0.95 * k, ry * 0.95 * k
-        elif t > 0.86:
-            k = math.sin(((1.0 - t) / 0.14) * 0.5 * math.pi)
-            sx, sy = rx * 0.96 * k, ry * 0.92 * k
+        elif t > 0.88:
+            k = math.sin(((1.0 - t) / 0.12) * 0.5 * math.pi)
+            sx, sy = rx * 1.02 * k, ry * 0.96 * k
         else:
             u = (t - 0.14) / 0.72
             taper = 0.95 + 0.06 * math.sin(u * math.pi) + 0.03 * (u - 0.5)
@@ -1318,8 +1318,27 @@ def skin_seamless_arm_hand(obj, arm_obj, bone_segs, frame, layout, side):
         pw = mw @ v.co
         pl = hand_world_to_local(pw, frame)
 
+        arm_len_est = (bone_segs[f"Hand.{side}"][0] - bone_segs[f"Arm_01.{side}"][0]).length
+        w_from_sh = pl.z + arm_len_est
+        if pl.z < -0.022 and w_from_sh < 0.055:
+            # Smooth ball-and-socket Hermite blend: locked 100% to Chest inside torso -> Arm_01 outside shoulder!
+            if w_from_sh <= -0.016:
+                get_vg("Chest").add([v.index], 1.0, 'REPLACE')
+            else:
+                t_sh = max(0.0, min(1.0, (w_from_sh + 0.016) / 0.071))
+                t_sh = t_sh * t_sh * (3.0 - 2.0 * t_sh)
+                w_chest = 1.0 - t_sh
+                w_arm1 = t_sh * 0.88
+                w_arm2 = t_sh * 0.12
+                if w_chest > 0.002:
+                    get_vg("Chest").add([v.index], w_chest, 'REPLACE')
+                if w_arm1 > 0.002:
+                    get_vg(f"Arm_01.{side}").add([v.index], w_arm1, 'REPLACE')
+                if w_arm2 > 0.002:
+                    get_vg(f"Arm_02.{side}").add([v.index], w_arm2, 'REPLACE')
+            continue
         if pl.z < -0.022:
-            cands, sigma = arm_bones, 0.052
+            cands, sigma = [f"Arm_0{i}.{side}" for i in range(1, 7)], 0.052
         elif pl.z < 0.012:
             cands, sigma = wrist_bones, 0.026
         else:
