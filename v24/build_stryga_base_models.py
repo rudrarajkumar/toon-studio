@@ -104,7 +104,7 @@ def _draw_open_mouth(draw, cx, cy, w, h, s, happy=True):
         draw.ellipse(tbox, fill=TONGUE_PINK)
         draw.ellipse(box, outline=INK_RGBA, width=int(14 * s))
 
-def _draw_single_eye(draw, ex, ey, s, side, mode, female=False):
+def _draw_single_eye(target_img, draw, ex, ey, s, side, mode, female=False):
     """
     side: -1 = viewer left, +1 = viewer right
     mode: 'half', 'smug', 'wide', 'shock', 'joy', 'sad', 'skept_L', 'skept_R'
@@ -133,7 +133,7 @@ def _draw_single_eye(draw, ex, ey, s, side, mode, female=False):
         rx, ry, cut_top = 64 * s, 68 * s, 0.32
 
     # Base dark purple iris oval
-    eye_img = Image.new("RGBA", draw.im.size, (0, 0, 0, 0))
+    eye_img = Image.new("RGBA", target_img.size, (0, 0, 0, 0))
     ed = ImageDraw.Draw(eye_img)
     ed.ellipse((ex - rx, ey - ry, ex + rx, ey + ry), fill=INK_RGBA)
 
@@ -149,7 +149,7 @@ def _draw_single_eye(draw, ex, ey, s, side, mode, female=False):
     lid_y = ey - ry + (2 * ry * cut_top)
     if cut_top > 0.0:
         # Erase above the tilted eyelid line cleanly
-        mask = Image.new("L", draw.im.size, 255)
+        mask = Image.new("L", target_img.size, 255)
         md = ImageDraw.Draw(mask)
         dy = lid_tilt * rx * 1.4
         poly = [
@@ -159,9 +159,9 @@ def _draw_single_eye(draw, ex, ey, s, side, mode, female=False):
             (ex - rx * 1.8, lid_y - dy),
         ]
         md.polygon(poly, fill=0)
-        eye_img.putalpha(Image.composite(eye_img.getchannel("A"), Image.new("L", draw.im.size, 0), mask))
+        eye_img.putalpha(Image.composite(eye_img.getchannel("A"), Image.new("L", target_img.size, 0), mask))
 
-    draw.im.paste(eye_img, (0, 0), eye_img)
+    target_img.alpha_composite(eye_img)
 
     # Thick rounded upper eyelid bar for half-lidded modes
     if cut_top > 0.0:
@@ -250,26 +250,26 @@ def generate_expression_textures(out_dir: Path, female: bool):
 
         # --- EYES (on Face_Eyes for open eyes so Eye_Gaze bone moves them cleanly in 3D!) ---
         if expr == "neutral":
-            _draw_single_eye(ed, exL, ey, sc, -1, "half", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "half", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "half", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "half", female)
         elif expr == "smug":
-            _draw_single_eye(ed, exL, ey, sc, -1, "smug", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "smug", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "smug", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "smug", female)
         elif expr in ("wide_panic", "vis_A"):
-            _draw_single_eye(ed, exL, ey, sc, -1, "wide", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "wide", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "wide", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "wide", female)
         elif expr in ("shock", "vis_O"):
-            _draw_single_eye(ed, exL, ey, sc, -1, "shock", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "shock", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "shock", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "shock", female)
         elif expr == "sparkle_joy":
-            _draw_single_eye(ed, exL, ey, sc, -1, "joy", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "joy", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "joy", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "joy", female)
         elif expr == "skeptical":
-            _draw_single_eye(ed, exL, ey, sc, -1, "skept_L", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "skept_R", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "skept_L", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "skept_R", female)
         elif expr == "sad_quiet":
-            _draw_single_eye(ed, exL, ey, sc, -1, "sad", female)
-            _draw_single_eye(ed, exR, ey, sc, +1, "sad", female)
+            _draw_single_eye(eyes_img, ed, exL, ey, sc, -1, "sad", female)
+            _draw_single_eye(eyes_img, ed, exR, ey, sc, +1, "sad", female)
         elif expr == "cringe":
             has_movable_eyes = False
             ew = int(20 * sc)
@@ -656,7 +656,7 @@ def build_armature(name, head_center, col):
     add_b("Chest",       (0, 0, 0.72), (0, 0, 1.06), "Hips")
     add_b("Head",        (0, 0, 1.08), (0, 0, 1.62), "Chest")
     # Eye_Gaze bone pivoted cleanly at exact head sphere center!
-    add_b("Eye_Gaze",    head_center,  (head_center[0], head_center[1] - 0.16, head_center[2]), "Head")
+    add_b("Eye_Gaze",    head_center,  (head_center[0], head_center[1], head_center[2] + 0.18), "Head")
 
     for side, sx in (("L", 1.0), ("R", -1.0)):
         # L = character's left (+X), R = character's right (-X)
@@ -965,8 +965,8 @@ def build_character(variant: str, out_dir: Path, hoodie_color="charcoal"):
         ("1 | look: center (0, 0)",  0.0,  0.0),
         ("2 | look: left (-1, 0)",   0.0, -7.5),
         ("3 | look: right (+1, 0)",  0.0,  7.5),
-        ("4 | look: up (0, -1)",     6.5,  0.0),
-        ("5 | look: down (0, +1)",  -6.5,  0.0),
+        ("4 | look: up (0, -1)",    -6.5,  0.0),
+        ("5 | look: down (0, +1)",   6.5,  0.0),
     ]
     gaze_strip = Image.new("RGB", (480 * 5, 320))
     for i, (label, pitch_deg, yaw_deg) in enumerate(gaze_poses):
