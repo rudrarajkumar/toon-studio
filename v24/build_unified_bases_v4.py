@@ -1114,33 +1114,38 @@ def create_natural_demo_action(arm_obj):
     apply_hand_gesture(pb, "R", "relaxed")
     kf(1)
 
+    # Frame 32: Friendly Wave (L arm forward+upward, palm facing viewer) + R arm forward fist!
+    # NOTE: +Z_bone = FRONT (-Y_world), so POSITIVE +rx bends arms FORWARD!
     reset_p()
     pb["Spine_02"].rotation_euler = (math.radians(2), 0, math.radians(-3))
     pb["Chest"].rotation_euler = (math.radians(2), math.radians(3), math.radians(-3))
     pb["Head"].rotation_euler = (math.radians(-4), math.radians(-4), math.radians(5))
-    pb["Arm_01.L"].rotation_euler = (math.radians(-8),  0, math.radians(38))
-    pb["Arm_02.L"].rotation_euler = (math.radians(-6),  0, math.radians(24))
-    pb["Arm_03.L"].rotation_euler = (math.radians(-5),  0, math.radians(22))
-    pb["Arm_04.L"].rotation_euler = (math.radians(-4),  0, math.radians(20))
-    pb["Arm_05.L"].rotation_euler = (math.radians(-3),  0, math.radians(16))
-    pb["Arm_06.L"].rotation_euler = (math.radians(-2),  0, math.radians(10))
-    pb["Arm_01.R"].rotation_euler = (math.radians(-10), 0, math.radians(-16))
-    pb["Arm_02.R"].rotation_euler = (math.radians(-8),  0, math.radians(-6))
-    pb["Arm_03.R"].rotation_euler = (math.radians(-12), 0, math.radians(4))
-    pb["Arm_04.R"].rotation_euler = (math.radians(-12), 0, math.radians(8))
-    pb["Arm_05.R"].rotation_euler = (math.radians(-8),  0, math.radians(6))
+    pb["Arm_01.L"].rotation_euler = (math.radians(12), math.radians(0),   math.radians(36))
+    pb["Arm_02.L"].rotation_euler = (math.radians(10), math.radians(0),   math.radians(22))
+    pb["Arm_03.L"].rotation_euler = (math.radians(10), math.radians(-8),  math.radians(20))
+    pb["Arm_04.L"].rotation_euler = (math.radians(8),  math.radians(-10), math.radians(18))
+    pb["Arm_05.L"].rotation_euler = (math.radians(6),  math.radians(-10), math.radians(14))
+    pb["Arm_06.L"].rotation_euler = (math.radians(4),  math.radians(-8),  math.radians(8))
+    pb["Arm_01.R"].rotation_euler = (math.radians(10), math.radians(0),   math.radians(-14))
+    pb["Arm_02.R"].rotation_euler = (math.radians(12), math.radians(0),   math.radians(-4))
+    pb["Arm_03.R"].rotation_euler = (math.radians(16), math.radians(6),   math.radians(2))
+    pb["Arm_04.R"].rotation_euler = (math.radians(18), math.radians(6),   math.radians(4))
+    pb["Arm_05.R"].rotation_euler = (math.radians(14), math.radians(6),   math.radians(4))
+    pb["Arm_06.R"].rotation_euler = (math.radians(8),  math.radians(0),   math.radians(0))
     apply_hand_gesture(pb, "L", "open_splay")
     apply_hand_gesture(pb, "R", "fist")
     kf(32)
 
+    # Frame 64: Expressive Two-Hand Front Gesture (Peace on L + Open Hand on R, strictly in FRONT!)
     reset_p()
     pb["Head"].rotation_euler = (math.radians(3), math.radians(4), math.radians(-5))
     for side, s in (("L", 1.0), ("R", -1.0)):
-        pb[f"Arm_01.{side}"].rotation_euler = (math.radians(-14), 0, math.radians(16 * s))
-        pb[f"Arm_02.{side}"].rotation_euler = (math.radians(-14), 0, math.radians(6 * s))
-        pb[f"Arm_03.{side}"].rotation_euler = (math.radians(-16), 0, math.radians(2 * s))
-        pb[f"Arm_04.{side}"].rotation_euler = (math.radians(-14), 0, math.radians(-4 * s))
-        pb[f"Arm_05.{side}"].rotation_euler = (math.radians(-10), 0, math.radians(-4 * s))
+        pb[f"Arm_01.{side}"].rotation_euler = (math.radians(14), math.radians(0),       math.radians(14 * s))
+        pb[f"Arm_02.{side}"].rotation_euler = (math.radians(16), math.radians(0),       math.radians(4 * s))
+        pb[f"Arm_03.{side}"].rotation_euler = (math.radians(18), math.radians(-6 * s),  math.radians(0))
+        pb[f"Arm_04.{side}"].rotation_euler = (math.radians(18), math.radians(-8 * s),  math.radians(-4 * s))
+        pb[f"Arm_05.{side}"].rotation_euler = (math.radians(14), math.radians(-8 * s),  math.radians(-4 * s))
+        pb[f"Arm_06.{side}"].rotation_euler = (math.radians(8),  math.radians(-6 * s),  math.radians(0))
     apply_hand_gesture(pb, "L", "peace")
     apply_hand_gesture(pb, "R", "open_splay")
     kf(64)
@@ -1154,7 +1159,7 @@ def create_natural_demo_action(arm_obj):
         arm_obj.animation_data.action.name = "RubberHose_Unified_V41"
     bpy.ops.object.mode_set(mode='OBJECT')
 
-def audit_deformed_frames(label, body_obj, body_out):
+def audit_deformed_frames(label, body_obj, body_out, arm_obj):
     deps = bpy.context.evaluated_depsgraph_get()
     for fr in (1, 32, 64):
         bpy.context.scene.frame_set(fr)
@@ -1169,6 +1174,12 @@ def audit_deformed_frames(label, body_obj, body_out):
                     max_e = d
             eo.to_mesh_clear()
             assert max_e < 0.085, f"[{label}] SPIKE DETECTED in {o.name} at frame {fr}! max_edge={max_e:.4f}m"
+        if fr in (32, 64):
+            a_ev = arm_obj.evaluated_get(deps)
+            hl_y = (a_ev.matrix_world @ a_ev.pose.bones["Hand.L"].head).y
+            hr_y = (a_ev.matrix_world @ a_ev.pose.bones["Hand.R"].head).y
+            slog(f"  [FRONT-SIDE CHECK {label.upper()} F{fr}] Hand.L y={hl_y:.3f}m, Hand.R y={hr_y:.3f}m (front < -0.06)")
+            assert hl_y < -0.06 and hr_y < -0.06, f"[{label}] Hand bent backward at F{fr}! L_y={hl_y:.3f}, R_y={hr_y:.3f}"
     for o in (body_obj, body_out):
         vg_names = [vg.name for vg in o.vertex_groups]
         for v in o.data.vertices:
@@ -1215,7 +1226,7 @@ def build_base_v4(hero_glb, face_png, label, out_blend, out_glb):
         body_obj, vert_regions, head_ms, arm_obj, bone_segs, metrics, outline_mat
     )
     create_natural_demo_action(arm_obj)
-    audit_deformed_frames(label, body_obj, body_out)
+    audit_deformed_frames(label, body_obj, body_out, arm_obj)
 
     bpy.context.scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=out_blend)
@@ -1286,9 +1297,9 @@ def render_qas(m_blend, f_blend, out_full, out_close):
     bpy.ops.render.render(write_still=True)
 
     sc2 = setup_studio(1800, 900)
-    append_at(m_blend, (-0.74, 0, 0), yaw=0,   keep_anim=False)
-    append_at(m_blend, ( 0.00, 0, 0), yaw=-16, keep_anim=True)
-    append_at(f_blend, (+0.74, 0, 0), yaw=180, keep_anim=False)
+    append_at(m_blend, (-0.74, 0, 0), yaw=-12, keep_anim=True)
+    append_at(m_blend, ( 0.00, 0, 0), yaw=-82, keep_anim=True)
+    append_at(f_blend, (+0.74, 0, 0), yaw=82,  keep_anim=True)
     sc2.frame_set(32)
     bpy.context.view_layer.update()
     cam2 = bpy.data.objects.new("C2", bpy.data.cameras.new("C2"))
