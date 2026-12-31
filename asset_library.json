@@ -323,8 +323,8 @@
     "status": "locked_master_world",
     "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
     "human_scale_m": 1.74,
-    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v3.blend",
-    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v3.glb",
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v4.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v4.glb",
     "sky_bowl": {
       "object": "ATP_SkyBowl_Dome",
       "materials": [
@@ -454,12 +454,57 @@
         35.5,
         -28.35,
         17.0
+      ],
+      "park2_skate_fitness_tennis": [
+        -186.0,
+        60.0,
+        0.24
+      ],
+      "park2_dog_park_gazebo": [
+        -186.0,
+        118.0,
+        0.24
+      ],
+      "park3_japanese_sakura_zen": [
+        195.0,
+        118.0,
+        0.24
+      ],
+      "park4_palm_beach_boardwalk": [
+        195.0,
+        60.0,
+        0.24
+      ],
+      "grand_hotel_main_ave": [
+        22.0,
+        62.0,
+        0.02
+      ],
+      "grand_hotel_park_view": [
+        128.0,
+        62.0,
+        0.02
+      ],
+      "classic_cinema_main": [
+        22.0,
+        12.0,
+        0.02
+      ],
+      "grand_shopping_mall": [
+        22.0,
+        118.0,
+        0.02
+      ],
+      "halo_grand_plaza": [
+        0.0,
+        166.0,
+        0.2
       ]
     },
     "toggleable_cutaway_collections": [
       "HeroApt_UpperFloors_Roof",
       "School_UpperFloors_Roof"
     ],
-    "version": "v3_expanded_480m_island_zero_overlap_skyline"
+    "version": "v4_dense_cel_metropolis_hotels_restaurants_4parks"
   }
 }
