@@ -1,0 +1,64 @@
+name: Build Unified Seamless Pure-Quad Bases V4 (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-bases-v4:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download source GLBs from Release rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/b4_in /tmp/b4_out
+          gh release download rig-inputs-v1 -p "hero_source.glb" -p "face_engine_12fps.glb" -p "character_factory.glb" -D /tmp/b4_in --clobber
+          ls -lh /tmp/b4_in
+
+      - name: Build Unified Single-Mesh Pure-Quad Male & Female Bases V4 + QA
+        run: |
+          xvfb-run -a -s "-screen 0 2000x1000x24" \
+            "$HOME/blender/blender" --background --python v24/build_unified_bases_v4.py -- \
+            /tmp/b4_in/hero_source.glb \
+            /tmp/b4_in/face_engine_12fps.glb \
+            /tmp/b4_in/character_factory.glb \
+            /tmp/b4_out
+          cat /tmp/b4_out/bases_v4_summary.txt
+          ls -lh /tmp/b4_out
+
+      - name: Upload V4 Bases to Release rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload rig-inputs-v1 \
+            /tmp/b4_out/male_base_v4.blend \
+            /tmp/b4_out/female_base_v4.blend \
+            --clobber
+
+      - name: Upload V4 Bases + QA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-bases-v4
+          path: |
+            /tmp/b4_out/bases_v4_qa_sheet.png
+            /tmp/b4_out/bases_v4_shoulder_hand_closeup.png
+            /tmp/b4_out/bases_v4_summary.txt
+            /tmp/b4_out/male_base_v4.glb
+            /tmp/b4_out/female_base_v4.glb
+          retention-days: 7
