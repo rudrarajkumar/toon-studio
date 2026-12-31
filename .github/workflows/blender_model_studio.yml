@@ -1,0 +1,117 @@
+name: Blender 5.2 LTS CPU Model Studio (Free)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "Workflow mode"
+        type: choice
+        default: install_and_verify
+        options:
+          - install_and_verify
+          - build_model
+      script_path:
+        description: "Python script path for build_model mode (e.g. v24/models/build_cast.py)"
+        default: ""
+      script_args:
+        description: "Optional arguments passed after -- to the Blender Python script"
+        default: ""
+      upload_release:
+        description: "Optional GitHub Release tag to upload built .blend/.glb models (e.g. library-v1)"
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  blender_cpu_studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Headless Linux Graphics & Xvfb Deps (for CPU Cycles + Mesa EEVEE/Workbench)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libgl1-mesa-dri libx11-6 libxi6 libxfixes3 libxrender1 libxkbcommon0 libsm6 libice6 xvfb xz-utils
+
+      - name: Restore Cached Blender 5.2 LTS
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.local/blender-5.2-lts
+          key: blender-5.2-lts-linux-x64-v1
+
+      - name: Download Official Blender 5.2 LTS (with Mirror Fallback)
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          set -e
+          DEST="/home/runner/.local/blender-5.2-lts"
+          mkdir -p "$DEST" /tmp/bl_dl
+          UA="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"
+          URLS=(
+            "https://download.blender.org/release/Blender5.2/blender-5.2.5-linux-x64.tar.xz"
+            "https://download.blender.org/release/Blender5.2/blender-5.2.3-linux-x64.tar.xz"
+            "https://download.blender.org/release/Blender5.2/blender-5.2.0-linux-x64.tar.xz"
+            "https://ftp.oregonstate.edu/pub/gentoo/distfiles/6a/blender-5.2.3-linux-x64.tar.xz"
+            "https://mirror.yandex.ru/mirrors/blender/Blender5.2/blender-5.2.0-linux-x64.tar.xz"
+          )
+          DL_OK=0
+          for U in "${URLS[@]}"; do
+            echo "[BLENDER-DL] Trying $U ..."
+            if curl -fSL --retry 2 --connect-timeout 20 -A "$UA" -o /tmp/bl_dl/blender.tar.xz "$U"; then
+              if file /tmp/bl_dl/blender.tar.xz | grep -qi "XZ compressed"; then
+                DL_OK=1
+                echo "[BLENDER-DL] Verified valid XZ archive from $U"
+                break
+              fi
+            fi
+          done
+          [ "$DL_OK" = "1" ] || { echo "ERROR: Could not download Blender 5.2 LTS from any mirror"; exit 1; }
+          tar -xJf /tmp/bl_dl/blender.tar.xz --strip-components=1 -C "$DEST"
+          rm -rf /tmp/bl_dl
+
+      - name: Expose Blender 5.2 LTS on PATH & Check Version
+        run: |
+          echo "/home/runner/.local/blender-5.2-lts" >> "$GITHUB_PATH"
+          /home/runner/.local/blender-5.2-lts/blender --version
+
+      - name: Verify GLB Import & Render Free CPU QA Preview (install_and_verify)
+        if: inputs.mode == 'install_and_verify'
+        run: |
+          mkdir -p /tmp/blender_out
+          blender --background --factory-startup --python-exit-code 1 \
+            --python v24/blender_model_verify.py -- \
+            --glb threejs_poc/character_rig.glb \
+            --out-dir /tmp/blender_out
+          ls -lh /tmp/blender_out
+
+      - name: Run Custom 3D Modeling / Rigging Script (build_model)
+        if: inputs.mode == 'build_model'
+        run: |
+          [ -n "${{ inputs.script_path }}" ] && [ -f "${{ inputs.script_path }}" ] || { echo "ERROR: script_path missing"; exit 1; }
+          mkdir -p /tmp/blender_out
+          xvfb-run -a blender --background --factory-startup --python-exit-code 1 \
+            --python "${{ inputs.script_path }}" -- \
+            --out-dir /tmp/blender_out ${{ inputs.script_args }}
+          ls -lh /tmp/blender_out
+
+      - name: Upload Built Models to GitHub Release (Optional)
+        if: inputs.upload_release != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ inputs.upload_release }}"
+          gh release view "$TAG" -R "${GITHUB_REPOSITORY}" >/dev/null 2>&1 || \
+            gh release create "$TAG" -R "${GITHUB_REPOSITORY}" --title "Stryga Studio Library ($TAG)" --notes "Blender 5.2 LTS verified models."
+          shopt -s nullglob
+          FILES=(/tmp/blender_out/*.blend /tmp/blender_out/*.glb)
+          if [ ${#FILES[@]} -gt 0 ]; then
+            gh release upload "$TAG" "${FILES[@]}" -R "${GITHUB_REPOSITORY}" --clobber
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: blender-cpu-studio-output
+          path: /tmp/blender_out
+          retention-days: 7
