@@ -31,16 +31,16 @@ WEATHER_PRESETS = {
     },
     "GOLDEN_SUNSET": {
         "hdr": "qwantani_sunset_puresky_2k.hdr",
-        "world_strength": 1.10,
-        "sun_energy": 2.8,
-        "sun_color": (1.00, 0.56, 0.26),
-        "sun_rot_deg": (76.0, 8.0, -78.0),
-        "road_rough": 0.62,
-        "road_coat": 0.12,
-        "lamp_emit": 3.8,
-        "win_emit": 1.8,
+        "world_strength": 0.52,
+        "sun_energy": 2.2,
+        "sun_color": (1.00, 0.52, 0.22),
+        "sun_rot_deg": (78.0, 8.0, -78.0),
+        "road_rough": 0.58,
+        "road_coat": 0.15,
+        "lamp_emit": 4.5,
+        "win_emit": 2.6,
         "rain_visible": False,
-        "exposure": 0.05,
+        "exposure": -0.35,
     },
     "OVERCAST_RAIN": {
         "hdr": "overcast_soil_puresky_2k.hdr",
@@ -155,7 +155,7 @@ def set_weather(mode="CLEAR_NOON"):
         elif "StreetLamp_Glow" in mn:
             if "Emission Strength" in bsdf.inputs:
                 bsdf.inputs["Emission Strength"].default_value = cfg["lamp_emit"]
-        elif "WarmGlow_Window" in mn:
+        elif "WarmGlow_Window" in mn or "CoolGlow_Window" in mn:
             if "Emission Strength" in bsdf.inputs:
                 bsdf.inputs["Emission Strength"].default_value = cfg["win_emit"]
 

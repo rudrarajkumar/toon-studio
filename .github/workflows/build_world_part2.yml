@@ -1,0 +1,73 @@
+name: Build Modern Green Metropolis Part 2 - Polish + Skyline, Mall, Market & Traffic (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-world-p2:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download World Core V1 + City/Market/Vehicle Packs from Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/wp2_in /tmp/wp2_out
+          gh release download library-v1 \
+            -p "stryga_world_core_v1.blend" \
+            -p "hero_main_v4.blend" \
+            -D /tmp/wp2_in --clobber
+          gh release download world-assets-v1 \
+            -p "kaykit_restaurant_bits_free.zip" \
+            -p "quaternius_public_transport.zip" \
+            -D /tmp/wp2_in --clobber
+          gh release download assets-v1 \
+            -p "downtown_city_megakit.zip" \
+            -p "city_pack_3.zip" \
+            -p "kenney_car_kit.zip" \
+            -D /tmp/wp2_in --clobber
+          ls -lh /tmp/wp2_in
+
+      - name: Build Part 1 Polish + Part 2 Skyline, Glass Mall, Market Plaza & Traffic
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            "$HOME/blender/blender" --background --python v24/build_world_part2_v1.py -- \
+            /tmp/wp2_in /tmp/wp2_out
+          cat /tmp/wp2_out/world_p2_summary.txt
+          ls -lh /tmp/wp2_out
+
+      - name: Archive Metropolis P2 Master (.blend) + Polished Hero House V2 GLB into library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/wp2_out/stryga_metropolis_p2_v1.blend \
+            /tmp/wp2_out/hero_house_v2.glb \
+            --clobber
+
+      - name: Upload Part 2 QA Sheets + Polished Hero House GLB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-world-part2
+          path: |
+            /tmp/wp2_out/world_p2_skyline_day_night_qa.png
+            /tmp/wp2_out/world_p2_mall_market_vehicles_qa.png
+            /tmp/wp2_out/world_p2_hero_house_polished_qa.png
+            /tmp/wp2_out/hero_house_v2.glb
+            /tmp/wp2_out/world_p2_summary.txt
+          retention-days: 7
