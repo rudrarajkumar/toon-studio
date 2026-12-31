@@ -323,8 +323,8 @@
     "status": "locked_master_world",
     "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
     "human_scale_m": 1.74,
-    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v4.blend",
-    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v4.glb",
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v5.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v5.glb",
     "sky_bowl": {
       "object": "ATP_SkyBowl_Dome",
       "materials": [
@@ -456,22 +456,22 @@
         17.0
       ],
       "park2_skate_fitness_tennis": [
-        -186.0,
+        -186.4,
         60.0,
         0.24
       ],
       "park2_dog_park_gazebo": [
-        -186.0,
+        -186.4,
         118.0,
         0.24
       ],
       "park3_japanese_sakura_zen": [
-        195.0,
-        118.0,
+        195.4,
+        177.0,
         0.24
       ],
       "park4_palm_beach_boardwalk": [
-        195.0,
+        195.4,
         60.0,
         0.24
       ],
@@ -499,12 +499,17 @@
         0.0,
         166.0,
         0.2
+      ],
+      "east_small_houses_district": [
+        195.4,
+        118.0,
+        0.02
       ]
     },
     "toggleable_cutaway_collections": [
       "HeroApt_UpperFloors_Roof",
       "School_UpperFloors_Roof"
     ],
-    "version": "v4_dense_cel_metropolis_hotels_restaurants_4parks"
+    "version": "v5_tight_packed_46skyscrapers_houses_4fullparks"
   }
 }
