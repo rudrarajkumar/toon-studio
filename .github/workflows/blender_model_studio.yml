@@ -71,6 +71,12 @@ jobs:
           tar -xJf /tmp/bl_dl/blender.tar.xz --strip-components=1 -C "$DEST"
           rm -rf /tmp/bl_dl
 
+      - name: Ensure Pillow in Cached Blender 5.2 Python (for 1024px Expression Textures)
+        run: |
+          BL_PY="$(ls /home/runner/.local/blender-5.2-lts/*/python/bin/python3.* 2>/dev/null | grep -v config | head -n 1)"
+          echo "Blender Python: $BL_PY"
+          "$BL_PY" -c "import PIL" 2>/dev/null || "$BL_PY" -m pip install -q pillow
+
       - name: Expose Blender 5.2 LTS on PATH & Check Version
         run: |
           echo "/home/runner/.local/blender-5.2-lts" >> "$GITHUB_PATH"
