@@ -318,5 +318,147 @@
       "School_UpperFloors_Roof",
       "Weather_RainFX"
     ]
+  },
+  "atp_island_city_master_v1": {
+    "status": "locked_master_world",
+    "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
+    "human_scale_m": 1.74,
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v1.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v1.glb",
+    "sky_bowl": {
+      "object": "ATP_SkyBowl_Dome",
+      "materials": [
+        "SkyBowl_Daylight",
+        "SkyBowl_Golden",
+        "SkyBowl_Overcast"
+      ],
+      "clouds_collection": "ATP_3DCelClouds"
+    },
+    "zones_xyz": {
+      "main_avenue_x_crosswalk": [
+        0.0,
+        32.0,
+        0.08
+      ],
+      "red_arch_pedestrian_overpass": [
+        0.0,
+        50.0,
+        5.4
+      ],
+      "route12_walkin_bus": [
+        4.4,
+        5.5,
+        0.07
+      ],
+      "golden_ring_halo_tower": [
+        0.0,
+        118.0,
+        122.0
+      ],
+      "central_park_lake": [
+        120.0,
+        -4.0,
+        0.34
+      ],
+      "central_park_fountain_plaza": [
+        86.0,
+        18.0,
+        0.31
+      ],
+      "east_beach_cove": [
+        184.0,
+        6.0,
+        -0.65
+      ],
+      "west_harbor_pier": [
+        -188.0,
+        128.0,
+        0.25
+      ],
+      "south_island_connector_bridge": [
+        0.0,
+        -235.0,
+        1.02
+      ],
+      "hero_apartment_street_door": [
+        -11.5,
+        -28.0,
+        0.18
+      ],
+      "hero_bedroom_floor2": [
+        -17.5,
+        -20.9,
+        3.68
+      ],
+      "hero_hallway_floor2": [
+        -17.5,
+        -28.5,
+        3.68
+      ],
+      "hero_kitchen_floor2": [
+        -17.5,
+        -35.5,
+        3.68
+      ],
+      "hero_brick_back_alley": [
+        -25.2,
+        -24.0,
+        0.16
+      ],
+      "school_main_entrance": [
+        27.5,
+        -27.2,
+        0.22
+      ],
+      "school_courtyard_target": [
+        27.5,
+        -21.8,
+        0.19
+      ],
+      "school_hopscotch": [
+        17.8,
+        -22.5,
+        0.19
+      ],
+      "school_basketball_court": [
+        48.8,
+        -21.8,
+        0.19
+      ],
+      "school_soccer_pitch": [
+        48.8,
+        -33.8,
+        0.19
+      ],
+      "school_classroom": [
+        34.5,
+        -35.5,
+        0.22
+      ],
+      "school_locker_hallway": [
+        30.1,
+        -30.1,
+        0.22
+      ],
+      "school_vault_door": [
+        30.1,
+        -31.7,
+        0.22
+      ],
+      "school_nurses_office": [
+        19.2,
+        -35.5,
+        0.22
+      ],
+      "school_roof_antenna": [
+        35.5,
+        -28.35,
+        17.0
+      ]
+    },
+    "toggleable_cutaway_collections": [
+      "HeroApt_UpperFloors_Roof",
+      "School_UpperFloors_Roof"
+    ]
   }
 }

@@ -1,0 +1,65 @@
+name: Build 1-to-1 A-Ta-Place City Part 3 FINAL - 4-Story School, Courtyard, All Interiors & Master World Lock (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-atp-p3:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download Part 2 Final Blend & Hero V4 from Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/atp3_in /tmp/atp3_out
+          gh release download library-v1 \
+            -p "stryga_atp_city_p2_final.blend" \
+            -p "hero_main_v4.blend" \
+            -D /tmp/atp3_in --clobber
+          ls -lh /tmp/atp3_in
+
+      - name: Build 4-Story School, Courtyard, All School Interiors & Complete Master World
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/build_atp_city_part3_v1.py -- \
+            /tmp/atp3_in /tmp/atp3_out
+          cat /tmp/atp3_out/atp_p3_summary.txt
+          ls -lh /tmp/atp3_out
+
+      - name: Archive Complete Master World (.blend + Master City .glb + School Closeup .glb) into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/atp3_out/stryga_atp_city_master_v1.blend \
+            /tmp/atp3_out/stryga_atp_city_master_v1.glb \
+            /tmp/atp3_out/school_campus_p3_closeup.glb \
+            --clobber
+
+      - name: Upload Part 3 QA Sheets + Complete Master City & School GLBs
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-atp-city-master-v1
+          path: |
+            /tmp/atp3_out/atp_p3_school_courtyard_qa.png
+            /tmp/atp3_out/atp_p3_school_interiors_qa.png
+            /tmp/atp3_out/stryga_atp_city_master_v1.glb
+            /tmp/atp3_out/school_campus_p3_closeup.glb
+            /tmp/atp3_out/atp_p3_summary.txt
+          retention-days: 7
