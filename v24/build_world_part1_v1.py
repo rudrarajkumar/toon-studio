@@ -879,7 +879,7 @@ def aim_camera(cam_obj, loc, target, lens=32.0):
     direction = Vector(target) - Vector(loc)
     cam_obj.rotation_euler = direction.to_track_quat('-Z', 'Y').to_euler()
 
-def configure_eevee(rx, ry, samples=20):
+def configure_eevee(rx, ry, samples=3):
     sc = bpy.context.scene
     for eng in ('BLENDER_EEVEE_NEXT', 'BLENDER_EEVEE', 'BLENDER_WORKBENCH'):
         try:
@@ -889,8 +889,21 @@ def configure_eevee(rx, ry, samples=20):
             pass
     sc.render.resolution_x = rx
     sc.render.resolution_y = ry
-    if hasattr(sc.eevee, "taa_render_samples"):
-        sc.eevee.taa_render_samples = samples
+    ee = sc.eevee
+    for attr, val in (
+        ("taa_render_samples", samples),
+        ("use_raytracing", False),
+        ("use_volumetric_shadows", False),
+        ("use_gtao", False),
+        ("shadow_ray_count", 1),
+        ("shadow_step_count", 2),
+        ("shadow_resolution_scale", 0.5),
+    ):
+        if hasattr(ee, attr):
+            try:
+                setattr(ee, attr, val)
+            except Exception:
+                pass
     sc.view_settings.view_transform = 'AgX' if 'AgX' in [i.identifier for i in sc.view_settings.bl_rna.properties['view_transform'].enum_items] else 'Standard'
     sc.view_settings.exposure = 0.0
     return sc
@@ -922,7 +935,7 @@ def stitch_grid_png(img_paths, cols, out_png):
     bpy.data.images.remove(out_im)
 
 def render_all_part1_qas(out_dir, hero_blend, hh_info, col_f2, col_roof):
-    sc = configure_eevee(960, 540, samples=18)
+    sc = configure_eevee(640, 360, samples=3)
     cam_d = bpy.data.cameras.new("WorldQA_Cam")
     cam_o = bpy.data.objects.new("WorldQA_Cam", cam_d)
     bpy.context.scene.collection.objects.link(cam_o)
@@ -954,14 +967,14 @@ def render_all_part1_qas(out_dir, hero_blend, hh_info, col_f2, col_roof):
     weather.set_weather("CLEAR_NOON")
 
     # 2) Hero House Exterior + 1.74m Hero Standing Scale Proof!
-    sc.render.resolution_x, sc.render.resolution_y = 1440, 810
+    sc.render.resolution_x, sc.render.resolution_y = 1024, 576
     aim_camera(cam_o, (ax + 8.5, ay + 19.5, 4.2), (ax - 0.5, ay + 1.5, 2.6), lens=32.0)
     sc.render.filepath = os.path.join(out_dir, "hero_house_exterior_scale_qa.png")
     bpy.ops.render.render(write_still=True)
     slog("  [HOUSE EXTERIOR QA] Rendered hero_house_exterior_scale_qa.png")
 
     # 3) 4-Panel Cutaway Interior QA (Living Room, Kitchen/Dining, Hero Bedroom w/ Hero, Upstairs Bath!)
-    sc.render.resolution_x, sc.render.resolution_y = 960, 540
+    sc.render.resolution_x, sc.render.resolution_y = 640, 360
     int_imgs = []
 
     # Hide Roof + Floor 2 to shoot crisp Ground-Floor Living Room & Kitchen/Dining!
@@ -1043,6 +1056,13 @@ def main():
         bpy.ops.file.pack_all()
     except Exception:
         pass
+    ee = bpy.context.scene.eevee
+    for attr, val in (("taa_render_samples", 24), ("use_raytracing", True), ("shadow_resolution_scale", 1.0)):
+        if hasattr(ee, attr):
+            try:
+                setattr(ee, attr, val)
+            except Exception:
+                pass
     world_blend = os.path.join(out_dir, "stryga_world_core_v1.blend")
     bpy.ops.wm.save_as_mainfile(filepath=world_blend, compress=True)
     slog(f"[SAVED MASTER] stryga_world_core_v1.blend ({os.path.getsize(world_blend)/1024/1024:.2f} MB)")
