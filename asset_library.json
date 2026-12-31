@@ -186,5 +186,32 @@
     "welded_garments": true,
     "spike_and_forward_audit": true,
     "wrist_length_cuffed_sleeves": true
+  },
+  "locked_v4_library": {
+    "release_tag": "library-v1",
+    "human_height_m": 1.74,
+    "default_hero": {
+      "glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/hero_main_v4.glb",
+      "blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/hero_main_v4.blend",
+      "outfit": "olive_green_kei_back_hoodie_cuffed + charcoal_jeans + white_green_sneakers",
+      "face": "universal_male_v4_clean_normal_face",
+      "hair": "locked_hero_white_cowlick"
+    },
+    "universal_bases": {
+      "male_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/male_base_v4.glb",
+      "male_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/male_base_v4.blend",
+      "female_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/female_base_v4.glb",
+      "female_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/female_base_v4.blend"
+    },
+    "outfit_engine_v4_zip": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_outfit_engine_v4_glbs.zip",
+    "archived_files": [
+      "female_base_v4.blend",
+      "female_base_v4.glb",
+      "hero_main_v4.blend",
+      "hero_main_v4.glb",
+      "male_base_v4.blend",
+      "male_base_v4.glb",
+      "stryga_outfit_engine_v4_glbs.zip"
+    ]
   }
 }
