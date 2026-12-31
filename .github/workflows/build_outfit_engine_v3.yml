@@ -3,6 +3,9 @@ name: Build Fixed Bases + Lightweight Toon Outfit Engine V3 + Default Hero (Free
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-outfits-v3:
     runs-on: ubuntu-latest
