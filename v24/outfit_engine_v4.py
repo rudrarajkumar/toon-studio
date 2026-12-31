@@ -1267,18 +1267,36 @@ def extract_metrics_v4(arm_obj):
     }
 
 def audit_outfit_frames(label, objs, arm_obj):
+    rest_edges = {}
+    for o in objs:
+        if o.type != 'MESH' or len(o.data.vertices) == 0:
+            continue
+        vs = o.data.vertices
+        rest_edges[o.name] = [(vs[e.vertices[0]].co - vs[e.vertices[1]].co).length for e in o.data.edges]
+
     deps = bpy.context.evaluated_depsgraph_get()
     for fr in (1, 32, 64):
         bpy.context.scene.frame_set(fr)
         deps.update()
         for o in objs:
-            if o.type != 'MESH' or len(o.data.vertices) == 0:
+            if o.name not in rest_edges:
                 continue
             eo = o.evaluated_get(deps)
             em = eo.to_mesh()
-            max_e = max(((em.vertices[e.vertices[0]].co - em.vertices[e.vertices[1]].co).length for e in em.edges), default=0.0)
+            r_lens = rest_edges[o.name]
+            evs = em.vertices
+            if len(em.edges) == len(r_lens):
+                max_stretch = max(
+                    ((evs[e.vertices[0]].co - evs[e.vertices[1]].co).length - r_lens[i] for i, e in enumerate(em.edges)),
+                    default=0.0,
+                )
+            else:
+                max_stretch = max(
+                    ((evs[e.vertices[0]].co - evs[e.vertices[1]].co).length for e in em.edges),
+                    default=0.0,
+                ) - max(r_lens, default=0.0)
             eo.to_mesh_clear()
-            assert max_e < 0.115, f"[{label}] SPIKE in {o.name} F{fr}: max_edge={max_e:.4f}m"
+            assert max_stretch < 0.045, f"[{label}] SPIKE in {o.name} F{fr}: stretch={max_stretch:.4f}m"
         if fr in (32, 64):
             a_ev = arm_obj.evaluated_get(deps)
             hl_y = (a_ev.matrix_world @ a_ev.pose.bones["Hand.L"].head).y
