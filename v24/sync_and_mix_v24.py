@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-Stryga V24 Audio-First Sync & Studio Mixer (100% Free GitHub CPU).
-  1. Stitches Fenrir VO parts with NumPy outer-edge trimming (never chops sentences).
+Stryga V24 Audio-First Sync & Cinema Mixer v2 (100% Free GitHub CPU).
+  1. Stitches Fenrir VO parts with NumPy outer-edge trim + 16:00-19:00 Duration Guard.
   2. Runs faster-whisper on 16kHz float32 NumPy array (PyAV bypassed) -> vo_word_timestamps.json.
   3. Runs Rhubarb Lip-Sync CLI -> lipsync_24fps.json.
-  4. Resolves word-anchored BGM mood zones, click-free 0 dB dead-air freeze cuts, and
-     CC0 physical Foley SFX -> masters lossless WAV (-14 LUFS) + 192k MP3 preview.
+  4. Mixes fresh non-popular BGM (with word-locked crossfades + click-free 0 dB freezes)
+     + loud normalized Cinema Foley SFX (booms, crashes, splashes, shatters, sirens)
+     with dual-sidechain ducking -> -14 LUFS WAV + 192k MP3.
 """
 import argparse
 import json
@@ -18,7 +19,38 @@ import soundfile as sf
 SR = 48000
 
 
-def load_and_trim_vo(paths: list[Path], out_vo: Path) -> float:
+def tighten_long_pauses(arr: np.ndarray, sr: int, max_gap_s: float = 0.34, thresh: float = 0.008) -> np.ndarray:
+    """Shortens only long silent pauses (>max_gap_s) without ever cutting speech."""
+    win = int(sr * 0.02)
+    n_win = len(arr) // win
+    if n_win < 10:
+        return arr
+    rms = np.sqrt(np.mean(arr[:n_win * win].reshape(n_win, win) ** 2, axis=1))
+    silent = rms < thresh
+    max_silent_w = max(2, int(round(max_gap_s / 0.02)))
+    keep = []
+    i = 0
+    while i < n_win:
+        if not silent[i]:
+            j = i
+            while j < n_win and not silent[j]:
+                j += 1
+            keep.append(arr[i * win:j * win])
+            i = j
+        else:
+            j = i
+            while j < n_win and silent[j]:
+                j += 1
+            span = j - i
+            take = min(span, max_silent_w)
+            keep.append(arr[i * win:(i + take) * win])
+            i = j
+    if n_win * win < len(arr):
+        keep.append(arr[n_win * win:])
+    return np.concatenate(keep)
+
+
+def load_and_trim_vo(paths: list[Path], out_vo: Path, target_min_s: float = 0.0, target_max_s: float = 0.0) -> float:
     chunks = []
     for idx, p in enumerate(paths):
         tmp = out_vo.with_name(f"_vo_in_{idx}.wav")
@@ -35,8 +67,30 @@ def load_and_trim_vo(paths: list[Path], out_vo: Path) -> float:
             arr = arr[s:e]
         chunks.append(arr)
         if idx < len(paths) - 1:
-            chunks.append(np.zeros(int(sr * 0.45), dtype=np.float32))
+            chunks.append(np.zeros(int(sr * 0.35), dtype=np.float32))
     full = np.concatenate(chunks)
+    raw_dur = len(full) / float(SR)
+
+    # Duration Guard: keep long-form episodes strictly inside target_min_s..target_max_s
+    if target_max_s > 0 and raw_dur > target_max_s:
+        print(f"[GUARD] Raw VO {raw_dur/60:.2f} min > {target_max_s/60:.2f} min — tightening long silent gaps...", flush=True)
+        full = tighten_long_pauses(full, SR, max_gap_s=0.30)
+        new_dur = len(full) / float(SR)
+        print(f"[GUARD] After pause-tighten: {new_dur/60:.2f} min", flush=True)
+        if new_dur > target_max_s:
+            ratio = min(1.16, new_dur / (target_max_s - 15.0))
+            tmp_a = out_vo.with_name("_tempo_in.wav")
+            tmp_b = out_vo.with_name("_tempo_out.wav")
+            sf.write(str(tmp_a), full, SR, subtype="PCM_16")
+            subprocess.run(
+                ["ffmpeg", "-y", "-i", str(tmp_a), "-filter:a", f"atempo={ratio:.4f}", "-ar", str(SR), "-ac", "1", str(tmp_b)],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            full, _ = sf.read(str(tmp_b), dtype="float32")
+            tmp_a.unlink(missing_ok=True)
+            tmp_b.unlink(missing_ok=True)
+            print(f"[GUARD] Applied clean pitch-preserving atempo={ratio:.3f}x -> {len(full)/SR/60:.2f} min", flush=True)
+
     peak = float(np.max(np.abs(full))) or 1.0
     full = (full / peak) * 0.90
     sf.write(str(out_vo), full, SR, subtype="PCM_16")
@@ -94,7 +148,7 @@ def resolve_word_sec(words: list[dict], target_word: str, occ: int, offset: floa
     exact = [w["startSec"] for w in words if w["clean"] == key]
     if occ < len(exact):
         return (max(0.0, min(total_dur, exact[occ] + offset)), "exact")
-    fuzzy = [w["startSec"] for w in words if w["clean"].startswith(key[:5]) or key.startswith(w["clean"][:5]) and len(w["clean"]) >= 4]
+    fuzzy = [w["startSec"] for w in words if len(w["clean"]) >= 4 and (w["clean"].startswith(key[:5]) or key.startswith(w["clean"][:5]))]
     if occ < len(fuzzy):
         return (max(0.0, min(total_dur, fuzzy[occ] + offset)), "fuzzy")
     if fallback_ratio is not None:
@@ -103,6 +157,7 @@ def resolve_word_sec(words: list[dict], target_word: str, occ: int, offset: floa
 
 
 def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, words: list[dict], total_dur: float, fps: int, out_bgm: Path) -> tuple[list[dict], list[dict]]:
+    bgm_manifest = json.loads((bgm_dir / "bgm_manifest.json").read_text(encoding="utf-8")) if (bgm_dir / "bgm_manifest.json").is_file() else {"tracks": {}}
     n_total = int(math.ceil(total_dur * SR))
     bed = np.zeros((n_total, 2), dtype=np.float32)
     raw_zones = cue_sheet.get("bgmZones") or [{"name": "default", "startSec": 0.0, "endSec": total_dur, "mood": "curious_upbeat"}]
@@ -115,12 +170,16 @@ def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, words: list[dict], total_dur: 
             st, how = resolve_word_sec(words, z.get("startWord", ""), int(z.get("occurrence", 0)), float(z.get("offsetSec", 0.0)), z.get("fallbackRatio"), total_dur)
             if st is None:
                 continue
+        mood = z.get("mood", "curious_upbeat")
+        meta = bgm_manifest.get("tracks", {}).get(mood, {})
         resolved_zones.append({
-            "name": z.get("name", z.get("mood", "zone")),
-            "mood": z.get("mood", "curious_upbeat"),
+            "name": z.get("name", mood),
+            "mood": mood,
+            "trackTitle": meta.get("title", mood),
+            "uploaded": meta.get("uploaded", ""),
             "startSec": round(st, 3),
             "startFrame": int(round(st * fps)) + 1,
-            "gain": float(z.get("gain", 0.36)),
+            "gain": float(z.get("gain", 0.34)),
             "match": how,
             "explicitEndSec": z.get("endSec"),
         })
@@ -131,12 +190,7 @@ def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, words: list[dict], total_dur: 
         resolved_zones[0]["startFrame"] = 1
 
     for i, rz in enumerate(resolved_zones):
-        if rz["explicitEndSec"] is not None:
-            end_s = float(rz["explicitEndSec"])
-        elif i + 1 < len(resolved_zones):
-            end_s = resolved_zones[i + 1]["startSec"] + 1.1  # 1.1s smooth crossfade overlap
-        else:
-            end_s = total_dur
+        end_s = float(rz["explicitEndSec"]) if rz["explicitEndSec"] is not None else (resolved_zones[i + 1]["startSec"] + 1.1 if i + 1 < len(resolved_zones) else total_dur)
         rz["endSec"] = round(min(total_dur, max(rz["startSec"] + 0.5, end_s)), 3)
         rz.pop("explicitEndSec", None)
 
@@ -178,7 +232,7 @@ def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, words: list[dict], total_dur: 
             c0_s, how = resolve_word_sec(words, cut.get("onWord", ""), int(cut.get("occurrence", 0)), float(cut.get("offsetSec", 0.0)), cut.get("fallbackRatio"), total_dur)
             if c0_s is None:
                 continue
-            c1_s = min(total_dur, c0_s + float(cut.get("durationSec", 1.25)))
+            c1_s = min(total_dur, c0_s + float(cut.get("durationSec", 1.3)))
         c0 = max(0, int(round(c0_s * SR)))
         c1 = min(n_total, int(round(c1_s * SR)))
         if c1 > c0:
@@ -189,10 +243,8 @@ def build_bgm_bed(bgm_dir: Path, cue_sheet: dict, words: list[dict], total_dur: 
                 bed[c1:c1 + ramp_n] *= np.linspace(0.0, 1.0, ramp_n, dtype=np.float32)[:, None]
             resolved_cuts.append({
                 "name": cut.get("name", "dead_air"),
-                "startSec": round(c0_s, 3),
-                "endSec": round(c1_s, 3),
-                "startFrame": int(round(c0_s * fps)) + 1,
-                "match": how,
+                "startSec": round(c0_s, 3), "endSec": round(c1_s, 3),
+                "startFrame": int(round(c0_s * fps)) + 1, "match": how,
             })
 
     sf.write(str(out_bgm), np.clip(bed, -0.95, 0.95), SR, subtype="PCM_16")
@@ -226,20 +278,20 @@ def build_sfx_stem(sfx_dir: Path, cue_sheet: dict, words: list[dict], total_dur:
         tmp.unlink(missing_ok=True)
         if arr.ndim == 1:
             arr = np.stack([arr, arr], axis=-1)
-        gain = 10.0 ** (float(sx.get("gainDb", -6.0)) / 20.0)
+        # Peak-normalize EVERY clip to -1.5 dBFS so booms/crashes/splashes are ALWAYS loud & punchy
+        pk = float(np.max(np.abs(arr))) or 1.0
+        arr = (arr / pk) * 0.84
+        gain = 10.0 ** (float(sx.get("gainDb", 0.0)) / 20.0)
         s0 = max(0, int(round(at_sec * SR)))
         L = min(len(arr), n_total - s0)
         if L > 0:
             stem[s0:s0 + L] += arr[:L] * gain
             placed.append({
-                "kind": sx.get("kind"),
-                "word": sx.get("onWord", ""),
-                "atSec": round(at_sec, 3),
-                "frame": int(round(at_sec * fps)) + 1,
-                "match": how,
+                "kind": sx.get("kind"), "word": sx.get("onWord", ""),
+                "atSec": round(at_sec, 3), "frame": int(round(at_sec * fps)) + 1, "match": how,
             })
 
-    sf.write(str(out_sfx), np.clip(stem, -0.95, 0.95), SR, subtype="PCM_16")
+    sf.write(str(out_sfx), np.tanh(stem * 0.95), SR, subtype="PCM_16")
     return placed
 
 
@@ -256,27 +308,33 @@ def main():
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    cue_sheet = json.loads(Path(args.cues).read_text(encoding="utf-8")) if args.cues and Path(args.cues).is_file() else {}
+
     vo_clean = out_dir / "fenrir_vo_clean.wav"
-    total_dur = load_and_trim_vo([Path(p) for p in args.vo], vo_clean)
+    total_dur = load_and_trim_vo(
+        [Path(p) for p in args.vo], vo_clean,
+        target_min_s=float(cue_sheet.get("targetMinSec", 0.0)),
+        target_max_s=float(cue_sheet.get("targetMaxSec", 0.0)),
+    )
     total_frames = int(math.ceil(total_dur * args.fps))
-    print(f"[SYNC] Clean Fenrir VO: {total_dur:.2f}s ({total_frames} frames @ {args.fps} FPS)", flush=True)
+    print(f"[SYNC] Clean Fenrir VO: {total_dur/60:.2f} min ({total_dur:.2f}s | {total_frames} frames @ {args.fps} FPS)", flush=True)
 
     words = align_words_faster_whisper(vo_clean, args.fps)
     (out_dir / "vo_word_timestamps.json").write_text(
         json.dumps({"fps": args.fps, "durationSec": round(total_dur, 3), "totalFrames": total_frames, "words": words}, indent=2),
         encoding="utf-8",
     )
-    print(f"[SYNC] Aligned {len(words)} words to exact {args.fps} FPS frames.", flush=True)
+    print(f"[SYNC] Aligned {len(words)} words ({len(words)/(total_dur/60):.1f} WPM).", flush=True)
 
     lipsync = run_rhubarb_full(Path(args.rhubarb), vo_clean, args.fps)
     (out_dir / "lipsync_24fps.json").write_text(json.dumps({"narrator": lipsync}, indent=2), encoding="utf-8")
 
-    cue_sheet = json.loads(Path(args.cues).read_text(encoding="utf-8")) if args.cues and Path(args.cues).is_file() else {}
     bgm_bed = out_dir / "bgm_bed.wav"
     sfx_stem = out_dir / "sfx_stem.wav"
     zones, cuts = build_bgm_bed(Path(args.bgm_dir), cue_sheet, words, total_dur, args.fps, bgm_bed)
     sfx_placed = build_sfx_stem(Path(args.sfx_dir), cue_sheet, words, total_dur, args.fps, sfx_stem)
 
+    # Dual-sidechain cinema master: BOTH Fenrir VO & big SFX hits duck BGM cleanly; SFX hits punch through!
     master_wav = out_dir / "master_audio_fenrir_en.wav"
     master_mp3 = out_dir / "master_audio_fenrir_en.mp3"
     subprocess.run([
@@ -284,9 +342,11 @@ def main():
         "-i", str(bgm_bed), "-i", str(vo_clean), "-i", str(sfx_stem),
         "-filter_complex",
         "[1:a]aformat=channel_layouts=stereo,asplit=2[v_sc][v_mix];"
-        "[0:a][v_sc]sidechaincompress=threshold=0.015:ratio=9:attack=15:release=350:makeup=1.0,volume=0.35[bgm_d];"
-        "[2:a]equalizer=f=2400:t=q:w=1.2:g=-4.0,volume=0.80[sfx_eq];"
-        "[v_mix][bgm_d][sfx_eq]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=9[outa]",
+        "[2:a]asplit=2[s_sc][s_raw];"
+        "[v_sc][s_sc]amix=inputs=2:duration=first:normalize=0[sc_key];"
+        "[0:a][sc_key]sidechaincompress=threshold=0.014:ratio=10:attack=12:release=320:makeup=1.0,volume=0.34[bgm_d];"
+        "[s_raw]equalizer=f=2600:t=q:w=1.3:g=-2.0,volume=1.18[sfx_punch];"
+        "[v_mix][bgm_d][sfx_punch]amix=inputs=3:duration=first:normalize=0,alimiter=limit=0.95,loudnorm=I=-14:TP=-1.5:LRA=9[outa]",
         "-map", "[outa]", "-ar", str(SR), "-ac", "2", str(master_wav),
     ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
@@ -300,6 +360,7 @@ def main():
         "durationMin": round(total_dur / 60.0, 2),
         "totalFrames24fps": total_frames,
         "wordsAligned": len(words),
+        "wpm": round(len(words) / max(0.1, total_dur / 60.0), 1),
         "lipsyncCues": len(lipsync),
         "bgmZones": zones,
         "deadAirCuts": cuts,
@@ -307,7 +368,7 @@ def main():
         "sfxDetails": sfx_placed,
     }
     (out_dir / "audio_sync_summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
-    print(f"[MASTER] Ready: {master_wav.name} & {master_mp3.name} ({total_dur/60:.2f} min @ -14 LUFS)", flush=True)
+    print(f"[MASTER] Ready: {master_mp3.name} ({total_dur/60:.2f} min | {len(sfx_placed)} loud cinema SFX)", flush=True)
 
 
 if __name__ == "__main__":

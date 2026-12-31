@@ -30,5 +30,24 @@
     "sync_mixer_script": "v24/sync_and_mix_v24.py",
     "workflow": ".github/workflows/v24_cpu_audio_and_assemble.yml",
     "workflow_mode": "generate_fenrir_and_mix"
+  },
+  "bgm_policy": {
+    "selection_mode": "newest_non_popular_2022_plus_and_cc0_soundkit",
+    "permanently_banned_tracks": [
+      "Carefree",
+      "Sneaky Snitch",
+      "Monkeys Spinning Monkeys",
+      "Fluffing a Duck",
+      "Scheming Weasel",
+      "Local Forecast",
+      "Wallpaper",
+      "Investigations",
+      "Run Amok",
+      "Quirky Dog",
+      "Marty Gots a Plan",
+      "Cheery Monday",
+      "Pixel Peeker Polka"
+    ],
+    "rule": "NEVER use Carefree or overused meme BGM in any future episode."
   }
 }
