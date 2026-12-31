@@ -1272,7 +1272,7 @@ def dress_and_export(base_blend, spec, out_dir, tex_dir, kei_png=None, is_hero=F
                 continue
             # Also keep any upper-head mesh strictly above neck
             omn, omx = world_bbox([o])
-            if omin.z > metrics["z_neck"] + 0.06:
+            if omn.z > metrics["z_neck"] + 0.06:
                 continue
             bpy.data.objects.remove(o, do_unlink=True)
             removed += 1
