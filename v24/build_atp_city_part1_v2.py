@@ -583,16 +583,42 @@ def build_peninsula_bay_and_roads(col_base, col_clouds, tex_dir):
     mat_cloud = make_toon_mat("ATP_CartoonCloud", (0.99, 0.99, 1.00), rough=0.90, spec=0.04, emit_rgb=(0.99, 0.99, 1.0), emit_str=0.25)
     mat_wall  = make_toon_mat("ATP_Seawall", (0.84, 0.82, 0.78), rough=0.75)
 
-    # 1) Main Sunlit Cream Downtown Peninsula (X=-170..+170, Y=-110..+164)
-    make_uv_box("Peninsula_Deck", (0, 27, -0.50), (340.0, 274.0, 1.0), mat_cream, col_base)
-    make_uv_box("Peninsula_Seawall", (0, 164.5, -0.60), (344.0, 2.2, 2.2), mat_wall, col_base, ink=0.08)
+    # 1) Main Sunlit Cream Downtown Island (X=-170..+170, Y=-110..+164) wrapped by 4-Sided Seawall!
+    CX_SET, CY_SET = 0.0, 27.0
+    make_uv_box("Peninsula_Deck", (CX_SET, CY_SET, -0.50), (340.0, 274.0, 1.0), mat_cream, col_base)
+    make_uv_box("Seawall_North", (0.0,    164.6, -0.60), (344.0, 2.2, 2.2), mat_wall, col_base, ink=0.08)
+    make_uv_box("Seawall_South", (0.0,   -110.6, -0.60), (344.0, 2.2, 2.2), mat_wall, col_base, ink=0.08)
+    make_uv_box("Seawall_West",  (-170.6,  27.0, -0.60), (2.2, 276.0, 2.2), mat_wall, col_base, ink=0.08)
+    make_uv_box("Seawall_East",  ( 170.6,  27.0, -0.60), (2.2, 276.0, 2.2), mat_wall, col_base, ink=0.08)
 
-    # 2) Sparkling Ocean Bay (Compact 740m x 460m bounds so mobile 3D viewer auto-orbits nicely!)
-    make_uv_box("Ocean_BayWater", (0, 390, -1.45), (760.0, 460.0, 0.20), mat_sea, col_base, tile_w=46.0, tile_h=46.0)
+    # 2) FULL 360-DEGREE SPARKLING OCEAN RING (R = 548m circular disc surrounding ALL 4 sides of city!)
+    wme = bpy.data.meshes.new("Ocean_360Ring_M")
+    wbm = bmesh.new()
+    wuv = wbm.loops.layers.uv.new("UVMap")
+    w_segs = 64
+    w_rad = 548.0
+    wc = wbm.verts.new((CX_SET, CY_SET, -1.45))
+    w_ring = [wbm.verts.new((CX_SET + w_rad * math.cos(2.0 * math.pi * i / w_segs),
+                             CY_SET + w_rad * math.sin(2.0 * math.pi * i / w_segs), -1.45)) for i in range(w_segs)]
+    for i in range(w_segs):
+        ni = (i + 1) % w_segs
+        f = wbm.faces.new((wc, w_ring[i], w_ring[ni]))
+        for lp in f.loops:
+            lp[wuv].uv = (lp.vert.co.x / 46.0, lp.vert.co.y / 46.0)
+    bmesh.ops.recalc_face_normals(wbm, faces=wbm.faces)
+    wbm.to_mesh(wme); wbm.free()
+    wme.materials.append(mat_sea)
+    col_base.objects.link(bpy.data.objects.new("Ocean_360Ring", wme))
 
-    # Sailboats dotted across the sparkling bay
+    # 18 Sailboats dotted across the full 360-degree bay (North, East, South, West!)
     mat_hull = make_toon_mat("ATP_BoatHull", (0.94, 0.42, 0.28), rough=0.65)
-    for bi, (bx, by, yaw) in enumerate([(-68, 220, 22), (-22, 255, -14), (36, 232, 34), (92, 268, -22), (138, 228, 12), (-118, 262, -10)]):
+    rng = random.Random(42)
+    for bi in range(18):
+        ang = 2.0 * math.pi * (bi / 18.0) + rng.uniform(-0.10, 0.10)
+        dist = rng.uniform(255.0, 345.0)
+        bx = CX_SET + dist * math.cos(ang)
+        by = CY_SET + dist * math.sin(ang)
+        yaw = rng.uniform(-45.0, 45.0)
         make_uv_box(f"Sailboat_Hull_{bi}", (bx, by, -1.12), (3.4, 1.3, 0.75), mat_hull, col_base, rot_deg=(0, 0, yaw), ink=0.05)
         make_uv_box(f"Sailboat_Sail_{bi}", (bx, by,  0.65), (0.12, 1.8, 3.0), mat_white, col_base, rot_deg=(0, 8, yaw), ink=0.04)
 
@@ -602,22 +628,105 @@ def build_peninsula_bay_and_roads(col_base, col_clouds, tex_dir):
     for ci, (cx, cy, cz) in enumerate([(-150, 152, 1.3), (-140, 152, 1.3), (-130, 152, 1.3), (-150, 152, 3.9), (-140, 146, 1.3)]):
         make_uv_box(f"Port_Cont_{ci}", (cx, cy, cz), (7.8, 2.6, 2.6), port_cols[ci % 4], col_base, ink=0.05)
 
-    # 3) Distant Across-the-Bay Peninsula + Soft Muted Sage-Teal Horizon Mountains (exact 1000327594.jpg!)
-    make_uv_box("Far_Peninsula", (-10, 420, -0.5), (500.0, 84.0, 2.0), mat_mtn, col_base)
-    rng = random.Random(42)
-    for fi in range(44):
-        fx = -205 + fi * 9.5 + rng.uniform(-1.5, 1.5)
-        fh = rng.uniform(12.0, 38.0) * math.exp(-((fx + 25.0) / 140.0) ** 2) + 8.0
-        make_uv_box(f"Far_Bld_{fi}", (fx, 396 + rng.uniform(-8, 16), fh * 0.5), (rng.uniform(5.5, 9.5), rng.uniform(5.5, 9.0), fh), mat_far_b, col_base)
+    # 3) FULL 360-DEGREE ENCLOSING HILL & SHORELINE RING (Baked smooth elevation gradient -> works in Blender AND GLB!)
+    hill_grad_p = os.path.join(tex_dir, "atp_hill_ring_grad.png")
+    gh = np.ones((256, 32, 4), dtype=np.float32)
+    stops = [
+        (0.00, (0.76, 0.82, 0.70)),  # soft sandy-sage shore edge
+        (0.08, (0.50, 0.74, 0.56)),  # warm storybook green foothills
+        (0.35, (0.48, 0.70, 0.62)),  # lush mid-slope sage
+        (0.72, (0.56, 0.75, 0.72)),  # misty blue-green ridges (exact 1000327594.jpg!)
+        (1.00, (0.68, 0.82, 0.82)),  # soft pastel haze peaks
+    ]
+    for y_i in range(256):
+        v = y_i / 255.0
+        for si in range(len(stops) - 1):
+            p0, c0 = stops[si]; p1, c1 = stops[si + 1]
+            if p0 <= v <= p1:
+                t = (v - p0) / max(p1 - p0, 1e-6)
+                gh[y_i, :, :3] = np.array(c0) * (1.0 - t) + np.array(c1) * t
+                break
+    save_rgba_png(gh, hill_grad_p)
+    mat_hill_ring = make_tex_mat("ATP_360_HillRing_Mat", hill_grad_p, rough=0.90, spec=0.04, repeat=False)
 
-    for mi, (mx, my, rx, ry, rz, mm) in enumerate([
-        (-210, 495, 130, 58, 52, mat_mtn), (-55, 515, 155, 68, 78, mat_mtn),
-        ( 105, 505, 140, 62, 58, mat_mtn), ( 225, 495, 120, 55, 44, mat_mtn2),
-    ]):
-        make_ico(f"Far_Mountain_{mi}", (mx, my, -14.0), (rx, ry, rz), mm, col_base, subdiv=2, smooth=True)
+    hme = bpy.data.meshes.new("Horizon_360HillRing_M")
+    hbm = bmesh.new()
+    huv = hbm.loops.layers.uv.new("UVMap")
+    h_segs = 96
+    # Radial profile from inner shoreline (382m) -> coastal terrace (408m) -> rolling hills (450..520m) -> outer skirt (550m)
+    rad_profile = [
+        (380.0, -2.0, 0.00),   # submerged inner shore lip
+        (392.0,  1.2, 0.00),   # flat coastal town shore terrace
+        (414.0,  2.4, 0.05),   # inner town back edge
+        (445.0, 26.0, 0.48),   # lower hill rise
+        (482.0, 62.0, 1.00),   # main scenic mountain ridge crest (55-88m tall!)
+        (518.0, 42.0, 0.72),   # outer hill shoulder
+        (548.0, -2.2, 0.00),   # crisp outer diorama skirt meeting ocean rim
+    ]
+    h_rings = []
+    for r_val, z_base, amp in rad_profile:
+        row = []
+        for i in range(h_segs):
+            a = 2.0 * math.pi * i / h_segs
+            # Smooth natural harmonic peaks around all 360 degrees (extra dramatic peak behind North Halo vista!)
+            mod = (
+                1.00
+                + 0.24 * math.sin(3.0 * a - 0.5)
+                + 0.18 * math.cos(5.0 * a + 0.8)
+                + 0.12 * math.sin(7.0 * a + 1.4)
+                + 0.16 * math.exp(-(((math.sin(a) - 1.0) ** 2 + math.cos(a) ** 2) / 0.45))
+            )
+            z = z_base * (1.0 + amp * (mod - 1.0)) if amp > 0.0 else z_base
+            x = CX_SET + r_val * math.cos(a)
+            y = CY_SET + r_val * math.sin(a)
+            row.append(hbm.verts.new((x, y, z)))
+        h_rings.append(row)
 
-    # 4) Soft Smooth Puffy White Cartoon Clouds
-    for ci, (cx, cy, cz) in enumerate([(-145, 310, 142), (-25, 360, 158), (115, 330, 146), (215, 345, 150)]):
+    for ri in range(len(h_rings) - 1):
+        ra, rb = h_rings[ri], h_rings[ri + 1]
+        for i in range(h_segs):
+            ni = (i + 1) % h_segs
+            f = hbm.faces.new((ra[i], ra[ni], rb[ni], rb[i]))
+            for lp in f.loops:
+                v_uv = max(0.01, min(0.99, (lp.vert.co.z + 2.0) / 86.0))
+                lp[huv].uv = (0.5, v_uv)
+    bmesh.ops.recalc_face_normals(hbm, faces=hbm.faces)
+    hbm.to_mesh(hme); hbm.free()
+    set_smooth(hme)
+    hme.materials.append(mat_hill_ring)
+    col_base.objects.link(bpy.data.objects.new("Horizon_360HillRing", hme))
+
+    # 360-Degree Distant Coastal Skyline Silhouettes sitting on the inner shore shelf (R=396..412m)!
+    # Single shared cube mesh instanced around the entire ring (dense North bay + scenic E/S/W coastal towns!)
+    far_me = bpy.data.meshes.new("FarSkyline_UnitBox_M")
+    fbm = bmesh.new()
+    bmesh.ops.create_cube(fbm, size=1.0)
+    for v in fbm.verts:
+        v.co.z += 0.5
+    bmesh.ops.recalc_face_normals(fbm, faces=fbm.faces)
+    fbm.to_mesh(far_me); fbm.free()
+    far_me.materials.append(mat_far_b)
+
+    for fi in range(110):
+        ang = 2.0 * math.pi * (fi / 110.0) + rng.uniform(-0.015, 0.015)
+        # Tallest silhouette cluster across North Bay (ang ~ pi/2), charming mid-rise clusters on E/S/W!
+        north_boost = math.exp(-((math.sin(ang) - 1.0) ** 2) / 0.35)
+        cluster = 0.55 + 0.45 * math.sin(4.0 * ang + 0.4)
+        fh = rng.uniform(9.0, 22.0) * cluster + north_boost * rng.uniform(8.0, 24.0)
+        fr = rng.uniform(394.0, 411.0)
+        fo = bpy.data.objects.new(f"Far_RingBld_{fi}", far_me)
+        fo.location = (CX_SET + fr * math.cos(ang), CY_SET + fr * math.sin(ang), 1.0)
+        fo.rotation_euler = (0.0, 0.0, ang)
+        fo.scale = (rng.uniform(5.5, 9.5), rng.uniform(5.5, 9.5), fh)
+        col_base.objects.link(fo)
+
+    # 4) 360-Degree Ring of 12 Soft Smooth Puffy White Cartoon Clouds around the entire sky!
+    for ci in range(12):
+        ang = 2.0 * math.pi * (ci / 12.0) + 0.18
+        crad = 310.0 + (ci % 3) * 32.0
+        cx = CX_SET + crad * math.cos(ang)
+        cy = CY_SET + crad * math.sin(ang)
+        cz = 136.0 + (ci % 3) * 11.0
         for ox, oy, oz, r in [(0, 0, 0, 17), (-15, 2, -3, 12), (16, -2, -2, 13), (5, 3, 5, 11)]:
             make_ico(f"Cloud_{ci}_{ox}", (cx + ox, cy + oy, cz + oz), (r * 1.3, r * 0.78, r * 0.62), mat_cloud, col_clouds, subdiv=2, smooth=True)
 
@@ -892,13 +1001,13 @@ def build_dense_midrises_and_rooftops(col_bld, tex_dir, tree_mats):
         # West Side Main Ave (X=-21.5, tightly packed wall-to-wall!)
         (-21.5, -92, 18, 22, 21, 0, +1, False), (-21.5, -69, 18, 22, 25, 3, +1, True),
         # (-21.5, -26 RESERVED FOR PART 2 HERO APARTMENT + BACK ALLEY!)
-        (-21.5,   6, 18, 14, 20, 1, +1, False), (-21.5,  19, 18, 12, 26, 3, +1, True),
-        (-21.5,  46, 18, 14, 22, 5, +1, False), (-21.5,  59, 18, 12, 28, 2, +1, False),
-        (-21.5, 102, 18, 14, 24, 4, +1, False), (-21.5, 130, 18, 16, 20, 0, +1, False),
+        (-21.5,   6, 18, 14, 20, 1, +1, False), (-21.5,  19, 18, 12, 26, 3, +1, False),
+        (-21.5,  46, 18, 14, 22, 5, +1, False), (-21.5,  59, 18, 12, 28, 2, +1, True),
+        (-21.5, 102, 18, 14, 24, 4, +1, True),  (-21.5, 130, 18, 16, 20, 0, +1, False),
         # East Side Main Ave (X=+21.5, tightly packed wall-to-wall!)
-        ( 21.5, -92, 18, 22, 22, 2, -1, False), ( 21.5, -69, 18, 22, 19, 1, -1, False),
-        ( 21.5,   6, 18, 14, 24, 4, -1, True),  ( 21.5,  19, 18, 12, 21, 0, -1, False),
-        ( 21.5,  46, 18, 14, 26, 6, -1, True),
+        ( 21.5, -92, 18, 22, 22, 2, -1, True),  ( 21.5, -69, 18, 22, 19, 1, -1, False),
+        ( 21.5,   6, 18, 14, 24, 4, -1, False), ( 21.5,  19, 18, 12, 21, 0, -1, False),
+        ( 21.5,  46, 18, 14, 26, 6, -1, False),
         ( 21.5, 102, 18, 14, 22, 5, -1, False), ( 21.5, 130, 18, 16, 24, 1, -1, False),
     ]
     for b in ave_blocks:
@@ -1382,7 +1491,7 @@ def render_v2_qas(out_dir, hero_blend):
     aim_cam(cam, (68.0, -24.0, 26.0), (114.0, 4.0, 2.0), lens=26.0)
     pc = os.path.join(out_dir, "_v2_park.png"); sc.render.filepath = pc; bpy.ops.render.render(write_still=True); panels.append(pc)
 
-    aim_cam(cam, (-24.0, -48.0, 46.0), (4.0, 112.0, 56.0), lens=24.0)
+    aim_cam(cam, (-245.0, -235.0, 220.0), (0.0, 27.0, 12.0), lens=26.0)
     pd = os.path.join(out_dir, "_v2_skyline.png"); sc.render.filepath = pd; bpy.ops.render.render(write_still=True); panels.append(pd)
 
     stitch_grid_png(panels, cols=2, out_png=os.path.join(out_dir, "atp_p1_v2_street_bus_park_qa.png"))
