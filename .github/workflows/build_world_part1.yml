@@ -1,0 +1,68 @@
+name: Build Modern Green Metropolis Part 1 - Core, Weather & Hero House (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-world-p1:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download World Packs + Hero V4 from Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/wp1_in /tmp/wp1_out
+          gh release download world-assets-v1 \
+            -p "polyhaven_weather_skies_5pack_2k.zip" \
+            -p "quaternius_stylized_nature_megakit.zip" \
+            -p "kaykit_forest_nature_free.zip" \
+            -p "quaternius_ultimate_house_interior.zip" \
+            -D /tmp/wp1_in --clobber
+          gh release download assets-v1 -p "kaykit_furniture_bits.zip" -D /tmp/wp1_in --clobber
+          gh release download library-v1 -p "hero_main_v4.blend" -D /tmp/wp1_in --clobber
+          ls -lh /tmp/wp1_in
+
+      - name: Build World Core V1 + 5-Weather Rig + 6-Room Hero House + QA Renders
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" \
+            "$HOME/blender/blender" --background --python v24/build_world_part1_v1.py -- \
+            /tmp/wp1_in /tmp/wp1_out
+          cat /tmp/wp1_out/world_p1_summary.txt
+          ls -lh /tmp/wp1_out
+
+      - name: Archive World Core V1 Master (.blend) into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/wp1_out/stryga_world_core_v1.blend \
+            /tmp/wp1_out/hero_house_v1.glb \
+            --clobber
+
+      - name: Upload Part 1 QA Sheets + Inspectable Hero House GLB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-world-part1
+          path: |
+            /tmp/wp1_out/world_p1_weather_strip_qa.png
+            /tmp/wp1_out/hero_house_exterior_scale_qa.png
+            /tmp/wp1_out/hero_house_interiors_qa.png
+            /tmp/wp1_out/hero_house_v1.glb
+            /tmp/wp1_out/world_p1_summary.txt
+          retention-days: 7
