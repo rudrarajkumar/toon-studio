@@ -1,0 +1,60 @@
+name: Build Expanded Island City Master V3 - Spaced Skyscrapers, 480m Island & 1.6km World Ring (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  expand-master-v3:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download Master V2 Blend from Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/atp_m3_in /tmp/atp_m3_out
+          gh release download library-v1 -p "stryga_atp_city_master_v2.blend" -D /tmp/atp_m3_in --clobber
+          ls -lh /tmp/atp_m3_in
+
+      - name: Expand Island City, Space Out All 18 Skyscrapers & Export Master V3 GLB
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/expand_atp_master_v3.py -- \
+            /tmp/atp_m3_in /tmp/atp_m3_out
+          cat /tmp/atp_m3_out/atp_master_v3_summary.txt
+          ls -lh /tmp/atp_m3_out
+
+      - name: Archive Expanded Master V3 (.blend + Full City .glb) into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/atp_m3_out/stryga_atp_city_master_v3.blend \
+            /tmp/atp_m3_out/stryga_atp_city_master_v3.glb \
+            --clobber
+
+      - name: Upload Master V3 QA Sheets + Full City GLB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-atp-city-master-v3
+          path: |
+            /tmp/atp_m3_out/atp_master_v3_skyline_spacing_qa.png
+            /tmp/atp_m3_out/atp_master_v3_halo_vista_qa.png
+            /tmp/atp_m3_out/stryga_atp_city_master_v3.glb
+            /tmp/atp_m3_out/atp_master_v3_summary.txt
+          retention-days: 7

@@ -323,8 +323,8 @@
     "status": "locked_master_world",
     "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
     "human_scale_m": 1.74,
-    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v2.blend",
-    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v2.glb",
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v3.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v3.glb",
     "sky_bowl": {
       "object": "ATP_SkyBowl_Dome",
       "materials": [
@@ -352,7 +352,7 @@
       ],
       "golden_ring_halo_tower": [
         0.0,
-        118.0,
+        178.0,
         122.0
       ],
       "central_park_lake": [
@@ -366,18 +366,18 @@
         0.31
       ],
       "east_beach_cove": [
-        184.0,
-        6.0,
+        246.0,
+        12.0,
         -0.65
       ],
       "west_harbor_pier": [
-        -188.0,
-        128.0,
+        -250.0,
+        174.0,
         0.25
       ],
       "south_island_connector_bridge": [
         0.0,
-        -235.0,
+        -320.0,
         1.02
       ],
       "hero_apartment_street_door": [
@@ -460,6 +460,6 @@
       "HeroApt_UpperFloors_Roof",
       "School_UpperFloors_Roof"
     ],
-    "version": "v2_github_props_and_audit_locked"
+    "version": "v3_expanded_480m_island_zero_overlap_skyline"
   }
 }
