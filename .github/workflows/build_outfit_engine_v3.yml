@@ -1,0 +1,57 @@
+name: Build Outfit Engine V3 + Hero KEI Hoodie (Free CPU)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-outfits-v3:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa zip >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+          "$HOME/blender/blender" --version
+
+      - name: Download V3 Bases + KEI Logo PNG from Release rig-inputs-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/of_in /tmp/of_out
+          gh release download rig-inputs-v1 -D /tmp/of_in --clobber
+          ls -lh /tmp/of_in
+
+      - name: Run Outfit Engine V3 (Hero KEI + 8 Male + 8 Female + QA Catalogs)
+        run: |
+          xvfb-run -a -s "-screen 0 2000x1200x24" \
+            "$HOME/blender/blender" --background --python v24/outfit_engine_v3.py -- \
+            /tmp/of_in/male_base_rubberhose_v3.blend \
+            /tmp/of_in/female_base_rubberhose_v3.blend \
+            /tmp/of_in/hero_main_rubberhose_v3.blend \
+            /tmp/of_in/kei_logo.png \
+            /tmp/of_out
+          cat /tmp/of_out/outfit_v3_summary.txt
+          (cd /tmp/of_out && zip -q stryga_outfit_engine_v3_glbs.zip *.glb)
+          ls -lh /tmp/of_out
+
+      - name: Upload Outfit Engine V3 Pack + QA Catalogs
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-outfit-engine-v3
+          path: |
+            /tmp/of_out/hero_kei_v3_qa.png
+            /tmp/of_out/male_outfits_v3_catalog.png
+            /tmp/of_out/female_outfits_v3_catalog.png
+            /tmp/of_out/outfit_v3_summary.txt
+            /tmp/of_out/hero_kei_v3.glb
+            /tmp/of_out/hero_kei_v3.blend
+            /tmp/of_out/stryga_outfit_engine_v3_glbs.zip
+          retention-days: 7

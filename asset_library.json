@@ -155,5 +155,12 @@
     "bgm_pack": "bgm_moods_v1.zip",
     "sfx_pack": "sfx_foley_v1.zip",
     "mixer": "v24/sync_and_mix_v24.py"
+  },
+  "outfit_engine_v3": {
+    "script": "v24/outfit_engine_v3.py",
+    "status": "active_replaced_v2",
+    "male_outfits": 8,
+    "female_outfits": 8,
+    "hero_outfit": "hero_kei_v3 (grey fleece hoodie + KEI back/chest PNG + navy denim jeans + black/white high-top All-Stars)"
   }
 }
