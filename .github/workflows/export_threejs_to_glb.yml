@@ -1,0 +1,113 @@
+name: Export Three.js to GLB In-Place (Free CPU)
+
+on:
+  workflow_dispatch:
+    inputs:
+      cleanup_non_3d_js:
+        description: 'Also delete the 14 non-3D Playwright/old timeline .js/.mjs files?'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+jobs:
+  export-and-replace:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create permanent Git backup tag before replacing .js files
+        run: |
+          git config user.name "stryga-bot"
+          git config user.email "stryga-bot@users.noreply.github.com"
+          if ! git rev-parse "backup-pre-glb-migration" >/dev/null 2>&1; then
+            git tag -a backup-pre-glb-migration -m "Backup of original Three.js .js files prior to GLB replacement"
+            git push origin backup-pre-glb-migration
+          fi
+
+      - name: Setup Node + Playwright Chromium + Blender
+        run: |
+          npm --prefix threejs_poc install
+          npx --prefix threejs_poc playwright install chromium
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+
+      - name: Export Three.js .js modules to .glb via GLTFExporter
+        run: node scripts/export_threejs_to_glb.mjs
+
+      - name: Verify every exported .glb inside headless Blender
+        run: blender --background --python scripts/verify_glb_blender.py -- glb_export_report.json
+
+      - name: Replace verified .js files in-place with .glb & update asset_library.json
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+
+          with open('glb_verify_report.json', 'r', encoding='utf-8') as f:
+              rows = json.load(f)
+
+          replaced = []
+          failed = []
+          for r in rows:
+              if r.get('blender_ok'):
+                  js_path = r['jsRel']
+                  glb_path = r['glbRel']
+                  if os.path.exists(js_path) and os.path.exists(glb_path):
+                      subprocess.check_call(['git', 'rm', '-f', js_path])
+                      subprocess.check_call(['git', 'add', glb_path])
+                      replaced.append((js_path, glb_path))
+              else:
+                  failed.append(r)
+
+          # Update asset_library.json paths from .js -> .glb for all replaced modules
+          if os.path.exists('asset_library.json'):
+              raw = open('asset_library.json', 'r', encoding='utf-8').read()
+              for js_p, glb_p in replaced:
+                  raw = raw.replace(js_p, glb_p)
+              open('asset_library.json', 'w', encoding='utf-8').write(raw)
+              subprocess.check_call(['git', 'add', 'asset_library.json'])
+
+          print(f"REPLACED_COUNT={len(replaced)}")
+          for a, b in replaced:
+              print(f"  OK: {a} -> {b}")
+          if failed:
+              print(f"FAILED_COUNT={len(failed)}")
+              for x in failed:
+                  print(f"  FAIL: {x.get('jsRel')} | {x.get('blender_error') or x.get('error')}")
+          PY
+
+      - name: Optional cleanup of non-3D Playwright/old timeline runners
+        if: ${{ inputs.cleanup_non_3d_js == 'true' }}
+        run: |
+          git rm -f \
+            threejs_poc/capture.mjs \
+            threejs_poc/capture_face_cal_12fps.mjs \
+            threejs_poc/capture_factory_qa.mjs \
+            threejs_poc/capture_lie60_batch.mjs \
+            threejs_poc/capture_lie60_superbatch.mjs \
+            threejs_poc/capture_trailer60_storyboard.mjs \
+            threejs_poc/export_mp4.mjs \
+            threejs_poc/trailer60_driver.js \
+            threejs_poc/trailer60_timeline.js \
+            threejs_poc/lie60/batch_001_f0001_f0024.js \
+            threejs_poc/lie60/batch_002_f0025_f0048.js \
+            threejs_poc/lie60/f12_compiler.js \
+            threejs_poc/lie60/frame12_compiler.js \
+            threejs_poc/lie60/superbatch_A_f0049_f0192.js \
+            threejs_poc/lie60/superbatch_B_f0193_f0456.js \
+            threejs_poc/lie60/superbatch_C_f0457_f0720.js \
+            threejs_poc/lie60/timeline_master.js || true
+
+      - name: Commit & push in-place .glb migration
+        run: |
+          cp glb_verify_report.json reports/glb_migration_report.json || true
+          git add reports/glb_migration_report.json || true
+          if ! git diff --cached --quiet; then
+            git commit -m "feat(assets): export Three.js modules to Blender-verified .glb in-place"
+            git push origin main
+          else
+            echo "No changes to commit"
+          fi
