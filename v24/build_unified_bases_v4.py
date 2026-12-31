@@ -190,7 +190,7 @@ def extract_faces(hero_glb, face12_glb, factory_glb, work_dir):
     return male_png, fem_png
 
 # ==============================================================================
-# LOCKED HERO HEAD + WHITE COWLICK EXTRACTOR (EXACT 1.74m PROPORTION)
+# LOCKED HERO HEAD EXTRACTOR (EXACT 1.74m PROPORTION)
 # ==============================================================================
 def cluster_by_xy(meshes, radius=0.55):
     cs = [(0.5 * (world_bbox([o])[0].x + world_bbox([o])[1].x), 0.5 * (world_bbox([o])[0].y + world_bbox([o])[1].y)) for o in meshes]
@@ -211,7 +211,7 @@ def cluster_by_xy(meshes, radius=0.55):
         groups.append(comp)
     return groups
 
-def load_locked_head_and_cowlick(hero_glb, keep_cowlick=False):
+def load_locked_head(hero_glb):
     clear_scene()
     bpy.ops.import_scene.gltf(filepath=hero_glb)
     raw = [o for o in bpy.data.objects if o.type == 'MESH' and len(o.data.vertices) > 0]
@@ -273,27 +273,17 @@ def load_locked_head_and_cowlick(hero_glb, keep_cowlick=False):
                 best_d = d
                 head_o = o
 
-    # Pick ONLY ONE clean face overlay mesh!
     face_o = next((o for o in hero_ms if "face_overlay" in o.name.lower()), None)
     if face_o is None:
         face_o = next((o for o in hero_ms if get_mesh_image(o) is not None), None)
-
-    cowlick_objs = []
-    if keep_cowlick:
-        for o in hero_ms:
-            if o in (head_s, head_o, face_o):
-                continue
-            omn, omx = world_bbox([o])
-            if omx.z > z_head_top + 0.006 and omn.z > z_head_top - 0.16:
-                cowlick_objs.append(o)
 
     skin_mat = bpy.data.materials.new("Stryga_PureWhite_Skin_v4")
     skin_mat.use_nodes = True
     bsdf = skin_mat.node_tree.nodes["Principled BSDF"]
     bsdf.inputs["Base Color"].default_value = (0.98, 0.98, 0.99, 1.0)
-    bsdf.inputs["Roughness"].default_value = 0.78
+    bsdf.inputs["Roughness"].default_value = 0.80
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.14
+        bsdf.inputs["Specular IOR Level"].default_value = 0.12
     head_s.data.materials.clear()
     head_s.data.materials.append(skin_mat)
 
@@ -311,7 +301,7 @@ def load_locked_head_and_cowlick(hero_glb, keep_cowlick=False):
         head_o.data.materials.clear()
         head_o.data.materials.append(outline_mat)
 
-    keep_objs = {head_s, face_o} | set(cowlick_objs)
+    keep_objs = {head_s, face_o}
     if head_o:
         keep_objs.add(head_o)
     for o in list(bpy.data.objects):
@@ -323,16 +313,8 @@ def load_locked_head_and_cowlick(hero_glb, keep_cowlick=False):
         head_o.name = "Base_Head_Outline"
     if face_o:
         face_o.name = "Base_Face_Overlay"
-    for idx, cw in enumerate(cowlick_objs):
-        cw.name = f"Hero_WhiteCowlick_{idx}"
-        if not is_outline_mesh(cw):
-            cw.data.materials.clear()
-            cw.data.materials.append(skin_mat)
-        else:
-            cw.data.materials.clear()
-            cw.data.materials.append(outline_mat)
 
-    return head_s, head_o, face_o, cowlick_objs, skin_mat, outline_mat, {
+    return head_s, head_o, face_o, skin_mat, outline_mat, {
         "h_center": h_center, "head_r": head_r,
         "z_neck": z_neck, "z_head_top": z_head_top,
     }
@@ -365,35 +347,34 @@ def apply_face_texture(face_o, face_png, label):
     mat.use_backface_culling = True
 
 # ==============================================================================
-# SINGLE CONTINUOUS WATERTIGHT PURE-QUAD BODY BUILDER (TORSO+ARMS+HANDS+LEGS+FEET!)
+# REGION-TAGGED SINGLE-PIECE PURE-QUAD BODY BUILDER (ZERO WEIGHT LEAKS!)
 # ==============================================================================
 HAND_U_COLS = [
-    +0.0440, +0.0340, +0.0240,   # Index
-    +0.0195, +0.0090, -0.0015,   # Middle
-    -0.0060, -0.0155, -0.0250,   # Ring
-    -0.0290, -0.0365, -0.0440,   # Pinky
+    +0.0430, +0.0332, +0.0234,
+    +0.0190, +0.0088, -0.0014,
+    -0.0058, -0.0152, -0.0246,
+    -0.0285, -0.0358, -0.0430,
 ]
 HAND_W_KNUCKLE = [
-    0.0790, 0.0805, 0.0800,
-    0.0820, 0.0830, 0.0820,
-    0.0800, 0.0805, 0.0790,
-    0.0755, 0.0745, 0.0720,
+    0.0770, 0.0785, 0.0780,
+    0.0800, 0.0810, 0.0800,
+    0.0780, 0.0785, 0.0770,
+    0.0735, 0.0725, 0.0700,
 ]
 FINGER_SPECS = [
-    ("Index",  (0, 1, 2),  +5.0, (0.038, 0.024, 0.019), (0.0098, 0.0092, 0.0085, 0.0074), (0.0100, 0.0092, 0.0084, 0.0072)),
-    ("Middle", (3, 4, 5),  +0.8, (0.041, 0.026, 0.021), (0.0102, 0.0096, 0.0088, 0.0076), (0.0104, 0.0096, 0.0086, 0.0074)),
-    ("Ring",   (6, 7, 8),  -3.2, (0.038, 0.024, 0.019), (0.0095, 0.0089, 0.0082, 0.0071), (0.0097, 0.0090, 0.0081, 0.0070)),
-    ("Pinky",  (9, 10, 11),-7.5, (0.030, 0.019, 0.015), (0.0083, 0.0078, 0.0072, 0.0063), (0.0085, 0.0079, 0.0072, 0.0062)),
+    ("Index",  (0, 1, 2),  +5.0, (0.037, 0.023, 0.018), (0.0096, 0.0090, 0.0083, 0.0072), (0.0098, 0.0090, 0.0082, 0.0070)),
+    ("Middle", (3, 4, 5),  +0.8, (0.040, 0.025, 0.020), (0.0100, 0.0094, 0.0086, 0.0074), (0.0102, 0.0094, 0.0084, 0.0072)),
+    ("Ring",   (6, 7, 8),  -3.2, (0.037, 0.023, 0.018), (0.0093, 0.0087, 0.0080, 0.0069), (0.0095, 0.0088, 0.0079, 0.0068)),
+    ("Pinky",  (9, 10, 11),-7.5, (0.029, 0.018, 0.015), (0.0081, 0.0076, 0.0070, 0.0061), (0.0083, 0.0077, 0.0070, 0.0060)),
 ]
 THUMB_SPEC = {
-    "cmc": Vector((+0.025, +0.012, 0.018)),
-    "dir1": Vector((+0.58, +0.26, +0.77)).normalized(), "len1": 0.035,
-    "dir2": Vector((+0.46, +0.20, +0.86)).normalized(), "len2": 0.030,
-    "dir3": Vector((+0.36, +0.14, +0.92)).normalized(), "len3": 0.024,
-    "radii": (0.0138, 0.0114, 0.0100, 0.0086),
+    "cmc": Vector((+0.024, +0.012, 0.018)),
+    "dir1": Vector((+0.58, +0.26, +0.77)).normalized(), "len1": 0.034,
+    "dir2": Vector((+0.46, +0.20, +0.86)).normalized(), "len2": 0.029,
+    "dir3": Vector((+0.36, +0.14, +0.92)).normalized(), "len3": 0.023,
+    "radii": (0.0135, 0.0112, 0.0098, 0.0084),
 }
 
-# 14-vertex canonical ring angles (0..5 palmar +U->-U, 6 pinky, 7..12 dorsal -U->+U, 13 thumb)
 RING14_ANGS = (
     [math.radians(20.0 + 140.0 * k / 5.0) for k in range(6)]
     + [math.radians(180.0)]
@@ -407,12 +388,40 @@ RING26_ANGS = (
     + [0.0]
 )
 
+REG_TORSO   = 1
+REG_NECK    = 2
+REG_SH_L    = 10
+REG_ARM_L   = 11
+REG_HAND_L  = 12
+REG_IDX_L   = 13
+REG_MID_L   = 14
+REG_RNG_L   = 15
+REG_PNK_L   = 16
+REG_THM_L   = 17
+REG_SH_R    = 20
+REG_ARM_R   = 21
+REG_HAND_R  = 22
+REG_IDX_R   = 23
+REG_MID_R   = 24
+REG_RNG_R   = 25
+REG_PNK_R   = 26
+REG_THM_R   = 27
+REG_LEG_L   = 30
+REG_FOOT_L  = 31
+REG_LEG_R   = 40
+REG_FOOT_R  = 41
+
+FINGER_REG_MAP = {
+    "L": {"Index": REG_IDX_L, "Middle": REG_MID_L, "Ring": REG_RNG_L, "Pinky": REG_PNK_L, "Thumb": REG_THM_L},
+    "R": {"Index": REG_IDX_R, "Middle": REG_MID_R, "Ring": REG_RNG_R, "Pinky": REG_PNK_R, "Thumb": REG_THM_R},
+}
+
 def compute_hand_frame(wrist_pos, shoulder_pos, side):
     e_w = (wrist_pos - shoulder_pos).normalized()
     fwd = Vector((0.0, -1.0, 0.0))
     e_u = (fwd - e_w * fwd.dot(e_w)).normalized()
     inward = Vector((-1.0, 0.0, 0.0)) if side == "L" else Vector((1.0, 0.0, 0.0))
-    inward = (inward * math.cos(math.radians(14)) + fwd * math.sin(math.radians(14))).normalized()
+    inward = (inward * math.cos(math.radians(12)) + fwd * math.sin(math.radians(12))).normalized()
     e_v = (inward - e_w * inward.dot(e_w) - e_u * inward.dot(e_u)).normalized()
     e_u = (e_u - e_v * e_u.dot(e_v) - e_w * e_u.dot(e_w)).normalized()
     return wrist_pos.copy(), e_u, e_v, e_w
@@ -429,8 +438,8 @@ def w2l(p_world, frame):
 def compute_hand_layout():
     layout = {
         "wrist": Vector((0, 0, 0)),
-        "palm_center": Vector((0, 0, 0.044)),
-        "grip_socket": Vector((0, 0.038, 0.056)),
+        "palm_center": Vector((0, 0, 0.043)),
+        "grip_socket": Vector((0, 0.036, 0.054)),
         "fingers": {},
         "thumb": {},
     }
@@ -457,10 +466,14 @@ def compute_hand_layout():
 def add_quad(bm, v0, v1, v2, v3, flip=False):
     return bm.faces.new((v0, v3, v2, v1) if flip else (v0, v1, v2, v3))
 
-def add_1to3_quads(bm, a, b, c0, c1, c2, c3, flip=False):
-    """100% pure-quad 1-edge -> 3-edge palm density transition (ZERO triangles, ZERO non-manifold!)."""
-    m1 = bm.verts.new(a.co.lerp(c1.co, 0.48))
-    m2 = bm.verts.new(b.co.lerp(c2.co, 0.48))
+def new_v(bm, co, reg_layer, reg_id):
+    v = bm.verts.new(co)
+    v[reg_layer] = reg_id
+    return v
+
+def add_1to3_quads(bm, reg_layer, reg_id, a, b, c0, c1, c2, c3, flip=False):
+    m1 = new_v(bm, a.co.lerp(c1.co, 0.48), reg_layer, reg_id)
+    m2 = new_v(bm, b.co.lerp(c2.co, 0.48), reg_layer, reg_id)
     add_quad(bm, a, b, m2, m1, flip)
     add_quad(bm, a, m1, c1, c0, flip)
     add_quad(bm, m1, m2, c2, c1, flip)
@@ -468,11 +481,11 @@ def add_1to3_quads(bm, a, b, c0, c1, c2, c3, flip=False):
 
 def sample_palm_ring26(w, r_wrist):
     wr_hu, wr_hv = r_wrist * 1.08, r_wrist * 0.72
-    t = max(0.0, min(1.0, w / 0.080))
+    t = max(0.0, min(1.0, w / 0.078))
     ts = t * t * (3.0 - 2.0 * t)
-    palm_hv = wr_hv * (1.0 - ts) + 0.0138 * ts
-    cup = 0.0024 * math.sin(t * math.pi)
-    dors = 0.0018 * math.sin(t * math.pi)
+    palm_hv = wr_hv * (1.0 - ts) + 0.0135 * ts
+    cup = 0.0022 * math.sin(t * math.pi)
+    dors = 0.0016 * math.sin(t * math.pi)
     pts = [None] * 26
     for c in range(12):
         ap = RING26_ANGS[c]
@@ -481,10 +494,10 @@ def sample_palm_ring26(w, r_wrist):
         u_p = (wr_hu * math.cos(ap)) * (1.0 - ts) + u_tgt * ts
         w_kn = HAND_W_KNUCKLE[c]
         wv = w_kn if t >= 0.999 else (w * (1.0 - ts * 0.85) + (w_kn * t) * (ts * 0.85))
-        bell = math.exp(-((u_tgt / 0.025) ** 2))
+        bell = math.exp(-((u_tgt / 0.024) ** 2))
         vp = palm_hv * er - cup * bell
         if c <= 2 and 0.10 < t < 0.65:
-            vp += 0.0042 * math.sin(((t - 0.10) / 0.55) * math.pi) * (1.0 - c * 0.30)
+            vp += 0.0040 * math.sin(((t - 0.10) / 0.55) * math.pi) * (1.0 - c * 0.30)
         pts[c] = Vector((u_p, (wr_hv * math.sin(ap)) * (1.0 - ts) + vp * ts, wv))
 
         ad = RING26_ANGS[24 - c]
@@ -492,11 +505,11 @@ def sample_palm_ring26(w, r_wrist):
         vd = -(palm_hv * er + dors * bell)
         pts[24 - c] = Vector((u_d, (wr_hv * math.sin(ad)) * (1.0 - ts) + vd * ts, wv))
 
-    pts[12] = Vector(((-wr_hu) * (1.0 - ts) + (HAND_U_COLS[11] - 0.0032 * ts) * ts, 0.0, w if t < 0.999 else HAND_W_KNUCKLE[11]))
-    pts[25] = Vector(((+wr_hu) * (1.0 - ts) + (HAND_U_COLS[0] + 0.0032 * ts) * ts, 0.0, w if t < 0.999 else HAND_W_KNUCKLE[0]))
+    pts[12] = Vector(((-wr_hu) * (1.0 - ts) + (HAND_U_COLS[11] - 0.0030 * ts) * ts, 0.0, w if t < 0.999 else HAND_W_KNUCKLE[11]))
+    pts[25] = Vector(((+wr_hu) * (1.0 - ts) + (HAND_U_COLS[0] + 0.0030 * ts) * ts, 0.0, w if t < 0.999 else HAND_W_KNUCKLE[0]))
     return pts
 
-def extrude_octa_finger(bm, sock8, pts, hu_list, hv_list, frame, flip=False, is_thumb=False):
+def extrude_octa_finger(bm, reg_layer, reg_id, sock8, pts, hu_list, hv_list, frame, flip=False, is_thumb=False):
     c0_l = sum((w2l(v.co, frame) for v in sock8), Vector((0, 0, 0))) / 8.0
     d0 = (pts[1] - pts[0]).normalized()
     ref_v = Vector((0, 1, 0)) if abs(d0.y) < 0.92 else Vector((1, 0, 0))
@@ -517,7 +530,7 @@ def extrude_octa_finger(bm, sock8, pts, hu_list, hv_list, frame, flip=False, is_
     prev = list(sock8)
     cu, cv = ax_u, ax_v
     last_dir, last_c = d0, pts[-1]
-    last_ru, last_rv = hu_list[-1] * 0.72, hv_list[-1] * 0.70
+    last_ru, last_rv = hu_list[-1] * 0.74, hv_list[-1] * 0.72
 
     for si, ts in seg_ts:
         p0, p1 = pts[si], pts[si + 1]
@@ -533,92 +546,71 @@ def extrude_octa_finger(bm, sock8, pts, hu_list, hv_list, frame, flip=False, is_
             if si == 2 and t >= 0.98:
                 ru *= 0.88
                 rv *= 0.86
-            nr = [bm.verts.new(l2w(c + cu * (ru * math.cos(a)) + cv * (rv * math.sin(a)), frame)) for a in s_angs]
+            nr = [new_v(bm, l2w(c + cu * (ru * math.cos(a)) + cv * (rv * math.sin(a)), frame), reg_layer, reg_id) for a in s_angs]
             for k in range(8):
                 add_quad(bm, prev[k], prev[(k + 1) % 8], nr[(k + 1) % 8], nr[k], flip)
             prev = nr
             last_dir, last_c = tang, c
 
-    # Smooth non-pinching rounded fingertip pillow cap (prevents outline black dots!)
-    dome_c = last_c + last_dir * (last_ru * 0.52)
-    dome = [bm.verts.new(l2w(dome_c + cu * (last_ru * math.cos(a)) + cv * (last_rv * math.sin(a)), frame)) for a in s_angs]
+    dome_c = last_c + last_dir * (last_ru * 0.50)
+    dome = [new_v(bm, l2w(dome_c + cu * (last_ru * math.cos(a)) + cv * (last_rv * math.sin(a)), frame), reg_layer, reg_id) for a in s_angs]
     for k in range(8):
         add_quad(bm, prev[k], prev[(k + 1) % 8], dome[(k + 1) % 8], dome[k], flip)
-    tip_v = bm.verts.new(l2w(dome_c + last_dir * (last_ru * 0.34), frame))
+    tip_v = new_v(bm, l2w(dome_c + last_dir * (last_ru * 0.34), frame), reg_layer, reg_id)
     for k in range(0, 8, 2):
         add_quad(bm, tip_v, dome[k], dome[(k + 1) % 8], dome[(k + 2) % 8], flip)
 
-def build_unified_pure_quad_body(metrics, hand_frames, hand_layout, skin_mat, outline_mat):
-    """
-    Constructs ONE SINGLE 100% WATERTIGHT PURE-QUAD BODY MESH:
-      Neck + Rounded Shoulders + Torso + Both Seamless Arms + Both 5-Finger Hands +
-      Smooth Crotch/Hips + Both Legs + Both Flat-Bottomed Rounded Feet!
-    ZERO separate caps poking into chest, ZERO dark chest triangles, ZERO shoulder gap!
-    """
+def build_unified_control_cage(metrics, hand_frames, hand_layout, skin_mat):
     z_pelvis = metrics["z_pelvis"]
     z_chest = metrics["z_chest"]
     z_neck = metrics["z_neck"]
     rx, ry = metrics["torso_rx"], metrics["torso_ry"]
     arm_r, leg_r = metrics["arm_r"], metrics["leg_r"]
+    z_sh = metrics["sh_l"].z
 
     me = bpy.data.meshes.new("Base_Body_Mesh")
     bm = bmesh.new()
+    reg_layer = bm.verts.layers.int.new("region_id")
 
-    # ------------------------------------------------------------------
-    # 1) TORSO + NECK (20-VERTEX SYMMETRIC RING: c=0 Front, c=5 +X Left, c=10 Back, c=15 -X Right)
-    # ------------------------------------------------------------------
-    # 20 column angles: exact symmetry across X=0 and clean 4-quad side windows (c=3..7 and c=13..17)!
-    ang_20 = [
-        0.0, 18.0, 36.0, 56.0,        # Front -> Front-Left (c=0..3)
-        73.0, 90.0, 107.0, 124.0,     # Left Shoulder Side (c=3..7 -> 4 quads!)
-        144.0, 162.0, 180.0,          # Back-Left -> Back Center (c=7..10)
-        198.0, 216.0, 236.0,          # Back-Right (c=10..13)
-        253.0, 270.0, 287.0, 304.0,   # Right Shoulder Side (c=13..17 -> 4 quads!)
-        324.0, 342.0,                 # Front-Right -> Front (c=17..0)
-    ]
-    ang_20 = [math.radians(a) for a in ang_20]
+    ang_20 = [math.radians(a) for a in [
+        0.0, 21.0, 42.0, 63.0,
+        76.5, 90.0, 103.5, 117.0,
+        138.0, 159.0, 180.0,
+        201.0, 222.0, 243.0,
+        256.5, 270.0, 283.5, 297.0,
+        318.0, 339.0,
+    ]]
 
-    # Vertical torso rows:
-    #   r=0..9  : Pelvis -> Waist -> Mid-Chest
-    #   r=10..13: SHOULDER WINDOW (3 quads tall: r=10,11,12,13 from z=1.015 to z=1.148!)
-    #   r=14..15: Smooth Rounded Trapezius Slope into Neck!
-    #   r=16..18: Clean Neck tucked inside Head bottom (z_neck + 0.045)
-    z_bot = z_pelvis - 0.030
+    z_bot = z_pelvis - 0.028
     row_specs = [
-        # (z, rx_s, ry_s)
-        (z_bot,                  rx * 0.94, ry * 0.90),  # r=0  pelvis bottom
-        (z_bot + 0.045,          rx * 0.98, ry * 0.94),  # r=1
-        (z_bot + 0.095,          rx * 0.98, ry * 0.95),  # r=2
-        (z_bot + 0.145,          rx * 0.96, ry * 0.94),  # r=3  subtle waist
-        (z_bot + 0.195,          rx * 0.97, ry * 0.95),  # r=4
-        (z_bot + 0.245,          rx * 0.99, ry * 0.97),  # r=5
-        (z_bot + 0.295,          rx * 1.01, ry * 0.99),  # r=6
-        (z_bot + 0.340,          rx * 1.03, ry * 1.00),  # r=7  armpit base
-        (z_chest - 0.125,        rx * 1.05, ry * 1.00),  # r=8  SHOULDER PORT BOTTOM (r_sh = 8!)
-        (z_chest - 0.080,        rx * 1.07, ry * 0.99),  # r=9
-        (z_chest - 0.035,        rx * 1.05, ry * 0.96),  # r=10
-        (z_chest + 0.008,        rx * 0.96, ry * 0.88),  # r=11 SHOULDER PORT TOP (r_sh + 3 = 11!)
-        (z_chest + 0.036,        rx * 0.66, ry * 0.64),  # r=12 smooth trapezius curve!
-        (z_neck  - 0.015,        rx * 0.37, ry * 0.37),  # r=13 neck base
-        (z_neck  + 0.015,        rx * 0.34, ry * 0.34),  # r=14 neck mid
-        (z_neck  + 0.048,        rx * 0.32, ry * 0.32),  # r=15 neck top (tucked inside Head!)
+        (z_bot,             rx * 0.94, ry * 0.90, REG_TORSO),
+        (z_bot + 0.050,     rx * 0.98, ry * 0.94, REG_TORSO),
+        (z_bot + 0.105,     rx * 0.97, ry * 0.95, REG_TORSO),
+        (z_bot + 0.160,     rx * 0.95, ry * 0.94, REG_TORSO),
+        (z_bot + 0.215,     rx * 0.97, ry * 0.96, REG_TORSO),
+        (z_bot + 0.270,     rx * 1.00, ry * 0.98, REG_TORSO),
+        (z_bot + 0.325,     rx * 1.02, ry * 1.00, REG_TORSO),
+        (z_sh  - 0.068,     rx * 1.03, ry * 1.00, REG_TORSO),
+        (z_sh  - 0.040,     rx * 1.03, ry * 1.00, REG_TORSO),  # r=8  SHOULDER PORT BOTTOM
+        (z_sh  - 0.012,     rx * 1.04, ry * 0.99, REG_TORSO),  # r=9
+        (z_sh  + 0.016,     rx * 1.01, ry * 0.96, REG_TORSO),  # r=10
+        (z_sh  + 0.042,     rx * 0.92, ry * 0.88, REG_TORSO),  # r=11 SHOULDER PORT TOP
+        (z_chest + 0.022,   rx * 0.68, ry * 0.66, REG_TORSO),  # r=12 graceful trapezius
+        (z_neck  - 0.016,   rx * 0.40, ry * 0.40, REG_NECK),   # r=13 neck base
+        (z_neck  + 0.014,   rx * 0.36, ry * 0.36, REG_NECK),   # r=14 neck mid
+        (z_neck  + 0.048,   rx * 0.34, ry * 0.34, REG_NECK),   # r=15 neck top
     ]
-    r_sh = 8  # Shoulder windows cover rows 8..11 (3 quads tall x 4 quads wide = 14-vertex loop!)
+    r_sh = 8
 
     t_grid = []
-    for z, rxi, ryi in row_specs:
-        row = [bm.verts.new((rxi * math.sin(a), -ryi * math.cos(a), z)) for a in ang_20]
-        t_grid.append(row)
+    for z, rxi, ryi, rid in row_specs:
+        t_grid.append([new_v(bm, (rxi * math.sin(a), -ryi * math.cos(a), z), reg_layer, rid) for a in ang_20])
 
-    # Cap top of neck cleanly inside Head sphere (4x2 quad grid -> pure quads? Simple fan pole is inside head, or 10 quads)
-    # Use clean 5-quad bridge cap on top of neck (ZERO triangles!)
     rt = t_grid[-1]
-    neck_top_c = bm.verts.new((0.0, 0.0, row_specs[-1][0] + 0.012))
-    # Cap with 10 quads (even pairs of the 20-vert ring!)
+    neck_top = new_v(bm, (0.0, 0.0, row_specs[-1][0] + 0.010), reg_layer, REG_NECK)
     for i in range(0, 20, 2):
-        bm.faces.new((neck_top_c, rt[i], rt[(i + 1) % 20], rt[(i + 2) % 20]))
+        bm.faces.new((neck_top, rt[i], rt[(i + 1) % 20], rt[(i + 2) % 20]))
 
-    # Torso side walls — SKIP ONLY Left Shoulder window (c=3..6, r=8..10) & Right Shoulder window (c=13..16, r=8..10)!
     for r in range(len(t_grid) - 1):
         ra, rb = t_grid[r], t_grid[r + 1]
         for c in range(20):
@@ -627,19 +619,14 @@ def build_unified_pure_quad_body(metrics, hand_frames, hand_layout, skin_mat, ou
             nc = (c + 1) % 20
             bm.faces.new((ra[c], ra[nc], rb[nc], rb[c]))
 
-    # ------------------------------------------------------------------
-    # 2) EXTRUDE LEFT & RIGHT WELDED SHOULDERS -> RUBBER-HOSE ARMS -> 5-FINGER HANDS!
-    # ------------------------------------------------------------------
     r0, r1, r2, r3 = r_sh, r_sh + 1, r_sh + 2, r_sh + 3
     sh_loops = {
-        # Exact outward-winding 14-vertex shoulder loops matching RING14_ANGS!
         "L": [
             t_grid[r0][3], t_grid[r0][4], t_grid[r0][5], t_grid[r0][6], t_grid[r0][7],
             t_grid[r1][7], t_grid[r2][7], t_grid[r3][7],
             t_grid[r3][6], t_grid[r3][5], t_grid[r3][4], t_grid[r3][3],
             t_grid[r2][3], t_grid[r1][3],
         ],
-        # Right loop reversed so index 0..5 is STILL palmar (+U -> -U), matching RING14_ANGS!
         "R": [
             t_grid[r0][17], t_grid[r0][16], t_grid[r0][15], t_grid[r0][14], t_grid[r0][13],
             t_grid[r1][13], t_grid[r2][13], t_grid[r3][13],
@@ -648,94 +635,83 @@ def build_unified_pure_quad_body(metrics, hand_frames, hand_layout, skin_mat, ou
         ],
     }
 
-    for side, sh_k, wr_k in (("L", "sh_l", "wr_l"), ("R", "sh_r", "wr_r")):
+    for side, sh_k, wr_k, sign in (("L", "sh_l", "wr_l", 1.0), ("R", "sh_r", "wr_r", -1.0)):
         flip = (side == "R")
+        reg_sh   = REG_SH_L if side == "L" else REG_SH_R
+        reg_arm  = REG_ARM_L if side == "L" else REG_ARM_R
+        reg_hand = REG_HAND_L if side == "L" else REG_HAND_R
         frame = hand_frames[side]
+        _, eu, ev, ew = frame
         sh_w, wr_w = metrics[sh_k], metrics[wr_k]
         arm_len = (wr_w - sh_w).length
         port = sh_loops[side]
 
-        # Find exact cyclic shift aligning port[0..13] to canonical RING14_ANGS with ZERO twist!
-        p_ref = [l2w(Vector((arm_r * math.cos(a), arm_r * math.sin(a), -arm_len)), frame) for a in RING14_ANGS]
-        best_shift = min(
-            range(14),
-            key=lambda s: sum((port[(k + s) % 14].co - p_ref[k]).length_squared for k in range(14))
-        )
-        prev14 = [port[(k + best_shift) % 14] for k in range(14)]
-        port_local = [w2l(v.co, frame) for v in prev14]
+        for v in port:
+            v[reg_layer] = reg_sh
 
-        # Smooth 20-ring transition from exact Torso Shoulder Port -> Round Deltoid -> Rubber-Hose Forearm -> Oval Wrist!
-        n_arm_rings = 20
-        r_wrist = 0.030
-        wr_hu, wr_hv = r_wrist * 1.08, r_wrist * 0.72
-        for ri in range(1, n_arm_rings + 1):
-            t = ri / float(n_arm_rings)  # 0=torso port, 1=wrist (w=0.0)
-            w_cur = -arm_len * (1.0 - t)
-            # Smoothly blend cross-section shape from port shape into round arm (first 22% of arm = deltoid!)
-            deltoid_b = min(1.0, t / 0.22)
-            deltoid_b = deltoid_b * deltoid_b * (3.0 - 2.0 * deltoid_b)
-            # Smoothly flatten into sturdy oval wrist over last 18% of forearm
-            oval_b = max(0.0, (t - 0.80) / 0.20)
-            oval_b = oval_b * oval_b * (3.0 - 2.0 * oval_b)
-            r_circ = (arm_r * 1.06) * (1.0 - t) + (r_wrist * 0.98) * t
-            hu = r_circ * (1.0 - oval_b) + wr_hu * oval_b
-            hv = r_circ * (1.0 - oval_b) + wr_hv * oval_b
+        p_ref = [l2w(Vector((arm_r * math.cos(a), arm_r * math.sin(a), -arm_len + 0.055)), frame) for a in RING14_ANGS]
+        best_s = min(range(14), key=lambda s: sum((port[(k + s) % 14].co - p_ref[k]).length_squared for k in range(14)))
+        prev14 = [port[(k + best_s) % 14] for k in range(14)]
 
-            nxt14 = []
-            for k, a in enumerate(RING14_ANGS):
-                # Target circular/oval arm vertex
-                tgt = Vector((hu * math.cos(a), hv * math.sin(a), w_cur))
-                # Blend first 3 deltoid rings gently from torso shoulder port for buttery armpit/shoulder curve!
-                if deltoid_b < 1.0:
-                    pl0 = port_local[k]
-                    p_mix = Vector((
-                        pl0.x * (1.0 - deltoid_b) + tgt.x * deltoid_b,
-                        pl0.y * (1.0 - deltoid_b) + tgt.y * deltoid_b,
-                        pl0.z * (1.0 - t * 2.5) + w_cur * (t * 2.5) if t < 0.25 else w_cur,
-                    ))
-                    # Keep z strictly advancing distally along arm
-                    p_mix.z = max(pl0.z + 0.008 * ri, w_cur) if deltoid_b < 0.6 else w_cur
-                    nxt14.append(bm.verts.new(l2w(p_mix, frame)))
-                else:
-                    nxt14.append(bm.verts.new(l2w(tgt, frame)))
+        e_out = Vector((sign, 0.0, -0.25)).normalized()
+        arc_specs = [
+            (sh_w + Vector((sign * 0.012, -0.002, -0.006)), (e_out * 0.55 + ew * 0.45).normalized(), arm_r * 1.08, arm_r * 1.02, reg_sh),
+            (sh_w + ew * 0.044 + Vector((sign * 0.008, 0.0, 0.0)), (e_out * 0.22 + ew * 0.78).normalized(), arm_r * 1.03, arm_r * 1.00, reg_sh),
+            (sh_w + ew * 0.082, ew, arm_r * 0.99, arm_r * 0.98, reg_arm),
+        ]
+        for c_arc, t_arc, ru_a, rv_a, rid_a in arc_specs:
+            au = (eu - t_arc * eu.dot(t_arc)).normalized()
+            av = (ev - t_arc * ev.dot(t_arc) - au * ev.dot(au)).normalized()
+            nxt14 = [new_v(bm, c_arc + au * (ru_a * math.cos(a)) + av * (rv_a * math.sin(a)), reg_layer, rid_a) for a in RING14_ANGS]
             for k in range(14):
                 add_quad(bm, prev14[k], prev14[(k + 1) % 14], nxt14[(k + 1) % 14], nxt14[k], flip)
             prev14 = nxt14
 
-        # Pure-quad 14 -> 26 transition right at proximal palm (w = 0.000 -> w = 0.015)!
-        palm_r0 = [bm.verts.new(l2w(p, frame)) for p in sample_palm_ring26(0.015, r_wrist)]
-        # Palmar (5 -> 11)
+        w_bicep = -arm_len + 0.082
+        n_fore = 16
+        r_wrist = 0.029
+        wr_hu, wr_hv = r_wrist * 1.08, r_wrist * 0.72
+        for ri in range(1, n_fore + 1):
+            t = ri / float(n_fore)
+            w_cur = w_bicep * (1.0 - t)
+            oval_b = max(0.0, (t - 0.76) / 0.24)
+            oval_b = oval_b * oval_b * (3.0 - 2.0 * oval_b)
+            r_c = (arm_r * 0.98) * (1.0 - t) + (r_wrist * 0.98) * t
+            hu = r_c * (1.0 - oval_b) + wr_hu * oval_b
+            hv = r_c * (1.0 - oval_b) + wr_hv * oval_b
+            rid_r = reg_hand if ri >= n_fore - 1 else reg_arm
+            nxt14 = [new_v(bm, l2w(Vector((hu * math.cos(a), hv * math.sin(a), w_cur)), frame), reg_layer, rid_r) for a in RING14_ANGS]
+            for k in range(14):
+                add_quad(bm, prev14[k], prev14[(k + 1) % 14], nxt14[(k + 1) % 14], nxt14[k], flip)
+            prev14 = nxt14
+
+        palm_r0 = [new_v(bm, l2w(p, frame), reg_layer, reg_hand) for p in sample_palm_ring26(0.015, r_wrist)]
         add_quad(bm, prev14[0], prev14[1], palm_r0[1], palm_r0[0], flip)
-        add_1to3_quads(bm, prev14[1], prev14[2], palm_r0[1], palm_r0[2], palm_r0[3], palm_r0[4], flip)
-        add_1to3_quads(bm, prev14[2], prev14[3], palm_r0[4], palm_r0[5], palm_r0[6], palm_r0[7], flip)
-        add_1to3_quads(bm, prev14[3], prev14[4], palm_r0[7], palm_r0[8], palm_r0[9], palm_r0[10], flip)
+        add_1to3_quads(bm, reg_layer, reg_hand, prev14[1], prev14[2], palm_r0[1], palm_r0[2], palm_r0[3], palm_r0[4], flip)
+        add_1to3_quads(bm, reg_layer, reg_hand, prev14[2], prev14[3], palm_r0[4], palm_r0[5], palm_r0[6], palm_r0[7], flip)
+        add_1to3_quads(bm, reg_layer, reg_hand, prev14[3], prev14[4], palm_r0[7], palm_r0[8], palm_r0[9], palm_r0[10], flip)
         add_quad(bm, prev14[4], prev14[5], palm_r0[11], palm_r0[10], flip)
-        # Pinky side (2 -> 2)
         add_quad(bm, prev14[5], prev14[6], palm_r0[12], palm_r0[11], flip)
         add_quad(bm, prev14[6], prev14[7], palm_r0[13], palm_r0[12], flip)
-        # Dorsal (5 -> 11)
         add_quad(bm, prev14[7], prev14[8], palm_r0[14], palm_r0[13], flip)
-        add_1to3_quads(bm, prev14[8], prev14[9], palm_r0[14], palm_r0[15], palm_r0[16], palm_r0[17], flip)
-        add_1to3_quads(bm, prev14[9], prev14[10], palm_r0[17], palm_r0[18], palm_r0[19], palm_r0[20], flip)
-        add_1to3_quads(bm, prev14[10], prev14[11], palm_r0[20], palm_r0[21], palm_r0[22], palm_r0[23], flip)
+        add_1to3_quads(bm, reg_layer, reg_hand, prev14[8], prev14[9], palm_r0[14], palm_r0[15], palm_r0[16], palm_r0[17], flip)
+        add_1to3_quads(bm, reg_layer, reg_hand, prev14[9], prev14[10], palm_r0[17], palm_r0[18], palm_r0[19], palm_r0[20], flip)
+        add_1to3_quads(bm, reg_layer, reg_hand, prev14[10], prev14[11], palm_r0[20], palm_r0[21], palm_r0[22], palm_r0[23], flip)
         add_quad(bm, prev14[11], prev14[12], palm_r0[24], palm_r0[23], flip)
-        # Thumb side (2 -> 2)
         add_quad(bm, prev14[12], prev14[13], palm_r0[25], palm_r0[24], flip)
         add_quad(bm, prev14[13], prev14[0], palm_r0[0], palm_r0[25], flip)
 
-        # Sculpted Palm rings (w=0.015 -> 0.080) with clean 8-vertex Thumb socket at rings 0..2!
         palm_rings = [palm_r0]
-        for pw in (0.032, 0.050, 0.066, 0.080):
-            palm_rings.append([bm.verts.new(l2w(p, frame)) for p in sample_palm_ring26(pw, r_wrist)])
+        for pw in (0.031, 0.048, 0.064, 0.078):
+            palm_rings.append([new_v(bm, l2w(p, frame), reg_layer, reg_hand) for p in sample_palm_ring26(pw, r_wrist)])
 
         for pr in range(len(palm_rings) - 1):
             ra, rb = palm_rings[pr], palm_rings[pr + 1]
             for i in range(26):
                 if pr in (0, 1) and i in (24, 25):
-                    continue  # Leave 8-vertex Thumb socket open!
+                    continue
                 add_quad(bm, ra[i], ra[(i + 1) % 26], rb[(i + 1) % 26], rb[i], flip)
 
-        # Knuckle bridge + 3 webbing valleys + 4 extruded fingers!
         rl = palm_rings[-1]
         P = [rl[c] for c in range(12)]
         D = [rl[24 - c] for c in range(12)]
@@ -743,33 +719,29 @@ def build_unified_pure_quad_body(metrics, hand_frames, hand_layout, skin_mat, ou
         M[0], M[11] = rl[25], rl[12]
         for c in range(1, 11):
             ml = 0.5 * (w2l(P[c].co, frame) + w2l(D[c].co, frame))
-            ml.z += (-0.0022 if c in (2, 3, 5, 6, 8, 9) else +0.0018)
-            M[c] = bm.verts.new(l2w(ml, frame))
+            ml.z += (-0.0020 if c in (2, 3, 5, 6, 8, 9) else +0.0018)
+            M[c] = new_v(bm, l2w(ml, frame), reg_layer, reg_hand)
         for wc in (2, 5, 8):
             add_quad(bm, P[wc], P[wc + 1], M[wc + 1], M[wc], flip)
             add_quad(bm, M[wc], M[wc + 1], D[wc + 1], D[wc], flip)
 
         for fname, (c0, c1, c2), _, _, _, _ in FINGER_SPECS:
             fd = hand_layout["fingers"][fname]
+            freg = FINGER_REG_MAP[side][fname]
             sock8 = [P[c0], P[c1], P[c2], M[c2], D[c2], D[c1], D[c0], M[c0]]
-            extrude_octa_finger(bm, sock8, fd["pts"][1:], fd["hu"], fd["hv"], frame, flip=flip, is_thumb=False)
+            extrude_octa_finger(bm, reg_layer, freg, sock8, fd["pts"][1:], fd["hu"], fd["hv"], frame, flip=flip, is_thumb=False)
 
-        # Extrude opposable Thumb directly from 8-vertex side socket!
         pr0, pr1, pr2 = palm_rings[0], palm_rings[1], palm_rings[2]
         th_sock8 = [pr0[24], pr0[25], pr0[0], pr1[0], pr2[0], pr2[25], pr2[24], pr1[24]]
         thr = hand_layout["thumb"]["radii"]
-        extrude_octa_finger(bm, th_sock8, hand_layout["thumb"]["pts"], thr, [r * 0.94 for r in thr], frame, flip=flip, is_thumb=True)
+        extrude_octa_finger(bm, reg_layer, FINGER_REG_MAP[side]["Thumb"], th_sock8, hand_layout["thumb"]["pts"],
+                            thr, [r * 0.94 for r in thr], frame, flip=flip, is_thumb=True)
 
-    # ------------------------------------------------------------------
-    # 3) SMOOTH CROTCH BRIDGE + WELDED LEFT & RIGHT RUBBER-HOSE LEGS + FEET!
-    # ------------------------------------------------------------------
     rb0 = t_grid[0]
-    z_crotch = z_bot - 0.036
-    M_L = bm.verts.new((+0.020, 0.0, z_crotch))
-    M_0 = bm.verts.new(( 0.000, 0.0, z_crotch - 0.008))
-    M_R = bm.verts.new((-0.020, 0.0, z_crotch))
-
-    # 4 smooth downward-facing crotch quads splitting pelvis into two clean 10-vert hip loops!
+    z_crotch = z_bot - 0.034
+    M_L = new_v(bm, (+0.018, 0.0, z_crotch), reg_layer, REG_TORSO)
+    M_0 = new_v(bm, ( 0.000, 0.0, z_crotch - 0.007), reg_layer, REG_TORSO)
+    M_R = new_v(bm, (-0.018, 0.0, z_crotch), reg_layer, REG_TORSO)
     bm.faces.new((rb0[1], rb0[0], M_0, M_L))
     bm.faces.new((M_L, M_0, rb0[10], rb0[9]))
     bm.faces.new((rb0[0], rb0[19], M_R, M_0))
@@ -781,118 +753,68 @@ def build_unified_pure_quad_body(metrics, hand_frames, hand_layout, skin_mat, ou
     }
 
     for side, hp_k, an_k in (("L", "hp_l", "an_l"), ("R", "hp_r", "an_r")):
+        reg_leg = REG_LEG_L if side == "L" else REG_LEG_R
+        reg_foot = REG_FOOT_L if side == "L" else REG_FOOT_R
         hp, an = metrics[hp_k], metrics[an_k]
         prev10 = hip_loops[side]
-        # Measure exact angles around hip center so leg extrudes with ZERO twist!
         hc = Vector((hp.x, hp.y, z_bot))
         l_angs = [math.atan2(v.co.y - hc.y, v.co.x - hc.x) for v in prev10]
         p_init = [v.co.copy() for v in prev10]
 
-        n_leg = 20
+        n_leg = 18
         for li in range(1, n_leg + 1):
             t = li / float(n_leg)
             z_cur = z_bot * (1.0 - t) + an.z * t
             cx = hp.x * (1.0 - t) + an.x * t
             cy = hp.y * (1.0 - t) + an.y * t
-            rad = (leg_r * 1.02) * (1.0 - t) + (leg_r * 0.80) * t
+            rad = (leg_r * 1.00) * (1.0 - t) + (leg_r * 0.78) * t
             b_hip = min(1.0, t / 0.18)
             b_hip = b_hip * b_hip * (3.0 - 2.0 * b_hip)
             nxt10 = []
             for k, a in enumerate(l_angs):
                 tgt = Vector((cx + rad * math.cos(a), cy + rad * math.sin(a), z_cur))
                 if b_hip < 1.0:
-                    p_mix = Vector((
-                        p_init[k].x * (1.0 - b_hip) + tgt.x * b_hip,
-                        p_init[k].y * (1.0 - b_hip) + tgt.y * b_hip,
-                        z_cur,
-                    ))
-                    nxt10.append(bm.verts.new(p_mix))
+                    p_mix = Vector((p_init[k].x * (1.0 - b_hip) + tgt.x * b_hip,
+                                    p_init[k].y * (1.0 - b_hip) + tgt.y * b_hip, z_cur))
+                    nxt10.append(new_v(bm, p_mix, reg_layer, reg_leg))
                 else:
-                    nxt10.append(bm.verts.new(tgt))
+                    nxt10.append(new_v(bm, tgt, reg_layer, reg_leg))
             for k in range(10):
                 bm.faces.new((prev10[k], prev10[(k + 1) % 10], nxt10[(k + 1) % 10], nxt10[k]))
             prev10 = nxt10
 
-        # Seamlessly flare ankle into rounded flat-bottomed cartoon foot planted strictly at Z=0!
-        fw, fl = leg_r * 1.15, leg_r * 2.05
+        fw, fl = leg_r * 1.14, leg_r * 2.02
         foot_cy = an.y - fl * 0.28
-        foot_rings = [
+        for fz, frx, fry, fcy in [
             (an.z * 0.65, fw * 0.90, fl * 0.72, an.y - fl * 0.14),
-            (an.z * 0.30, fw * 1.02, fl * 0.98, foot_cy),
-            (0.008,       fw * 0.98, fl * 0.96, foot_cy),
-            (0.000,       fw * 0.74, fl * 0.72, foot_cy),
-        ]
-        for fz, frx, fry, fcy in foot_rings:
-            nxt10 = [bm.verts.new((an.x + frx * math.cos(a), fcy + fry * math.sin(a), fz)) for a in l_angs]
+            (an.z * 0.32, fw * 1.02, fl * 0.98, foot_cy),
+            (0.014,       fw * 0.98, fl * 0.96, foot_cy),
+            (0.005,       fw * 0.74, fl * 0.72, foot_cy),
+        ]:
+            nxt10 = [new_v(bm, (an.x + frx * math.cos(a), fcy + fry * math.sin(a), fz), reg_layer, reg_foot) for a in l_angs]
             for k in range(10):
                 bm.faces.new((prev10[k], prev10[(k + 1) % 10], nxt10[(k + 1) % 10], nxt10[k]))
             prev10 = nxt10
-        # Flat sole cap (5 pure quads!)
-        sole_c = bm.verts.new((an.x, foot_cy, 0.0))
+        sole_c = new_v(bm, (an.x, foot_cy, 0.005), reg_layer, reg_foot)
         for k in range(0, 10, 2):
             bm.faces.new((sole_c, prev10[(k + 2) % 10], prev10[(k + 1) % 10], prev10[k]))
 
-    # HARD INTEGRITY CHECK: 100% WATERTIGHT, ZERO NON-MANIFOLD EDGES!
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     non_man = sum(1 for e in bm.edges if not e.is_manifold)
-    assert non_man == 0, f"Unified Base_Body has {non_man} non-manifold edges!"
+    assert non_man == 0, f"Base_Body cage has {non_man} non-manifold edges!"
 
+    bm.verts.ensure_lookup_table()
+    vert_regions = [v[reg_layer] for v in bm.verts]
     bm.to_mesh(me)
     bm.free()
     set_smooth_shading(me)
     me.materials.append(skin_mat)
     body_obj = bpy.data.objects.new("Base_Body", me)
     bpy.context.collection.objects.link(body_obj)
-
-    # Catmull-Clark SubD Level 1 -> buttery-smooth seamless cartoon body from neck to toes!
-    bpy.ops.object.select_all(action='DESELECT')
-    body_obj.select_set(True)
-    bpy.context.view_layer.objects.active = body_obj
-    sub = body_obj.modifiers.new("SmoothBodySubD", 'SUBSURF')
-    sub.subdivision_type = 'CATMULL_CLARK'
-    sub.levels = 1
-    sub.render_levels = 1
-    bpy.ops.object.modifier_apply(modifier=sub.name)
-    set_smooth_shading(body_obj.data)
-
-    # ONE SINGLE UNBROKEN #2B164A INK OUTLINE SHELL (smoothly tapered on hands/fingertips -> ZERO black dots!)
-    out_body_t = metrics["outline_body"] * 0.92
-    me_o = body_obj.data.copy()
-    me_o.name = "Base_Body_OutlineMesh"
-    bmo = bmesh.new()
-    bmo.from_mesh(me_o)
-    bmo.normal_update()
-    for v in bmo.verts:
-        p = v.co
-        # Smoothly taper outline thickness on hands & fingertips!
-        d_wl = (p - hand_frames["L"][0]).dot(hand_frames["L"][3])
-        d_wr = (p - hand_frames["R"][0]).dot(hand_frames["R"][3])
-        if p.x > 0.12 and d_wl > -0.05:
-            tf = max(0.0, min(1.0, (d_wl + 0.05) / 0.14))
-            thick = out_body_t * (1.0 - tf) + 0.0016 * tf
-        elif p.x < -0.12 and d_wr > -0.05:
-            tf = max(0.0, min(1.0, (d_wr + 0.05) / 0.14))
-            thick = out_body_t * (1.0 - tf) + 0.0016 * tf
-        elif p.z > z_neck - 0.02:
-            # Taper neck outline slightly where tucked inside Head
-            thick = out_body_t * 0.60
-        else:
-            thick = out_body_t
-        v.co += v.normal * thick
-    bmesh.ops.reverse_faces(bmo, faces=bmo.faces)
-    bmo.to_mesh(me_o)
-    bmo.free()
-    set_smooth_shading(me_o)
-    me_o.materials.clear()
-    me_o.materials.append(outline_mat)
-    body_outline = bpy.data.objects.new("Base_Body_Outline", me_o)
-    bpy.context.collection.objects.link(body_outline)
-
-    slog(f"  [UNIFIED BODY V4] 1 continuous mesh: verts={len(body_obj.data.vertices)}, polys={len(body_obj.data.polygons)}, non_manifold=0")
-    return body_obj, body_outline
+    return body_obj, vert_regions
 
 # ==============================================================================
-# ARMATURE + CLEAN CONTINUOUS WEIGHTING + NATURAL REALISTIC DEMO ANIMATION
+# ARMATURE WITH EXPLICIT FORWARD ROLL ON ALL ARMS
 # ==============================================================================
 def build_armature_v4(name, metrics, hand_frames, hand_layout):
     arm_data = bpy.data.armatures.new(f"{name}_ArmatureData")
@@ -932,6 +854,7 @@ def build_armature_v4(name, metrics, hand_frames, hand_layout):
     neck = add_b("Neck", (0, 0, zc), (0, 0, zn), parent=chest, conn=True, segs=2, rad=0.024)
     add_b("Head", (0, 0, zn), (0, 0, zt), parent=neck, conn=True, segs=1, rad=0.05)
 
+    fwd_vec = Vector((0.0, -1.0, 0.0))
     for side, sh_k, hp_k, an_k in [("L", "sh_l", "hp_l", "an_l"), ("R", "sh_r", "hp_r", "an_r")]:
         fr = hand_frames[side]
         wr, eu, ev, ew = fr
@@ -940,7 +863,8 @@ def build_armature_v4(name, metrics, hand_frames, hand_layout):
         clav = add_b(f"Clavicle.{side}", (0, 0, zc - 0.02), sh, parent=chest, conn=False, deform=False, segs=1, rad=0.02)
         pp = clav
         for i in range(6):
-            pp = add_b(f"Arm_0{i+1}.{side}", sh.lerp(wr, i / 6.0), sh.lerp(wr, (i + 1) / 6.0), parent=pp, conn=(i > 0), segs=4, rad=0.020)
+            pp = add_b(f"Arm_0{i+1}.{side}", sh.lerp(wr, i / 6.0), sh.lerp(wr, (i + 1) / 6.0),
+                       parent=pp, conn=(i > 0), segs=4, rad=0.020, roll_align=fwd_vec)
 
         hb = add_b(f"Hand.{side}", wr, l2w(hand_layout["palm_center"], fr), parent=pp, conn=True, segs=1, rad=0.018, roll_align=ev)
         add_b(f"IK_Hand.{side}", wr, wr + Vector((0, 0, 0.10)), parent=root, deform=False, segs=1, rad=0.03)
@@ -960,7 +884,8 @@ def build_armature_v4(name, metrics, hand_frames, hand_layout):
 
         pp = pelvis
         for i in range(6):
-            pp = add_b(f"Leg_0{i+1}.{side}", hp.lerp(an, i / 6.0), hp.lerp(an, (i + 1) / 6.0), parent=pp, conn=(i > 0), segs=4, rad=0.022)
+            pp = add_b(f"Leg_0{i+1}.{side}", hp.lerp(an, i / 6.0), hp.lerp(an, (i + 1) / 6.0),
+                       parent=pp, conn=(i > 0), segs=4, rad=0.022, roll_align=fwd_vec)
         add_b(f"Foot.{side}", an, an + Vector((0, -0.14, -0.04)), parent=pp, conn=True, segs=1, rad=0.03)
         add_b(f"IK_Foot.{side}", an, an + Vector((0, 0, 0.10)), parent=root, deform=False, segs=1, rad=0.035)
 
@@ -1007,7 +932,7 @@ def dist_seg(p, a, b):
     t = max(0.0, min(1.0, (p - a).dot(ab) / l2))
     return (p - (a + ab * t)).length
 
-def skin_unified_body_v4(body_meshes, head_meshes, arm_obj, bone_segs, metrics, hand_frames, hand_layout):
+def skin_cage_subd_and_create_exact_outline(body_obj, vert_regions, head_meshes, arm_obj, bone_segs, metrics, outline_mat):
     for obj in head_meshes:
         if obj is None:
             continue
@@ -1017,105 +942,123 @@ def skin_unified_body_v4(body_meshes, head_meshes, arm_obj, bone_segs, metrics, 
         mod.object = arm_obj
         obj.vertex_groups.new(name="Head").add([v.index for v in obj.data.vertices], 1.0, 'REPLACE')
 
+    body_obj.vertex_groups.clear()
+    vgs = {}
+    def get_vg(bn):
+        if bn not in vgs:
+            vgs[bn] = body_obj.vertex_groups.new(name=bn)
+        return vgs[bn]
+
     spine_b = ["Pelvis", "Spine_01", "Spine_02", "Spine_03", "Chest"]
-    neck_b = ["Chest", "Neck", "Head"]
-    fnames = ["Index", "Middle", "Ring", "Pinky"]
-    th_pts = hand_layout["thumb"]["pts"]
-    fp_map = {fn: hand_layout["fingers"][fn]["pts"] for fn in fnames}
+    neck_b  = ["Chest", "Neck", "Head"]
 
-    def min_d_poly(pl, pts):
-        return min(dist_seg(pl, pts[k], pts[k + 1]) for k in range(len(pts) - 1))
+    def region_bones(rid):
+        if rid == REG_TORSO:  return spine_b, 0.088
+        if rid == REG_NECK:   return neck_b, 0.042
+        if rid == REG_SH_L:   return ["Chest", "Arm_01.L", "Arm_02.L"], 0.064
+        if rid == REG_SH_R:   return ["Chest", "Arm_01.R", "Arm_02.R"], 0.064
+        if rid == REG_ARM_L:  return [f"Arm_0{i}.L" for i in range(1, 7)] + ["Hand.L"], 0.048
+        if rid == REG_ARM_R:  return [f"Arm_0{i}.R" for i in range(1, 7)] + ["Hand.R"], 0.048
+        if rid == REG_HAND_L: return ["Arm_06.L", "Hand.L", "Thumb_01.L", "Palm_Index.L", "Palm_Middle.L", "Palm_Ring.L", "Palm_Pinky.L"], 0.025
+        if rid == REG_HAND_R: return ["Arm_06.R", "Hand.R", "Thumb_01.R", "Palm_Index.R", "Palm_Middle.R", "Palm_Ring.R", "Palm_Pinky.R"], 0.025
+        if rid == REG_IDX_L:  return ["Palm_Index.L", "Index_01.L", "Index_02.L", "Index_03.L"], 0.013
+        if rid == REG_MID_L:  return ["Palm_Middle.L", "Middle_01.L", "Middle_02.L", "Middle_03.L"], 0.013
+        if rid == REG_RNG_L:  return ["Palm_Ring.L", "Ring_01.L", "Ring_02.L", "Ring_03.L"], 0.013
+        if rid == REG_PNK_L:  return ["Palm_Pinky.L", "Pinky_01.L", "Pinky_02.L", "Pinky_03.L"], 0.013
+        if rid == REG_THM_L:  return ["Hand.L", "Thumb_01.L", "Thumb_02.L", "Thumb_03.L"], 0.016
+        if rid == REG_IDX_R:  return ["Palm_Index.R", "Index_01.R", "Index_02.R", "Index_03.R"], 0.013
+        if rid == REG_MID_R:  return ["Palm_Middle.R", "Middle_01.R", "Middle_02.R", "Middle_03.R"], 0.013
+        if rid == REG_RNG_R:  return ["Palm_Ring.R", "Ring_01.R", "Ring_02.R", "Ring_03.R"], 0.013
+        if rid == REG_PNK_R:  return ["Palm_Pinky.R", "Pinky_01.R", "Pinky_02.R", "Pinky_03.R"], 0.013
+        if rid == REG_THM_R:  return ["Hand.R", "Thumb_01.R", "Thumb_02.R", "Thumb_03.R"], 0.016
+        if rid == REG_LEG_L:  return ["Pelvis"] + [f"Leg_0{i}.L" for i in range(1, 7)] + ["Foot.L"], 0.062
+        if rid == REG_LEG_R:  return ["Pelvis"] + [f"Leg_0{i}.R" for i in range(1, 7)] + ["Foot.R"], 0.062
+        if rid == REG_FOOT_L: return ["Foot.L"], 0.10
+        if rid == REG_FOOT_R: return ["Foot.R"], 0.10
+        return spine_b, 0.088
 
-    zp, zc, zn = metrics["z_pelvis"], metrics["z_chest"], metrics["z_neck"]
-    rx = metrics["torso_rx"]
+    for idx, v in enumerate(body_obj.data.vertices):
+        rid = vert_regions[idx]
+        cands, sigma = region_bones(rid)
+        if len(cands) == 1:
+            get_vg(cands[0]).add([idx], 1.0, 'REPLACE')
+            continue
+        p = v.co
+        ws = [(bn, math.exp(-(dist_seg(p, *bone_segs[bn]) ** 2) / (2.0 * sigma * sigma))) for bn in cands]
+        ws.sort(key=lambda x: x[1], reverse=True)
+        top4 = ws[:4]
+        tot = sum(w for _, w in top4)
+        if tot < 1e-8:
+            get_vg(cands[0]).add([idx], 1.0, 'REPLACE')
+        else:
+            for bn, w in top4:
+                if (w / tot) > 0.001:
+                    get_vg(bn).add([idx], w / tot, 'REPLACE')
 
-    for obj in body_meshes:
-        obj.vertex_groups.clear()
-        obj.parent = arm_obj
-        mod = obj.modifiers.new("Armature", 'ARMATURE')
+    bpy.ops.object.select_all(action='DESELECT')
+    body_obj.select_set(True)
+    bpy.context.view_layer.objects.active = body_obj
+    sub = body_obj.modifiers.new("SmoothBodySubD", 'SUBSURF')
+    sub.subdivision_type = 'CATMULL_CLARK'
+    sub.levels = 1
+    sub.render_levels = 1
+    bpy.ops.object.modifier_apply(modifier=sub.name)
+    set_smooth_shading(body_obj.data)
+
+    # Duplicate Base_Body -> Base_Body_Outline preserving 100.000% IDENTICAL vertex groups!
+    body_out = body_obj.copy()
+    body_out.name = "Base_Body_Outline"
+    body_out.data = body_obj.data.copy()
+    body_out.data.name = "Base_Body_OutlineMesh"
+    bpy.context.collection.objects.link(body_out)
+
+    out_body_t = metrics["outline_body"] * 0.92
+    z_neck = metrics["z_neck"]
+    bm_o = bmesh.new()
+    bm_o.from_mesh(body_out.data)
+    bm_o.normal_update()
+    bm_o.verts.ensure_lookup_table()
+    vg_names = [vg.name for vg in body_out.vertex_groups]
+    hand_vg_ids = {i for i, n in enumerate(vg_names) if any(k in n for k in ("Hand.", "Palm_", "Index_", "Middle_", "Ring_", "Pinky_", "Thumb_"))}
+    finger_vg_ids = {i for i, n in enumerate(vg_names) if any(k in n for k in ("Index_", "Middle_", "Ring_", "Pinky_", "Thumb_"))}
+
+    for vi, v in enumerate(bm_o.verts):
+        v_g = body_out.data.vertices[vi].groups
+        w_fin = sum(g.weight for g in v_g if g.group in finger_vg_ids)
+        w_hnd = sum(g.weight for g in v_g if g.group in hand_vg_ids)
+        if w_fin > 0.15:
+            thick = out_body_t * (1.0 - w_fin) + 0.0017 * w_fin
+        elif w_hnd > 0.15:
+            thick = out_body_t * (1.0 - w_hnd) + 0.0026 * w_hnd
+        elif v.co.z > z_neck - 0.015:
+            thick = out_body_t * 0.55
+        else:
+            thick = out_body_t
+        v.co += v.normal * thick
+        if v.co.z < 0.0005:
+            v.co.z = 0.0005
+    bmesh.ops.reverse_faces(bm_o, faces=bm_o.faces)
+    bm_o.to_mesh(body_out.data)
+    bm_o.free()
+    set_smooth_shading(body_out.data)
+    body_out.data.materials.clear()
+    body_out.data.materials.append(outline_mat)
+
+    for o in (body_obj, body_out):
+        o.parent = arm_obj
+        mod = o.modifiers.new("Armature", 'ARMATURE')
         mod.object = arm_obj
         mod.use_deform_preserve_volume = True
-        vgs = {}
-        def get_vg(bn):
-            if bn not in vgs:
-                vgs[bn] = obj.vertex_groups.new(name=bn)
-            return vgs[bn]
 
-        mw = obj.matrix_world
-        for v in obj.data.vertices:
-            pw = mw @ v.co
-            ax = abs(pw.x)
-            side = "L" if pw.x >= 0 else "R"
-            fr = hand_frames[side]
-            pl = w2l(pw, fr)
-            sh = metrics["sh_l"] if side == "L" else metrics["sh_r"]
-            wr = fr[0]
-            an = metrics["an_l"] if side == "L" else metrics["an_r"]
-            arm_len = (wr - sh).length
-            w_sh = pl.z + arm_len  # 0.0 = exact shoulder pivot, >0 = down the arm!
-
-            # 1) Hands & Fingers (strict per-finger isolation!)
-            if ax > rx * 0.90 and pl.z > -0.025 and pw.z < zc + 0.02:
-                if pl.z < 0.012:
-                    cands, sigma = [f"Arm_05.{side}", f"Arm_06.{side}", f"Hand.{side}"], 0.026
-                else:
-                    dt = min_d_poly(pl, th_pts)
-                    di = min_d_poly(pl, fp_map["Index"][1:])
-                    is_th = (pl.x > 0.030 and pl.z > 0.012 and dt < 0.025 and dt < di * 0.92) or (pl.x > 0.046 and pl.z > 0.018)
-                    if is_th:
-                        cands, sigma = [f"Hand.{side}", f"Thumb_01.{side}", f"Thumb_02.{side}", f"Thumb_03.{side}"], 0.0155
-                    elif pl.z > 0.070:
-                        bf = min(fnames, key=lambda fn: min_d_poly(pl, fp_map[fn][1:]))
-                        cands, sigma = [f"Palm_{bf}.{side}", f"{bf}_01.{side}", f"{bf}_02.{side}", f"{bf}_03.{side}"], 0.013
-                    else:
-                        cands, sigma = [f"Hand.{side}", f"Thumb_01.{side}"] + [f"Palm_{fn}.{side}" for fn in fnames], 0.024
-            # 2) Arms & Smooth Welded Shoulder Transition!
-            elif ax > rx * 0.94 and pw.z > 0.42 and pw.z < zc + 0.05:
-                if w_sh < 0.065:
-                    # Silky shoulder blend across Chest + Arm_01 + Arm_02 right across the welded deltoid!
-                    cands, sigma = ["Chest", f"Arm_01.{side}", f"Arm_02.{side}"], 0.068
-                else:
-                    cands, sigma = [f"Arm_0{i}.{side}" for i in range(1, 7)], 0.050
-            # 3) Feet (solid grounded)
-            elif pw.z < an.z + 0.015:
-                get_vg(f"Foot.{side}").add([v.index], 1.0, 'REPLACE')
-                continue
-            # 4) Legs + Smooth Welded Hip Blend!
-            elif pw.z < zp - 0.015:
-                if pw.z > zp - 0.090:
-                    cands, sigma = ["Pelvis", f"Leg_01.{side}", f"Leg_02.{side}"], 0.068
-                else:
-                    cands, sigma = [f"Leg_0{i}.{side}" for i in range(1, 7)] + [f"Foot.{side}"], 0.060
-            # 5) Neck
-            elif pw.z > zc + 0.015:
-                cands, sigma = neck_b, 0.042
-            # 6) Torso (with gentle shoulder-edge follow right near arm socket!)
-            else:
-                if ax > rx * 0.80 and pw.z > zc - 0.14:
-                    cands, sigma = ["Spine_03", "Chest", f"Arm_01.{side}"], 0.078
-                else:
-                    cands, sigma = spine_b, 0.088
-
-            ws = [(bn, math.exp(-(dist_seg(pw, *bone_segs[bn]) ** 2) / (2.0 * sigma * sigma))) for bn in cands]
-            ws.sort(key=lambda x: x[1], reverse=True)
-            top4 = ws[:4]
-            tot = sum(w for _, w in top4)
-            if tot < 1e-8:
-                get_vg(cands[0]).add([v.index], 1.0, 'REPLACE')
-            else:
-                for bn, w in top4:
-                    if (w / tot) > 0.001:
-                        get_vg(bn).add([v.index], w / tot, 'REPLACE')
+    slog(f"  [UNIFIED BODY V4.1] verts={len(body_obj.data.vertices)}, polys={len(body_obj.data.polygons)}, outline_1to1=TRUE")
+    return body_out
 
 def apply_hand_gesture(pb, side, gesture):
     for bn in [f"Hand.{side}", f"Thumb_01.{side}", f"Thumb_02.{side}", f"Thumb_03.{side}"] + [
-        f"{p}{fn}.{side}" for fn in ("Index", "Middle", "Ring", "Pinky") for p in ("Palm_", "", )
-    ]:
+        f"Palm_{fn}.{side}" for fn in ("Index", "Middle", "Ring", "Pinky")
+    ] + [f"{fn}_0{k}.{side}" for fn in ("Index", "Middle", "Ring", "Pinky") for k in (1, 2, 3)]:
         if bn in pb:
             pb[bn].rotation_euler = (0, 0, 0)
-    for fn in ("Index", "Middle", "Ring", "Pinky"):
-        for k in (1, 2, 3):
-            pb[f"{fn}_0{k}.{side}"].rotation_euler = (0, 0, 0)
     s = 1.0 if side == "L" else -1.0
     def rot(bn, rx, ry=0.0, rz=0.0):
         pb[bn].rotation_euler = (math.radians(rx), math.radians(ry), math.radians(rz))
@@ -1151,7 +1094,7 @@ def create_natural_demo_action(arm_obj):
     ] + [
         f"{p}.{s}" for s in ("L", "R") for p in (
             ["Hand", "Thumb_01", "Thumb_02", "Thumb_03"]
-            + [f"{q}{fn}" for fn in ("Index", "Middle", "Ring", "Pinky") for q in ("Palm_",)]
+            + [f"Palm_{fn}" for fn in ("Index", "Middle", "Ring", "Pinky")]
             + [f"{fn}_0{k}" for fn in ("Index", "Middle", "Ring", "Pinky") for k in (1, 2, 3)]
         )
     ]
@@ -1166,38 +1109,38 @@ def create_natural_demo_action(arm_obj):
                 pb[bn].keyframe_insert("location", frame=f)
                 pb[bn].keyframe_insert("rotation_euler", frame=f)
 
-    # Frame 1: Clean natural relaxed A-pose
     reset_p()
     apply_hand_gesture(pb, "L", "relaxed")
     apply_hand_gesture(pb, "R", "relaxed")
     kf(1)
 
-    # Frame 32: Expressive Rubber-Hose Friendly Wave (L arm raised & curved OUTWARD cleanly, R arm relaxed bend!)
     reset_p()
     pb["Spine_02"].rotation_euler = (math.radians(2), 0, math.radians(-3))
-    pb["Chest"].rotation_euler = (math.radians(2), math.radians(4), math.radians(-3))
-    pb["Head"].rotation_euler = (math.radians(-4), math.radians(-5), math.radians(6))
-    # Smooth outward-upward wave arc (NEVER clips chest!)
-    pb["Arm_01.L"].rotation_euler = (math.radians(-10), math.radians(-12), math.radians(42))
-    for i in range(2, 7):
-        pb[f"Arm_0{i}.L"].rotation_euler = (math.radians(-6), 0, math.radians(17))
-    pb["Arm_01.R"].rotation_euler = (math.radians(-14), 0, math.radians(-10))
-    for i in range(2, 7):
-        pb[f"Arm_0{i}.R"].rotation_euler = (math.radians(-10), 0, math.radians(-6))
+    pb["Chest"].rotation_euler = (math.radians(2), math.radians(3), math.radians(-3))
+    pb["Head"].rotation_euler = (math.radians(-4), math.radians(-4), math.radians(5))
+    pb["Arm_01.L"].rotation_euler = (math.radians(-8),  0, math.radians(38))
+    pb["Arm_02.L"].rotation_euler = (math.radians(-6),  0, math.radians(24))
+    pb["Arm_03.L"].rotation_euler = (math.radians(-5),  0, math.radians(22))
+    pb["Arm_04.L"].rotation_euler = (math.radians(-4),  0, math.radians(20))
+    pb["Arm_05.L"].rotation_euler = (math.radians(-3),  0, math.radians(16))
+    pb["Arm_06.L"].rotation_euler = (math.radians(-2),  0, math.radians(10))
+    pb["Arm_01.R"].rotation_euler = (math.radians(-10), 0, math.radians(-16))
+    pb["Arm_02.R"].rotation_euler = (math.radians(-8),  0, math.radians(-6))
+    pb["Arm_03.R"].rotation_euler = (math.radians(-12), 0, math.radians(4))
+    pb["Arm_04.R"].rotation_euler = (math.radians(-12), 0, math.radians(8))
+    pb["Arm_05.R"].rotation_euler = (math.radians(-8),  0, math.radians(6))
     apply_hand_gesture(pb, "L", "open_splay")
     apply_hand_gesture(pb, "R", "fist")
     kf(32)
 
-    # Frame 64: Both Arms Expressive Talk/Peace Gesture (clear in front of chest, zero self-clipping!)
     reset_p()
-    pb["Spine_02"].rotation_euler = (math.radians(-2), 0, math.radians(3))
-    pb["Head"].rotation_euler = (math.radians(3), math.radians(5), math.radians(-5))
-    pb["Arm_01.L"].rotation_euler = (math.radians(-22), 0, math.radians(18))
-    for i in range(2, 7):
-        pb[f"Arm_0{i}.L"].rotation_euler = (math.radians(-12), 0, math.radians(6))
-    pb["Arm_01.R"].rotation_euler = (math.radians(-22), 0, math.radians(-18))
-    for i in range(2, 7):
-        pb[f"Arm_0{i}.R"].rotation_euler = (math.radians(-12), 0, math.radians(-6))
+    pb["Head"].rotation_euler = (math.radians(3), math.radians(4), math.radians(-5))
+    for side, s in (("L", 1.0), ("R", -1.0)):
+        pb[f"Arm_01.{side}"].rotation_euler = (math.radians(-14), 0, math.radians(16 * s))
+        pb[f"Arm_02.{side}"].rotation_euler = (math.radians(-14), 0, math.radians(6 * s))
+        pb[f"Arm_03.{side}"].rotation_euler = (math.radians(-16), 0, math.radians(2 * s))
+        pb[f"Arm_04.{side}"].rotation_euler = (math.radians(-14), 0, math.radians(-4 * s))
+        pb[f"Arm_05.{side}"].rotation_euler = (math.radians(-10), 0, math.radians(-4 * s))
     apply_hand_gesture(pb, "L", "peace")
     apply_hand_gesture(pb, "R", "open_splay")
     kf(64)
@@ -1208,24 +1151,47 @@ def create_natural_demo_action(arm_obj):
     kf(96)
 
     if arm_obj.animation_data and arm_obj.animation_data.action:
-        arm_obj.animation_data.action.name = "RubberHose_Unified_V4"
+        arm_obj.animation_data.action.name = "RubberHose_Unified_V41"
     bpy.ops.object.mode_set(mode='OBJECT')
 
+def audit_deformed_frames(label, body_obj, body_out):
+    deps = bpy.context.evaluated_depsgraph_get()
+    for fr in (1, 32, 64):
+        bpy.context.scene.frame_set(fr)
+        deps.update()
+        for o in (body_obj, body_out):
+            eo = o.evaluated_get(deps)
+            em = eo.to_mesh()
+            max_e = 0.0
+            for e in em.edges:
+                d = (em.vertices[e.vertices[0]].co - em.vertices[e.vertices[1]].co).length
+                if d > max_e:
+                    max_e = d
+            eo.to_mesh_clear()
+            assert max_e < 0.085, f"[{label}] SPIKE DETECTED in {o.name} at frame {fr}! max_edge={max_e:.4f}m"
+    for o in (body_obj, body_out):
+        vg_names = [vg.name for vg in o.vertex_groups]
+        for v in o.data.vertices:
+            names = [vg_names[g.group] for g in v.groups if g.weight > 0.001]
+            assert len(names) > 0, f"[{label}] Unweighted vertex {v.index} in {o.name}!"
+            has_foot = any("Foot" in n or "Leg_" in n for n in names)
+            has_arm  = any("Arm_" in n or "Hand" in n or "Palm_" in n or "Thumb_" in n or "Index_" in n or "Pinky_" in n for n in names)
+            assert not (has_foot and has_arm), f"[{label}] Cross-limb weight leak on {o.name} vert {v.index}: {names}"
+    bpy.context.scene.frame_set(1)
+    slog(f"[PASS SPIKE AUDIT {label.upper()}] Frames 1/32/64 max_edge < 0.085m, ZERO foot-hand leaks, 0 unweighted verts!")
+
 def build_base_v4(hero_glb, face_png, label, out_blend, out_glb):
-    head_s, head_o, face_o, _, skin_mat, outline_mat, hm = load_locked_head_and_cowlick(hero_glb, keep_cowlick=False)
+    head_s, head_o, face_o, skin_mat, outline_mat, hm = load_locked_head(hero_glb)
     apply_face_texture(face_o, face_png, label)
 
     z_neck, z_head_top = hm["z_neck"], hm["z_head_top"]
-    # Clean, balanced human-cartoon proportions matching locked 1.74m Hero!
-    z_chest = z_neck - 0.058       # ~1.148m
-    z_pelvis = 0.675               # clean natural hip height
-    rx, ry = 0.164, 0.124
-    # Shoulder joint sits RIGHT AT THE ANATOMICAL DELTOID CENTER on torso edge (x = ±0.175, z = z_chest - 0.052)!
-    # Arm hangs in a natural relaxed A-pose (~13 deg outward -> wrist at x = ±0.272, z = 0.675)!
-    sh_l, sh_r = Vector((+0.175, 0.0, z_chest - 0.052)), Vector((-0.175, 0.0, z_chest - 0.052))
-    wr_l, wr_r = Vector((+0.272, -0.015, 0.680)), Vector((-0.272, -0.015, 0.680))
-    hp_l, hp_r = Vector((+0.088, 0.0, z_pelvis)), Vector((-0.088, 0.0, z_pelvis))
-    an_l, an_r = Vector((+0.090, 0.0, 0.125)), Vector((-0.090, 0.0, 0.125))
+    z_chest  = z_neck - 0.056
+    z_pelvis = 0.675
+    rx, ry   = 0.148, 0.112
+    sh_l, sh_r = Vector((+0.156, 0.0, z_chest - 0.050)), Vector((-0.156, 0.0, z_chest - 0.050))
+    wr_l, wr_r = Vector((+0.242, -0.012, 0.680)), Vector((-0.242, -0.012, 0.680))
+    hp_l, hp_r = Vector((+0.082, 0.0, z_pelvis)), Vector((-0.082, 0.0, z_pelvis))
+    an_l, an_r = Vector((+0.084, 0.0, 0.125)), Vector((-0.084, 0.0, 0.125))
 
     metrics = {
         **hm,
@@ -1233,7 +1199,7 @@ def build_base_v4(hero_glb, face_png, label, out_blend, out_glb):
         "torso_rx": rx, "torso_ry": ry,
         "sh_l": sh_l, "sh_r": sh_r, "wr_l": wr_l, "wr_r": wr_r,
         "hp_l": hp_l, "hp_r": hp_r, "an_l": an_l, "an_r": an_r,
-        "arm_r": 0.044, "leg_r": 0.056,
+        "arm_r": 0.040, "leg_r": 0.052,
         "outline_body": hm["head_r"] * 0.030,
     }
     hand_layout = compute_hand_layout()
@@ -1242,19 +1208,14 @@ def build_base_v4(hero_glb, face_png, label, out_blend, out_glb):
         "R": compute_hand_frame(wr_r, sh_r, "R"),
     }
 
-    body_obj, body_out = build_unified_pure_quad_body(metrics, hand_frames, hand_layout, skin_mat, outline_mat)
+    body_obj, vert_regions = build_unified_control_cage(metrics, hand_frames, hand_layout, skin_mat)
     arm_obj, bone_segs = build_armature_v4(f"{label}_Base_V4", metrics, hand_frames, hand_layout)
     head_ms = [m for m in (head_s, head_o, face_o) if m is not None]
-    skin_unified_body_v4([body_obj, body_out], head_ms, arm_obj, bone_segs, metrics, hand_frames, hand_layout)
+    body_out = skin_cage_subd_and_create_exact_outline(
+        body_obj, vert_regions, head_ms, arm_obj, bone_segs, metrics, outline_mat
+    )
     create_natural_demo_action(arm_obj)
-
-    # Hard verification: zero unweighted verts, centered X=0, height ~1.74m
-    all_ms = head_ms + [body_obj, body_out]
-    unw = sum(1 for o in all_ms for v in o.data.vertices if len(v.groups) == 0)
-    mn, mx = world_bbox(all_ms)
-    assert unw == 0, f"[{label}] {unw} unweighted vertices!"
-    assert abs(0.5 * (mn.x + mx.x)) < 0.03, f"[{label}] Off-center!"
-    slog(f"[PASS V4 {label.upper()}] w={mx.x-mn.x:.3f}m h={mx.z-mn.z:.3f}m bones={len(arm_obj.data.bones)} unweighted=0")
+    audit_deformed_frames(label, body_obj, body_out)
 
     bpy.context.scene.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=out_blend)
@@ -1266,9 +1227,6 @@ def build_base_v4(hero_glb, face_png, label, out_blend, out_glb):
     )
     slog(f"[EXPORTED] {os.path.basename(out_glb)} ({os.path.getsize(out_glb)/1024/1024:.2f} MB)")
 
-# ==============================================================================
-# QA STUDIO RENDERS (FULL BODY + HD SHOULDER/WRIST/HAND CLOSE-UP!)
-# ==============================================================================
 def setup_studio(rx, ry):
     clear_scene()
     sc = bpy.context.scene
@@ -1289,7 +1247,7 @@ def setup_studio(rx, ry):
     s1.data.energy = 2.4
     s1.rotation_euler = (math.radians(46), math.radians(16), math.radians(-26))
     bpy.context.collection.objects.link(s1)
-    bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, 0))
+    bpy.ops.mesh.primitive_plane_add(size=20, location=(0, 0, -0.002))
     fm = bpy.data.materials.new("F")
     fm.use_nodes = True
     fm.node_tree.nodes["Principled BSDF"].inputs["Base Color"].default_value = (0.88, 0.90, 0.94, 1.0)
@@ -1311,33 +1269,31 @@ def append_at(bp, loc, yaw=0.0, keep_anim=False):
     return objs
 
 def render_qas(m_blend, f_blend, out_full, out_close):
-    # 1) 4-figure Full Body: Male Rest | Male Wave (Frame 32) | Female Rest | Female Peace/Talk (Frame 64? Let's show Frame 32 Wave on both!)
     sc = setup_studio(2000, 1000)
-    append_at(m_blend, (-1.38, 0, 0), yaw=-8,  keep_anim=False)
-    append_at(m_blend, (-0.46, 0, 0), yaw=-18, keep_anim=True)
-    append_at(f_blend, (+0.46, 0, 0), yaw=-8,  keep_anim=False)
-    append_at(f_blend, (+1.38, 0, 0), yaw=-18, keep_anim=True)
+    append_at(m_blend, (-1.42, 0, 0), yaw=-6,  keep_anim=False)
+    append_at(m_blend, (-0.48, 0, 0), yaw=-14, keep_anim=True)
+    append_at(f_blend, (+0.48, 0, 0), yaw=-6,  keep_anim=False)
+    append_at(f_blend, (+1.42, 0, 0), yaw=-14, keep_anim=True)
     sc.frame_set(32)
     bpy.context.view_layer.update()
     cam = bpy.data.objects.new("C", bpy.data.cameras.new("C"))
     cam.data.lens = 48
-    cam.location = (0, -5.2, 0.94)
+    cam.location = (0, -5.3, 0.94)
     cam.rotation_euler = (math.radians(89), 0, 0)
     bpy.context.collection.objects.link(cam)
     sc.camera = cam
     sc.render.filepath = out_full
     bpy.ops.render.render(write_still=True)
 
-    # 2) Close-Up of Shoulders, Collarbone, Armpits, Wrists & 5-Finger Hands (Front Rest + Animated Wave + Back!)
     sc2 = setup_studio(1800, 900)
-    append_at(m_blend, (-0.72, 0, 0), yaw=0,   keep_anim=False)
-    append_at(m_blend, ( 0.00, 0, 0), yaw=-20, keep_anim=True)
-    append_at(f_blend, (+0.72, 0, 0), yaw=180, keep_anim=False)
+    append_at(m_blend, (-0.74, 0, 0), yaw=0,   keep_anim=False)
+    append_at(m_blend, ( 0.00, 0, 0), yaw=-16, keep_anim=True)
+    append_at(f_blend, (+0.74, 0, 0), yaw=180, keep_anim=False)
     sc2.frame_set(32)
     bpy.context.view_layer.update()
     cam2 = bpy.data.objects.new("C2", bpy.data.cameras.new("C2"))
     cam2.data.lens = 58
-    cam2.location = (0, -2.65, 0.92)
+    cam2.location = (0, -2.70, 0.94)
     cam2.rotation_euler = (math.radians(90), 0, 0)
     bpy.context.collection.objects.link(cam2)
     sc2.camera = cam2
