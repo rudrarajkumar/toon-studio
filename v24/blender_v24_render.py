@@ -33,7 +33,7 @@ def parse_args():
     ap.add_argument("--start", type=int, default=1)
     ap.add_argument("--end", type=int, default=120)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--samples", type=int, default=20)
+    ap.add_argument("--samples", type=int, default=4)
     ap.add_argument("--save-library", default="")
     return ap.parse_args(argv)
 
@@ -111,7 +111,7 @@ def setup_compositor_bloom_flare(scene):
     try:
         scene.render.use_compositing = True
         if hasattr(scene.render, "compositor_device"):
-            scene.render.compositor_device = "CPU"
+            scene.render.compositor_device = "GPU"
 
         if hasattr(scene, "compositing_node_group"):
             nt = bpy.data.node_groups.get("V24_Compositor")

@@ -398,23 +398,33 @@ if echo "$GPU_PROBE" | grep -qiE "llvmpipe|softpipe|swrast|mesa.*software"; then
   BACKEND_ARGS="--gpu-backend vulkan"
 fi
 
-echo "[POD s{shard_id}] 3. Pulling living library & visual packs..."
-(curl -fsSL --retry 2 --max-time 90 -o /tmp/v24_library/toon_library_v1.blend "https://github.com/{repo}/releases/download/library-v1/toon_library_v1.blend" || true) &
-for pack in polyhaven_skies_v1.zip luck0_story_props_v1.zip; do
-  (curl -fsSL --retry 2 --max-time 120 -o "/tmp/$pack" "https://github.com/{repo}/releases/download/assets-v1/$pack" && unzip -qo "/tmp/$pack" -d "/tmp/v24_assets/${{pack%.zip}}" && rm -f "/tmp/$pack") &
-done
-wait
-
-echo "[POD s{shard_id}] 4. Launching guarded Blender render ({start_frame}..{end_frame}, {total_shard_frames} frames)..."
-"$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
-  --python /tmp/v24_work/v24/blender_v24_render.py -- \
-  --plan /tmp/v24_work/v24_plan.json \
-  --assets-dir /tmp/v24_assets \
-  --library-blend /tmp/v24_library/toon_library_v1.blend \
-  {lipsync_flag} \
-  --start {start_frame} --end {end_frame} \
-  --out /tmp/v24_frames/frame_#### {save_lib_flag} \
-  > /tmp/v24_blender.log 2>&1 &
+echo "[POD s{shard_id}] 3. Pulling living master blend & packs..."
+if [ "{audio_run_id}" = "LIVING_SHOWCASE" ]; then
+  curl -fsSL --retry 2 --max-time 120 -o /tmp/v24_library/stryga_atp_city_master_v7_living.blend "https://github.com/{repo}/releases/download/library-v1/stryga_atp_city_master_v7_living.blend"
+  echo "[POD s{shard_id}] 4. Launching 1080p 12-FPS-on-2s Living City GPU Showcase ({start_frame}..{end_frame})..."
+  "$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
+    --python /tmp/v24_work/v24/render_living_city_showcase_gpu.py -- \
+    --blend /tmp/v24_library/stryga_atp_city_master_v7_living.blend \
+    --start {start_frame} --end {end_frame} --frame-step 2 --samples 4 \
+    --out /tmp/v24_frames/frame_#### \
+    > /tmp/v24_blender.log 2>&1 &
+else
+  (curl -fsSL --retry 2 --max-time 90 -o /tmp/v24_library/toon_library_v1.blend "https://github.com/{repo}/releases/download/library-v1/toon_library_v1.blend" || true) &
+  for pack in polyhaven_skies_v1.zip luck0_story_props_v1.zip; do
+    (curl -fsSL --retry 2 --max-time 120 -o "/tmp/$pack" "https://github.com/{repo}/releases/download/assets-v1/$pack" && unzip -qo "/tmp/$pack" -d "/tmp/v24_assets/${{pack%.zip}}" && rm -f "/tmp/$pack") &
+  done
+  wait
+  echo "[POD s{shard_id}] 4. Launching guarded Blender render ({start_frame}..{end_frame}, {total_shard_frames} frames)..."
+  "$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
+    --python /tmp/v24_work/v24/blender_v24_render.py -- \
+    --plan /tmp/v24_work/v24_plan.json \
+    --assets-dir /tmp/v24_assets \
+    --library-blend /tmp/v24_library/toon_library_v1.blend \
+    {lipsync_flag} \
+    --start {start_frame} --end {end_frame} --samples 4 \
+    --out /tmp/v24_frames/frame_#### {save_lib_flag} \
+    > /tmp/v24_blender.log 2>&1 &
+fi
 BPID=$!
 
 START_TS="$(date +%s)"
@@ -466,9 +476,11 @@ if [ "$FINAL_COUNT" -lt 1 ]; then
   exit 27
 fi
 
-echo "[POD s{shard_id}] 5. Encoding shard_{shard_id}.mp4 ($FINAL_COUNT frames @ 24 FPS)..."
-if ! ffmpeg -y -framerate 24 -start_number {start_frame} -i /tmp/v24_frames/frame_%04d.png \
-  -c:v libx264 -pix_fmt yuv420p -crf 18 -preset veryfast "/tmp/v24_out/shard_{shard_id}.mp4" >/tmp/v24_ff.log 2>&1; then
+IN_FPS="24"
+if [ "{audio_run_id}" = "LIVING_SHOWCASE" ]; then IN_FPS="12"; fi
+echo "[POD s{shard_id}] 5. Encoding shard_{shard_id}.mp4 ($FINAL_COUNT unique frames @ ${{IN_FPS}}->24 FPS)..."
+if ! ffmpeg -y -framerate "$IN_FPS" -pattern_type glob -i '/tmp/v24_frames/frame_*.png' \
+  -r 24 -c:v libx264 -pix_fmt yuv420p -crf 18 -preset veryfast "/tmp/v24_out/shard_{shard_id}.mp4" >/tmp/v24_ff.log 2>&1; then
   echo "GUARD_CODE=E_FFMPEG_FAIL" >&2
   tail -n 25 /tmp/v24_ff.log >&2
   exit 28
@@ -481,6 +493,7 @@ ls -lh /tmp/v24_out
         bundle = Path("/tmp/v24_bundle.tar.gz")
         with tarfile.open(bundle, "w:gz") as tf:
             tf.add("v24/blender_v24_render.py", arcname="v24/blender_v24_render.py")
+            tf.add("v24/render_living_city_showcase_gpu.py", arcname="v24/render_living_city_showcase_gpu.py")
             tf.add("trailer30/core", arcname="trailer30/core")
             tf.add(str(plan_path), arcname="v24_plan.json")
             tf.add(str(watchdog_sh), arcname="run_guarded.sh")
