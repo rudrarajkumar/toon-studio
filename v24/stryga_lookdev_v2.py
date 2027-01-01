@@ -1,3 +1,4 @@
+import re
 """
 Stryga Lookdev V2.1 — Spike-Free Comic Outlines, 3-Tone Cel + 2D Crescent Shine,
 Warm Golden Rim, Soft Fog Glow Halation, Cinematic Lens Flare (Streaks + Ghosts)
@@ -35,7 +36,9 @@ def get_or_create_ink_mat():
 
 def _is_outline_mat(name):
     low = name.lower()
-    return any(k in low for k in ("ink", "outline", "contour", "lineart"))
+    if any(fp in low for fp in ("pink", "sink", "drink", "link", "blink")):
+        return False
+    return bool(re.search(r'(?:^|[_\-\.\s])(ink|inkoutline|outline|contour|lineart)(?:$|[_\-\.\s])', low)) or low.endswith("_ink") or ("inkoutline" in low)
 
 def _skip_cel_upgrade(mat):
     low = mat.name.lower()

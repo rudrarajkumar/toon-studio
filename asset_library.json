@@ -323,8 +323,8 @@
     "status": "locked_master_world",
     "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
     "human_scale_m": 1.74,
-    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v7_dressed.blend",
-    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v7_dressed.glb",
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v7_living.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v7_living.glb",
     "sky_bowl": {
       "object": "ATP_SkyBowl_Dome",
       "materials": [
@@ -510,12 +510,24 @@
       "HeroApt_UpperFloors_Roof",
       "School_UpperFloors_Roof"
     ],
-    "version": "v7_phase2_textures_dressing_interiors_sunrays_lensflare",
+    "version": "v7_final_living_metropolis_1to1_scale_audited",
     "modular_v7_collections": [
       "ATP_V7_ExteriorSetDressing",
       "ATP_V7_InteriorDecor",
-      "ATP_V7_SunraysAndGlow"
-    ]
+      "ATP_V7_SunraysAndGlow",
+      "ATP_V7_LivingNPCs",
+      "ATP_V7_LivingCrowds",
+      "ATP_V7_LivingTraffic",
+      "ATP_V7_LivingAnimals"
+    ],
+    "living_population": {
+      "individual_npcs": 16,
+      "crowd_npcs": 16,
+      "autonomous_vehicles_plus_bus": true,
+      "rigged_street_dogs": 8,
+      "rigged_street_cats": 8,
+      "animation_loop_mode": "24fps_infinite_blender_cycles_fcurves"
+    }
   },
   "stryga_lookdev_v2": {
     "status": "active_universal_style_standard",
