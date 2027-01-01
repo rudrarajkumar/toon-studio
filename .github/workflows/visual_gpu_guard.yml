@@ -12,9 +12,9 @@ on:
           - scan
           - render
       gpu_filter:
-        description: "AUTO = fastest boot & lowest INR/frame across RTX 4070 / 4060 Ti / 3060"
+        description: "Locked GPU model (default RTX 4070 12GB — strictly zero fallback to other GPU models)"
         required: false
-        default: "AUTO"
+        default: "RTX 4070"
         type: string
       max_hourly:
         description: "Max hourly price cap in INR"
@@ -75,19 +75,19 @@ on:
         default: ""
         type: string
       blend_url:
-        description: "Optional direct .blend URL (blank = locked stryga_atp_city_master_v7_living.blend)"
+        description: "Optional direct .blend URL (blank = locked stryga_atp_city_master_v7_fast.blend)"
         required: false
         default: ""
         type: string
       boot_cap_minutes:
-        description: "Fast cold-pull boot timeout per host before failover (minutes, default 3)"
+        description: "Patient boot wait for the single locked GPU before aborting (minutes, default 12)"
         required: false
-        default: "3"
+        default: "12"
         type: string
       stop_after_minutes:
         description: "Hard server-side PowerPod auto-stop backstop per GPU (minutes)"
         required: false
-        default: "12"
+        default: "25"
         type: string
 
 permissions:

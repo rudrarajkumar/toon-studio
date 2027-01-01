@@ -153,12 +153,12 @@ while kill -0 "$BPID" 2>/dev/null; do
     LAST_PROG_TS="$NOW"
   else
     IDLE="$((NOW - LAST_PROG_TS))"
-    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 120 ]; then
+    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 240 ]; then
       STALL_CODE="E_STARTUP_STALL"
       echo "GUARD_CODE=E_STARTUP_STALL (0 frames after ${IDLE}s)" >&2
       kill -9 "$BPID" 2>/dev/null || true
       break
-    elif [ "$CUR_COUNT" -gt 0 ] && [ "$IDLE" -ge 45 ]; then
+    elif [ "$CUR_COUNT" -gt 0 ] && [ "$IDLE" -ge 90 ]; then
       STALL_CODE="E_FRAME_STALL"
       echo "GUARD_CODE=E_FRAME_STALL (stalled at frame $CUR_COUNT for ${IDLE}s)" >&2
       kill -9 "$BPID" 2>/dev/null || true
@@ -315,50 +315,40 @@ def fetch_all_templates(api_key: str) -> list[dict]:
 
 
 def fetch_best_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourly: float, shard_idx: int = 0) -> list[dict]:
-    gf = (gpu_filter or "AUTO").strip()
+    gf = (gpu_filter or "RTX 4070").strip()
     if gf.upper() == "AUTO":
-        gpu_chain = ["RTX 4070", "RTX 4060 Ti", "RTX 3060", "RTX 3070"]
-    else:
-        gpu_chain = []
-        for g in (gf, "RTX 4070", "RTX 4060 Ti", "RTX 3060", "RTX 3070"):
-            if g and g not in gpu_chain:
-                gpu_chain.append(g)
+        gf = "RTX 4070"
 
+    # Strictly lock ONE GPU model (RTX 4070 12GB) & strict hourly price ceiling — zero fallback to other GPUs
     pool = []
     seen = set()
-    for gname in gpu_chain:
-        try:
-            offers = powerpod_ci.select_eligible_offers(api_key, gname, disk_gb=disk_gb, max_hourly=max_hourly) or []
-        except (SystemExit, Exception):
-            offers = []
-        for o in offers:
-            oid = int(o["id"])
-            if oid in BLACKLIST_OFFER_IDS or oid in seen:
-                continue
-            # Ensure gpu label is preserved even when API leaves 'gpu' blank
-            if not (o.get("gpu_name") or o.get("gpu_model") or o.get("gpu")):
-                o["gpu_name"] = gname
-            seen.add(oid)
-            pool.append(o)
+    try:
+        offers = powerpod_ci.select_eligible_offers(api_key, gf, disk_gb=disk_gb, max_hourly=max_hourly) or []
+    except (SystemExit, Exception):
+        offers = []
 
-    if not pool:
-        for gname in gpu_chain[:3]:
+    for o in offers:
+        oid = int(o["id"])
+        if oid in BLACKLIST_OFFER_IDS or oid in seen:
+            continue
+        vram = o.get("vram_gb") or o.get("gpu_ram_gb")
+        if vram is not None:
             try:
-                offers = powerpod_ci.select_eligible_offers(api_key, gname, disk_gb=disk_gb) or []
-            except (SystemExit, Exception):
-                offers = []
-            for o in offers:
-                oid = int(o["id"])
-                if oid in BLACKLIST_OFFER_IDS or oid in seen:
+                if float(vram) < 11.5:
                     continue
-                if not (o.get("gpu_name") or o.get("gpu_model") or o.get("gpu")):
-                    o["gpu_name"] = gname
-                seen.add(oid)
-                pool.append(o)
+            except (TypeError, ValueError):
+                pass
+        if not (o.get("gpu_name") or o.get("gpu_model") or o.get("gpu")):
+            o["gpu_name"] = gf
+        seen.add(oid)
+        pool.append(o)
 
     pool.sort(key=offer_sort_key)
     if not pool:
-        raise VisualGuardError("E_NO_OFFERS", f"No eligible GPU offers found across {gpu_chain}")
+        raise VisualGuardError(
+            "E_NO_OFFERS",
+            f"No eligible {gf} (>=12GB VRAM) offers found <= INR {max_hourly:.1f}/hr (refusing to hop to another GPU).",
+        )
     shift = shard_idx % len(pool)
     return (pool[shift:] + pool[:shift])[:15]
 
@@ -570,7 +560,7 @@ def boot_and_ssh(
 def main():
     t0 = time.time()
     mode = os.environ.get("VISUAL_MODE", "scan").strip().lower()
-    gpu_filter = os.environ.get("GPU_FILTER", "AUTO").strip()
+    gpu_filter = os.environ.get("GPU_FILTER", "RTX 4070").strip()
     max_hourly = float(os.environ.get("MAX_HOURLY", "18.0") or "18.0")
     out_dir = Path("visual_out")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -591,13 +581,13 @@ def main():
     template_id = int(os.environ.get("TEMPLATE_ID", "6"))
     offer_override = os.environ.get("OFFER_ID", "").strip()
     disk_gb = max(20, int(os.environ.get("DISK_GB", "20")))
-    stop_min = int(os.environ.get("STOP_AFTER_MINUTES", "12"))
-    boot_cap_min = max(2.0, min(8.0, float(os.environ.get("BOOT_CAP_MINUTES", "3"))))
+    stop_min = int(os.environ.get("STOP_AFTER_MINUTES", "25"))
+    boot_cap_min = max(5.0, min(20.0, float(os.environ.get("BOOT_CAP_MINUTES", "12"))))
     boot_cap_sec = int(boot_cap_min * 60)
     shotlist_rel = os.environ.get("SHOTLIST_PATH", "").strip()
     repo = os.environ.get("GITHUB_REPOSITORY", "rudrarajkumar/toon-studio")
     blend_url = os.environ.get("BLEND_URL", "").strip() or (
-        f"https://github.com/{repo}/releases/download/library-v1/stryga_atp_city_master_v7_living.blend"
+        f"https://github.com/{repo}/releases/download/library-v1/stryga_atp_city_master_v7_fast.blend"
     )
 
     rep = {
@@ -684,27 +674,12 @@ def main():
 
         tried: set[int] = set()
         target, ssh_opts, scp_opts = "", [], []
-        for host_try in range(1, 4):
-            try:
-                inst_id, target, ssh_opts, scp_opts = boot_and_ssh(
-                    api_key, shard_id, candidates, tried,
-                    template_id, disk_gb, stop_min, boot_cap_sec,
-                    ssh_key_id, id_path, rep,
-                )
-                break
-            except VisualGuardError as exc:
-                fid = rep.get("instance_id", "")
-                foid = rep.get("offer_id", "")
-                if fid:
-                    ok_d, _ = destroy_now(api_key, fid, None)
-                    rep["failover_notes"].append(f"Host#{host_try} offer={foid} id={fid} ({exc.code}) -> destroyed={ok_d}")
-                    inst_id = ""
-                    rep["instance_id"] = ""
-                    Path(powerpod_ci.INSTANCE_ID_FILE).unlink(missing_ok=True)
-                if host_try < 3 and exc.code in ("E_HOST_DOCKER_ERR", "E_BOOT_FAILED", "E_BOOT_TIMEOUT", "E_SSH_UNREACHABLE"):
-                    print(f"[VGUARD s{shard_id}] Fast failover to Host#{host_try + 1}...", flush=True)
-                    continue
-                raise
+        # Single-GPU Lock: rent ONE locked RTX 4070, wait patiently for boot, NEVER hop across multiple GPUs
+        inst_id, target, ssh_opts, scp_opts = boot_and_ssh(
+            api_key, shard_id, candidates, tried,
+            template_id, disk_gb, stop_min, boot_cap_sec,
+            ssh_key_id, id_path, rep,
+        )
 
         up = subprocess.run(["scp", *scp_opts, str(bundle), f"{target}:/tmp/visual_bundle.tar.gz"], capture_output=True, text=True, timeout=90)
         if up.returncode != 0:

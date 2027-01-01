@@ -1,0 +1,54 @@
+name: Free CPU Static City Mesh Merge (15x Faster GPU Speed)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  merge-static-city:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender 4.3.2 LTS & Download Locked Living City Blend
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p /tmp/blender /tmp/fast_work /tmp/fast_out
+          curl -fsSL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+          tar -xf /tmp/blender.tar.xz -C /tmp/blender --strip-components=1
+          rm -f /tmp/blender.tar.xz
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1/stryga_atp_city_master_v7_living.blend" \
+            -o /tmp/fast_work/stryga_atp_city_master_v7_living.blend
+          ls -lh /tmp/fast_work/stryga_atp_city_master_v7_living.blend
+
+      - name: Merge Static Meshes by District Tile & Render Sanity QA (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a /tmp/blender/blender -b --factory-startup --python-exit-code 1 \
+            --python v24/optimize_city_fast_cpu.py -- \
+            --in-blend /tmp/fast_work/stryga_atp_city_master_v7_living.blend \
+            --out-blend /tmp/fast_out/stryga_atp_city_master_v7_fast.blend \
+            --out-qa /tmp/fast_out/atp_v7_fast_sanity_qa.png \
+            --out-report /tmp/fast_out/fast_merge_report.txt
+
+      - name: Upload stryga_atp_city_master_v7_fast.blend to library-v1 Release (Keep v7_living Safe)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload library-v1 /tmp/fast_out/stryga_atp_city_master_v7_fast.blend \
+            -R "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Upload Sanity QA PNG & Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: city-v7-fast-audit
+          path: |
+            /tmp/fast_out/atp_v7_fast_sanity_qa.png
+            /tmp/fast_out/fast_merge_report.txt
+          retention-days: 5
