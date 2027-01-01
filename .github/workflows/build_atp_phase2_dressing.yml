@@ -1,0 +1,96 @@
+name: Phase 1B + Phase 2 - Spike-Free Lookdev + Lens Flare + Rich City Textures, Exterior Dressing & Lived-In Interiors (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  phase2-dressing:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download Master V6 City, Locked V4 Characters & GitHub Prop/Interior Packs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/p2_chars_in /tmp/p2_chars_out /tmp/p2_city_in /tmp/p2_city_out
+          gh release download library-v1 \
+            -p "hero_main_v4.blend" \
+            -p "female_base_v4.blend" \
+            -p "male_base_v4.blend" \
+            -p "stryga_outfit_engine_v4_glbs.zip" \
+            -D /tmp/p2_chars_in --clobber
+          gh release download library-v1 \
+            -p "stryga_atp_city_master_v6.blend" \
+            -D /tmp/p2_city_in --clobber
+          gh release download atp-world-assets-v1 \
+            -p "atp_mehpoly_cafe_props.zip" \
+            -p "atp_mehpoly_shipping_props.zip" \
+            -p "atp_mehpoly_street_props.zip" \
+            -p "atp_shuriken_town_park_kit.zip" \
+            -p "atp_street_50_glb.zip" \
+            -D /tmp/p2_city_in --clobber
+          gh release download assets-v1 \
+            -p "kenney_furniture_kit.zip" \
+            -p "kaykit_furniture_bits.zip" \
+            -p "kenney_food_kit.zip" \
+            -D /tmp/p2_city_in --clobber
+          ls -lh /tmp/p2_city_in
+
+      - name: Step A - Re-Sync Spike-Free Characters & Outfits w/ Golden Lens Flare
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/sync_library_lookdev_v2.py -- \
+            /tmp/p2_chars_in /tmp/p2_chars_out
+          mv /tmp/p2_chars_out/stryga_lookdev_v2_characters_qa.png /tmp/p2_city_out/stryga_lookdev_v2_fixed_chars_qa.png
+          cat /tmp/p2_chars_out/lookdev_v2_sync_summary.txt
+
+      - name: Step B - Upgrade Master V6 City w/ Stylized Surfaces, Exterior Dressing, Lived-In Interiors, Sunrays & Lens Flare
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/upgrade_atp_city_phase2_dressing.py -- \
+            /tmp/p2_city_in /tmp/p2_chars_out/hero_main_v5_lookdev.blend /tmp/p2_city_out
+          cat /tmp/p2_city_out/phase2_dressing_summary.txt
+          ls -lh /tmp/p2_city_out
+
+      - name: Archive Fixed Lookdev Characters + V7 Dressed City into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/p2_chars_out/hero_main_v5_lookdev.blend \
+            /tmp/p2_chars_out/hero_main_v5_lookdev.glb \
+            /tmp/p2_chars_out/female_base_v5_lookdev.blend \
+            /tmp/p2_chars_out/female_base_v5_lookdev.glb \
+            /tmp/p2_chars_out/male_base_v5_lookdev.blend \
+            /tmp/p2_chars_out/male_base_v5_lookdev.glb \
+            /tmp/p2_chars_out/stryga_outfit_engine_v5_lookdev_glbs.zip \
+            /tmp/p2_city_out/stryga_atp_city_master_v7_dressed.blend \
+            /tmp/p2_city_out/stryga_atp_city_master_v7_dressed.glb \
+            --clobber
+
+      - name: Upload Phase 2 QA Sheets + Updated GLBs
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-city-v7-phase2
+          path: |
+            /tmp/p2_city_out/stryga_lookdev_v2_fixed_chars_qa.png
+            /tmp/p2_city_out/atp_v7_phase2_dressing_sunrays_qa.png
+            /tmp/p2_city_out/stryga_atp_city_master_v7_dressed.glb
+            /tmp/p2_chars_out/hero_main_v5_lookdev.glb
+            /tmp/p2_city_out/phase2_dressing_summary.txt
+          retention-days: 7

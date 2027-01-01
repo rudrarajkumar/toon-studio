@@ -1,11 +1,7 @@
 """
-Stryga Lookdev V2 — Permanent Reusable Shader, 2D Specular Shine, Warm Rim,
-Uniform Comic Outlines, Dreamy Fog Glow Halation & Modular Diagonal Sunrays.
-
-Dual-pipeline safe:
-  - Full EEVEE 2D-cel + crescent specular shine + warm Fresnel rim active in .blend renders.
-  - One-call `set_glb_export_mode(True/False)` cleanly routes calibrated Principled BSDF
-    (preserving Base Color textures, matte toon roughness & crisp Coat edge shine) for .glb export.
+Stryga Lookdev V2.1 — Spike-Free Comic Outlines, 3-Tone Cel + 2D Crescent Shine,
+Warm Golden Rim, Soft Fog Glow Halation, Cinematic Lens Flare (Streaks + Ghosts)
+& Modular Diagonal Golden Sunrays.
 """
 import bpy
 import bmesh
@@ -13,7 +9,7 @@ import math
 from mathutils import Vector
 
 INK_MAT_NAME = "ATP_InkOutline"
-INK_RGB_SRGB = (0.118, 0.106, 0.180)  # Deep navy-charcoal (#1E1B2E) matching reference video
+INK_RGB_SRGB = (0.118, 0.106, 0.180)  # Deep navy-charcoal (#1E1B2E)
 
 def srgb(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
@@ -41,9 +37,14 @@ def _is_outline_mat(name):
     low = name.lower()
     return any(k in low for k in ("ink", "outline", "contour", "lineart"))
 
-def _is_face_or_decal_mat(mat):
+def _skip_cel_upgrade(mat):
     low = mat.name.lower()
-    if any(k in low for k in ("face", "eye", "brow", "lash", "mouth", "decal", "logo", "kei", "blush", "sign", "poster", "chalk", "mural", "clock", "skybowl", "cloud")):
+    if any(k in low for k in (
+        "face", "eye", "brow", "lash", "mouth", "decal", "logo", "kei", "blush",
+        "sign", "poster", "chalk", "mural", "clock", "skybowl", "cloud",
+        "ocean", "lake", "pond", "water", "sunray", "puddle", "flare", "glass", "mirror",
+        "lantern", "glow", "bulb", "lamp_glow", "stryga_v7_sign"
+    )):
         return True
     if mat.use_nodes:
         bsdf = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
@@ -55,20 +56,17 @@ def _is_emissive_mat(mat):
     if not mat.use_nodes:
         return False
     for n in mat.node_tree.nodes:
-        if n.type == 'EMISSION':
+        if n.type == 'EMISSION' and n.name != "STRYGA_V2_TOON_OUT":
             return True
         if n.type == 'BSDF_PRINCIPLED' and "Emission Strength" in n.inputs:
-            if n.inputs["Emission Strength"].default_value > 0.35:
+            if n.inputs["Emission Strength"].default_value > 0.30:
                 return True
     return False
 
 def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.32, rim_strength=0.36):
-    """Upgrades any Principled BSDF material non-destructively into the BluMinty/A-ta-place
-       2D-shiny cel-shaded pipeline while keeping its Principled BSDF intact for GLB export."""
     if not mat:
         return False
     if _is_outline_mat(mat.name):
-        # Standardize all existing outline materials to the exact uniform #1E1B2E color!
         mat.use_nodes = True
         bsdf = next((n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED'), None)
         if bsdf:
@@ -85,38 +83,32 @@ def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.3
         mat.use_nodes = True
     nt = mat.node_tree
     if nt.nodes.get("STRYGA_V2_CEL_MIX") is not None:
-        return False  # Already upgraded cleanly (idempotent!)
+        return False
 
     out_n = next((n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL'), None)
     bsdf = next((n for n in nt.nodes if n.type == 'BSDF_PRINCIPLED'), None)
     if not out_n or not bsdf:
         return False
 
-    # Preserve glass, glowing lamps, sky domes, and alpha face decals cleanly
     if _is_emissive_mat(mat):
         return False
 
-    is_face = _is_face_or_decal_mat(mat)
+    skip_cel = _skip_cel_upgrade(mat)
 
-    # Calibrate Principled BSDF for BOTH clean GLB viewing AND cel driver input
-    bsdf.inputs["Roughness"].default_value = 0.68 if is_character else 0.78
+    # Calibrate Principled BSDF for BOTH clean GLB viewing AND cel lighting input
+    bsdf.inputs["Roughness"].default_value = 0.68 if is_character else 0.80
     if "Specular IOR Level" in bsdf.inputs:
-        bsdf.inputs["Specular IOR Level"].default_value = 0.14 if is_character else 0.10
-    if not is_face and "Coat Weight" in bsdf.inputs:
-        # Subtle glossy edge coat gives Android GLB viewers the 2D rounded highlight look!
-        bsdf.inputs["Coat Weight"].default_value = 0.34 if is_character else 0.18
+        bsdf.inputs["Specular IOR Level"].default_value = 0.14 if is_character else 0.09
+    if not skip_cel and "Coat Weight" in bsdf.inputs:
+        bsdf.inputs["Coat Weight"].default_value = 0.34 if is_character else 0.16
         bsdf.inputs["Coat Roughness"].default_value = 0.16
 
-    if is_face:
-        # Face decals & alpha materials stay crisp (no color-ramp quantization over eyes/mouth!)
+    if skip_cel:
         return True
 
-    # Build EEVEE 2D-Illustrated Cel + Crescent Specular Shine + Warm Golden Rim Node Chain!
-    # 1) Capture base color socket (either linked Image Texture or solid RGBA)
     base_col_val = tuple(bsdf.inputs["Base Color"].default_value)
     base_col_link = bsdf.inputs["Base Color"].links[0].from_socket if bsdf.inputs["Base Color"].is_linked else None
 
-    # 2) Pure Diffuse Illumination Probe -> ShaderToRGB -> 3-Tone Stepped Storybook Cel Ramp!
     diff = nt.nodes.new("ShaderNodeBsdfDiffuse")
     diff.name = "STRYGA_V2_DIFF_PROBE"
     diff.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
@@ -133,16 +125,14 @@ def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.3
     ramp_cel.location = (s2rgb_diff.location.x + 200, s2rgb_diff.location.y)
     cr = ramp_cel.color_ramp
     cr.interpolation = 'LINEAR'
-    # Softly cool-violet tinted shadow (0.64), neutral warm mid (0.88), crisp lit highlight (1.05)!
     cr.elements[0].position = 0.24
-    cr.elements[0].color = (0.62, 0.60, 0.72, 1.0)
+    cr.elements[0].color = (0.64, 0.62, 0.74, 1.0)
     e_mid = cr.elements.new(0.32)
-    e_mid.color = (0.90, 0.89, 0.91, 1.0)
+    e_mid.color = (0.91, 0.90, 0.92, 1.0)
     cr.elements[-1].position = 0.72
     cr.elements[-1].color = (1.04, 1.02, 0.99, 1.0)
     nt.links.new(s2rgb_diff.outputs["Color"], ramp_cel.inputs["Fac"])
 
-    # Multiply Base Color x 3-Tone Cel Lighting!
     mul_cel = nt.nodes.new("ShaderNodeMix")
     mul_cel.name = "STRYGA_V2_CEL_MUL"
     mul_cel.data_type = 'RGBA'
@@ -155,11 +145,11 @@ def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.3
         mul_cel.inputs[6].default_value = base_col_val
     nt.links.new(ramp_cel.outputs["Color"], mul_cel.inputs[7])
 
-    # 3) Crisp 2D Crescent Specular Shine (Glossy BSDF -> ShaderToRGB -> Tight Step Ramp!)
+    # Crisp 2D Crescent Specular Highlight
     gloss = nt.nodes.new("ShaderNodeBsdfGlossy")
     gloss.name = "STRYGA_V2_GLOSS_PROBE"
     gloss.inputs["Color"].default_value = (1.0, 1.0, 1.0, 1.0)
-    gloss.inputs["Roughness"].default_value = 0.20 if is_character else 0.26
+    gloss.inputs["Roughness"].default_value = 0.20 if is_character else 0.28
     gloss.location = (diff.location.x, diff.location.y - 260)
 
     s2rgb_spec = nt.nodes.new("ShaderNodeShaderToRGB")
@@ -189,15 +179,15 @@ def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.3
     mix_spec.name = "STRYGA_V2_SPEC_MIX"
     mix_spec.data_type = 'RGBA'
     mix_spec.blend_type = 'MIX'
-    mix_spec.inputs[7].default_value = (1.0, 0.98, 0.92, 1.0)  # Crisp warm-white 2D specular band!
+    mix_spec.inputs[7].default_value = (1.0, 0.98, 0.92, 1.0)
     mix_spec.location = (mul_cel.location.x + 220, mul_cel.location.y)
     nt.links.new(spec_scale.outputs["Value"], mix_spec.inputs["Factor"])
     nt.links.new(mul_cel.outputs[2], mix_spec.inputs[6])
 
-    # 4) Warm Golden Rim Highlight along Rounded Edges, Hair & Corners (LayerWeight Facing^4.5 * Lit Mask!)
+    # Warm Golden Rim Highlight along Rounded Edges & Corners
     lw = nt.nodes.new("ShaderNodeLayerWeight")
     lw.name = "STRYGA_V2_RIM_LW"
-    lw.inputs["Blend"].default_value = 0.32
+    lw.inputs["Blend"].default_value = 0.30
     lw.location = (diff.location.x, diff.location.y - 520)
 
     ramp_rim = nt.nodes.new("ShaderNodeValToRGB")
@@ -229,13 +219,11 @@ def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.3
     mix_rim.name = "STRYGA_V2_CEL_MIX"
     mix_rim.data_type = 'RGBA'
     mix_rim.blend_type = 'SCREEN'
-    mix_rim.inputs[7].default_value = (1.0, 0.89, 0.64, 1.0)  # Soft warm sunlight edge glow!
+    mix_rim.inputs[7].default_value = (1.0, 0.89, 0.64, 1.0)
     mix_rim.location = (mix_spec.location.x + 220, mix_spec.location.y)
     nt.links.new(rim_scale.outputs["Value"], mix_rim.inputs["Factor"])
     nt.links.new(mix_spec.outputs[2], mix_rim.inputs[6])
 
-    # 5) Output via Emission (Strength 1.0 -> exact cel colors, zero washed-out double shading,
-    #    bright golden rim edges trigger Fog Glow naturally when > 0.90!)
     em_out = nt.nodes.new("ShaderNodeEmission")
     em_out.name = "STRYGA_V2_TOON_OUT"
     em_out.inputs["Strength"].default_value = 1.0
@@ -246,7 +234,6 @@ def upgrade_material_to_2d_shine_toon(mat, is_character=True, shine_strength=0.3
     return True
 
 def set_glb_export_mode(enable_glb=True):
-    """Switches every upgraded material between GLB-safe Principled BSDF and full EEVEE 2D-Shine Toon."""
     for mat in bpy.data.materials:
         if not mat or not mat.use_nodes:
             continue
@@ -260,68 +247,110 @@ def set_glb_export_mode(enable_glb=True):
             else:
                 nt.links.new(toon_out.outputs["Emission"], out_n.inputs["Surface"])
 
-def ensure_rigged_comic_outline(obj, thickness=0.009):
-    """Adds a non-destructive deform-safe inverted-hull Solidify comic outline to rigged meshes
-       if the mesh does not already carry an outline mesh/modifier."""
+def ensure_rigged_comic_outline(obj, thickness=0.008):
+    """Spike-proof outline check:
+       1) Skips any mesh that already carries an Ink/Outline material slot, sibling _Ink/_Outline object,
+          or existing Solidify modifier (fixes chin/armpit spikes on hero_main_v4/male/female!).
+       2) When adding Solidify to an un-outlined mesh, disables `use_even_offset` and clamps thickness."""
     if obj.type != 'MESH' or len(obj.data.vertices) == 0:
         return False
     low = obj.name.lower()
-    if any(k in low for k in ("_ink", "outline", "face", "eye", "lash", "brow", "mouth", "plane", "sunray", "sky", "cloud")):
+    if any(k in low for k in ("_ink", "outline", "face", "eye", "lash", "brow", "mouth", "plane", "sunray", "sky", "cloud", "flare")):
         return False
-    # Check if sibling _Ink mesh or Solidify outline already exists
-    if bpy.data.objects.get(f"{obj.name}_Ink") is not None:
-        return False
+    # Check if baked outline material slot already exists on this mesh!
+    for m in obj.data.materials:
+        if m and _is_outline_mat(m.name):
+            return False
+    # Check for sibling outline object
+    for suf in ("_Ink", "_Outline", "_outline", ".ink"):
+        if bpy.data.objects.get(f"{obj.name}{suf}") is not None:
+            return False
+    # Fix any existing Solidify modifier so it can NEVER spike
     for m in obj.modifiers:
         if m.type == 'SOLIDIFY':
+            m.use_even_offset = False
+            if hasattr(m, "thickness_clamp"):
+                m.thickness_clamp = 0.25
             return False
-    # Ensure ink material is appended to object slots
+
     ink_m = get_or_create_ink_mat()
-    if ink_m.name not in [m.name for m in obj.data.materials if m]:
-        obj.data.materials.append(ink_m)
-    ink_idx = [i for i, m in enumerate(obj.data.materials) if m and m.name == ink_m.name][0]
+    obj.data.materials.append(ink_m)
+    ink_idx = len(obj.data.materials) - 1
     mod = obj.modifiers.new(name="Stryga_ComicOutline", type='SOLIDIFY')
     mod.thickness = thickness
     mod.offset = 1.0
     mod.use_flip_normals = True
-    mod.use_even_offset = True
+    mod.use_even_offset = False  # Strictly False -> zero vertex explosion spikes!
+    mod.use_rim = False
+    if hasattr(mod, "thickness_clamp"):
+        mod.thickness_clamp = 0.25
     mod.material_offset = ink_idx
     mod.material_offset_rim = ink_idx
     return True
 
-def setup_cinematic_compositor(scene, glow_threshold=0.88, glow_mix=-0.28, glow_size=8):
-    """Configures dreamy warm Fog Glow halation + storybook color balance matching reference video."""
+def setup_cinematic_compositor(scene, glow_threshold=0.90, glow_mix=-0.30, glow_size=8,
+                               enable_lens_flare=True):
+    """Configures Dreamy Fog Glow Halation + Golden Anamorphic Lens Flare (Streaks + Ghosts)
+       + Warm Storybook Color Grade matching oz8jscnaPDo."""
     scene.use_nodes = True
     nt = scene.node_tree
     nt.nodes.clear()
     rl = nt.nodes.new("CompositorNodeRLayers")
-    rl.location = (-400, 0)
+    rl.location = (-600, 0)
 
-    glare = nt.nodes.new("CompositorNodeGlare")
-    glare.name = "Stryga_DreamyFogGlow"
-    glare.location = (-100, 0)
+    # 1) Soft Cinematic Dreamy Fog Glow (Bloom / Halation around lamps, windows & rim edges)
+    glare_glow = nt.nodes.new("CompositorNodeGlare")
+    glare_glow.name = "Stryga_DreamyFogGlow"
+    glare_glow.location = (-340, 0)
     for attr, val in (("glare_type", 'FOG_GLOW'), ("quality", 'HIGH'),
                       ("threshold", glow_threshold), ("mix", glow_mix), ("size", glow_size)):
-        if hasattr(glare, attr):
-            try:
-                setattr(glare, attr, val)
-            except Exception:
-                pass
+        if hasattr(glare_glow, attr):
+            try: setattr(glare_glow, attr, val)
+            except Exception: pass
+    nt.links.new(rl.outputs["Image"], glare_glow.inputs["Image"])
+    prev_out = glare_glow.outputs["Image"]
 
+    # 2) Cinematic Lens Flare: Golden Horizontal Streaks + Subtle Optical Ghosts!
+    if enable_lens_flare:
+        glare_streaks = nt.nodes.new("CompositorNodeGlare")
+        glare_streaks.name = "Stryga_LensFlare_Streaks"
+        glare_streaks.location = (-100, 0)
+        for attr, val in (("glare_type", 'STREAKS'), ("quality", 'HIGH'),
+                          ("streaks", 2), ("angle_offset", math.radians(7.0)),
+                          ("fade", 0.87), ("color_modulation", 0.25),
+                          ("threshold", 1.35), ("mix", -0.58), ("iterations", 3)):
+            if hasattr(glare_streaks, attr):
+                try: setattr(glare_streaks, attr, val)
+                except Exception: pass
+        nt.links.new(prev_out, glare_streaks.inputs["Image"])
+
+        glare_ghosts = nt.nodes.new("CompositorNodeGlare")
+        glare_ghosts.name = "Stryga_LensFlare_Ghosts"
+        glare_ghosts.location = (140, 0)
+        for attr, val in (("glare_type", 'GHOSTS'), ("quality", 'HIGH'),
+                          ("iterations", 3), ("color_modulation", 0.35),
+                          ("threshold", 1.55), ("mix", -0.74)):
+            if hasattr(glare_ghosts, attr):
+                try: setattr(glare_ghosts, attr, val)
+                except Exception: pass
+        nt.links.new(glare_streaks.outputs["Image"], glare_ghosts.inputs["Image"])
+        prev_out = glare_ghosts.outputs["Image"]
+
+    # 3) Warm Storybook Color Balance
     cb = nt.nodes.new("CompositorNodeColorBalance")
     cb.name = "Stryga_WarmStorybookGrade"
-    cb.location = (180, 0)
+    cb.location = (380, 0)
     cb.correction_method = 'LIFT_GAMMA_GAIN'
-    cb.lift  = (0.985, 0.982, 1.015)  # Soft cozy cool-violet shadow depth
-    cb.gamma = (1.015, 1.005, 0.985)  # Warm golden midtones
-    cb.gain  = (1.035, 1.010, 0.955)  # Sunlit honey highlights
+    cb.lift  = (0.985, 0.982, 1.015)
+    cb.gamma = (1.015, 1.005, 0.985)
+    cb.gain  = (1.032, 1.008, 0.958)
 
     comp = nt.nodes.new("CompositorNodeComposite")
-    comp.location = (460, 0)
+    comp.location = (640, 0)
 
-    nt.links.new(rl.outputs["Image"], glare.inputs["Image"])
-    nt.links.new(glare.outputs["Image"], cb.inputs["Image"])
+    nt.links.new(prev_out, cb.inputs["Image"])
     nt.links.new(cb.outputs["Image"], comp.inputs["Image"])
-    return glare, cb
+    return glare_glow, cb
 
 def get_or_create_sunray_mat(name="ATP_WarmSunray_Mat", strength=0.62, rgb=(1.0, 0.89, 0.62)):
     m = bpy.data.materials.get(name)
@@ -338,20 +367,17 @@ def get_or_create_sunray_mat(name="ATP_WarmSunray_Mat", strength=0.62, rgb=(1.0,
     emit.inputs["Color"].default_value = (srgb(rgb[0]), srgb(rgb[1]), srgb(rgb[2]), 1.0)
     emit.inputs["Strength"].default_value = strength
 
-    # Soft UV-based fade (strong near window top, fading softly toward floor & side edges!)
     tc = nt.nodes.new("ShaderNodeTexCoord")
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     nt.links.new(tc.outputs["UV"], sep.inputs["Vector"])
 
-    # Vertical fade: ramp along V (0 at floor -> 0.0, 0.85 near window -> 0.32, 1.0 -> 0.0)
     ramp_v = nt.nodes.new("ShaderNodeValToRGB")
     rv = ramp_v.color_ramp
     rv.elements[0].position = 0.02; rv.elements[0].color = (0.0, 0.0, 0.0, 1.0)
-    e_hi = rv.elements.new(0.75);   e_hi.color = (0.34, 0.34, 0.34, 1.0)
+    e_hi = rv.elements.new(0.76);   e_hi.color = (0.32, 0.32, 0.32, 1.0)
     rv.elements[-1].position = 0.99; rv.elements[-1].color = (0.0, 0.0, 0.0, 1.0)
     nt.links.new(sep.outputs["Y"], ramp_v.inputs["Fac"])
 
-    # Horizontal soft edge fade along U (0..0.5..1 -> 0..1..0)
     ramp_u = nt.nodes.new("ShaderNodeValToRGB")
     ru = ramp_u.color_ramp
     ru.elements[0].position = 0.0;  ru.elements[0].color = (0.0, 0.0, 0.0, 1.0)
@@ -376,7 +402,6 @@ def get_or_create_sunray_mat(name="ATP_WarmSunray_Mat", strength=0.62, rgb=(1.0,
     return m
 
 def create_sunray_shaft(name, origin_top, target_bot, width_top=1.6, width_bot=2.8, col=None, strength=0.62):
-    """Creates a clean, CPU-instant modular diagonal golden sunbeam card pair (crossed planes)."""
     p0 = Vector(origin_top)
     p1 = Vector(target_bot)
     axis = p1 - p0
@@ -404,15 +429,38 @@ def create_sunray_shaft(name, origin_top, target_bot, width_top=1.6, width_bot=2
     (col or bpy.context.scene.collection).objects.link(o)
     return o
 
-def apply_lookdev_to_current_scene(is_character_file=True, add_rigged_outlines=True):
-    """One-call universal style sync for any character, outfit, prop, or city .blend file."""
+def create_lens_flare_orb(name, loc, radius=0.45, strength=4.2, rgb=(1.0, 0.92, 0.66), col=None):
+    """Modular glowing golden flare emitter (drives crisp anamorphic lens flare streaks & ghosts)."""
+    mat_nm = f"ATP_LensFlareCore_{int(strength*10)}"
+    m = bpy.data.materials.get(mat_nm)
+    if m is None:
+        m = bpy.data.materials.new(mat_nm)
+        m.use_nodes = True
+        nt = m.node_tree; nt.nodes.clear()
+        out_n = nt.nodes.new("ShaderNodeOutputMaterial")
+        em = nt.nodes.new("ShaderNodeEmission")
+        em.inputs["Color"].default_value = (srgb(rgb[0]), srgb(rgb[1]), srgb(rgb[2]), 1.0)
+        em.inputs["Strength"].default_value = strength
+        nt.links.new(em.outputs["Emission"], out_n.inputs["Surface"])
+    me = bpy.data.meshes.new(f"{name}_M")
+    bm = bmesh.new(); bmesh.ops.create_icosphere(bm, subdivisions=2, radius=radius)
+    bm.to_mesh(me); bm.free()
+    me.polygons.foreach_set("use_smooth", [True] * len(me.polygons))
+    me.materials.append(m)
+    o = bpy.data.objects.new(name, me)
+    o.location = Vector(loc)
+    o.visible_shadow = False
+    (col or bpy.context.scene.collection).objects.link(o)
+    return o
+
+def apply_lookdev_to_current_scene(is_character_file=True, add_rigged_outlines=True, enable_lens_flare=True):
     mat_cnt = 0
     for mat in list(bpy.data.materials):
         if upgrade_material_to_2d_shine_toon(
             mat,
             is_character=is_character_file,
-            shine_strength=0.34 if is_character_file else 0.22,
-            rim_strength=0.38 if is_character_file else 0.26,
+            shine_strength=0.34 if is_character_file else 0.20,
+            rim_strength=0.38 if is_character_file else 0.24,
         ):
             mat_cnt += 1
     out_cnt = 0
@@ -420,8 +468,8 @@ def apply_lookdev_to_current_scene(is_character_file=True, add_rigged_outlines=T
         for obj in list(bpy.data.objects):
             if obj.type == 'MESH':
                 low = obj.name.lower()
-                th = 0.011 if any(k in low for k in ("head", "hair", "cowlick")) else 0.008
+                th = 0.010 if any(k in low for k in ("head", "hair", "cowlick")) else 0.0075
                 if ensure_rigged_comic_outline(obj, thickness=th):
                     out_cnt += 1
-    setup_cinematic_compositor(bpy.context.scene)
+    setup_cinematic_compositor(bpy.context.scene, enable_lens_flare=enable_lens_flare)
     return mat_cnt, out_cnt

@@ -323,8 +323,8 @@
     "status": "locked_master_world",
     "style": "a_ta_place_1to1_cel_shaded_comic_outlined_island_metropolis",
     "human_scale_m": 1.74,
-    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v6.blend",
-    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v6.glb",
+    "master_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v7_dressed.blend",
+    "master_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_atp_city_master_v7_dressed.glb",
     "sky_bowl": {
       "object": "ATP_SkyBowl_Dome",
       "materials": [
@@ -510,7 +510,12 @@
       "HeroApt_UpperFloors_Roof",
       "School_UpperFloors_Roof"
     ],
-    "version": "v6_zero_void_dense_interconnected_metropolis"
+    "version": "v7_phase2_textures_dressing_interiors_sunrays_lensflare",
+    "modular_v7_collections": [
+      "ATP_V7_ExteriorSetDressing",
+      "ATP_V7_InteriorDecor",
+      "ATP_V7_SunraysAndGlow"
+    ]
   },
   "stryga_lookdev_v2": {
     "status": "active_universal_style_standard",
@@ -523,7 +528,8 @@
       "warm_golden_fresnel_rim",
       "compositor_dreamy_fog_glow_halation",
       "modular_diagonal_golden_sunrays",
-      "dual_glb_principled_coat_export"
+      "dual_glb_principled_coat_export",
+      "cinematic_lens_flare_streaks_and_ghosts"
     ],
     "synced_assets": {
       "hero_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/hero_main_v5_lookdev.blend",
@@ -533,6 +539,7 @@
       "male_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/male_base_v5_lookdev.blend",
       "male_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/male_base_v5_lookdev.glb",
       "outfits_zip": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_outfit_engine_v5_lookdev_glbs.zip"
-    }
+    },
+    "outline_spike_fix": "baked_slot_detection_and_clamped_solidify"
   }
 }
