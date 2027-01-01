@@ -1,4 +1,4 @@
-name: Phase 3 FINAL - Real-Life 1-to-1 Scale Fixes, Living City Population (NPCs, Crowds, Traffic, Rigged Dogs & Cats) & Audit (Free CPU)
+name: Phase 3 Step 1 (Fast CPU Assembly) - Zero-Ball NPCs w/ Hair, Closed-Loop Road Traffic & 1-to-1 Scale Lock
 
 on:
   workflow_dispatch:
@@ -13,10 +13,10 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Install Blender 4.3 LTS headless, FFmpeg & EGL libs
+      - name: Install Blender 4.3 LTS headless + EGL libs
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb ffmpeg libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
           if [ ! -d "$HOME/blender" ]; then
             curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
             mkdir -p "$HOME/blender"
@@ -33,9 +33,8 @@ jobs:
             -p "hero_main_v5_lookdev.blend" \
             -p "stryga_outfit_engine_v5_lookdev_glbs.zip" \
             -D /tmp/p3_in --clobber
-          ls -lh /tmp/p3_in
 
-      - name: Run All 9 Scale/Visual Fixes, Living City Population, Motion Proof MP4 & Metric Audit
+      - name: Assemble Fixed Living City + Fast CPU Sanity Sheet (~2 min)
         run: |
           xvfb-run -a -s "-screen 0 1280x720x24" \
             "$HOME/blender/blender" --background --python v24/build_atp_phase3_living_and_audit.py -- \
@@ -43,7 +42,7 @@ jobs:
           cat /tmp/p3_out/phase3_living_summary.txt
           ls -lh /tmp/p3_out
 
-      - name: Archive Permanent Master V7 Living City (.blend + .glb) into Release library-v1
+      - name: Archive Fixed Living Master (.blend + .glb) into Release library-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -52,15 +51,12 @@ jobs:
             /tmp/p3_out/stryga_atp_city_master_v7_living.glb \
             --clobber
 
-      - name: Upload Phase 3 Scale Proof QA, Living QA, Motion Proof MP4 & Master Living GLB
+      - name: Upload Fast Sanity Sheet + Master Living GLB
         uses: actions/upload-artifact@v4
         with:
           name: stryga-city-v7-living-final
           path: |
-            /tmp/p3_out/atp_v7_scale_fixes_proof_qa.png
-            /tmp/p3_out/atp_v7_living_city_animals_qa.png
-            /tmp/p3_out/atp_v7_living_motion_preview.mp4
+            /tmp/p3_out/atp_v7_fixed_npcs_roads_qa.png
             /tmp/p3_out/stryga_atp_city_master_v7_living.glb
-            /tmp/p3_out/scale_proportion_audit_report.txt
             /tmp/p3_out/phase3_living_summary.txt
           retention-days: 7
