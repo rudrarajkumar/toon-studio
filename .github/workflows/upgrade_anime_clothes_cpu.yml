@@ -9,7 +9,7 @@ permissions:
 jobs:
   job1_anime_clothes_chars:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -19,7 +19,7 @@ jobs:
           path: ~/b41
           key: blender-4.1.1-linux-x64-v1
 
-      - name: Setup Blender 4.1.1, FFmpeg & Download Untouched v5_lookdev Sources + Shared 18fps Anim Lib
+      - name: Setup Blender 4.1.1, FFmpeg & Foreground Download v5_lookdev Sources (Hang-Free)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -27,13 +27,6 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq unzip ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
           mkdir -p "$HOME/b41" /tmp/ac_in /tmp/ac_out /tmp/ac_glbs /tmp/ac_qa
-
-          gh release download library-v1 -R "${GITHUB_REPOSITORY}" \
-            -p "hero_main_v5_lookdev.blend" \
-            -p "stryga_outfit_engine_v5_lookdev_glbs.zip" \
-            -p "stryga_human_ual_anims_18fps.blend" \
-            -D /tmp/ac_in --clobber &
-          P_REL=$!
 
           if [ ! -x "$HOME/b41/blender" ]; then
             rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
@@ -43,7 +36,7 @@ jobs:
               "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
               "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
             do
-              if curl -fSL --retry 3 --retry-delay 2 --max-time 240 "$URL" -o /tmp/b41.tar.xz && tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1; then
+              if curl -fSL --connect-timeout 20 --max-time 180 --retry 3 "$URL" -o /tmp/b41.tar.xz && tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1; then
                 rm -f /tmp/b41.tar.xz
                 OK=1
                 break
@@ -53,11 +46,15 @@ jobs:
             [ "$OK" -eq 1 ] || exit 1
           fi
 
-          wait "$P_REL"
-          test -x "$HOME/b41/blender"
+          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1"
+          for F in hero_main_v5_lookdev.blend stryga_outfit_engine_v5_lookdev_glbs.zip stryga_human_ual_anims_18fps.blend; do
+            echo "Downloading $F ..."
+            curl -fSL --connect-timeout 20 --max-time 120 --retry 3 -H "Authorization: Bearer ${GH_TOKEN}" "${BASE_URL}/${F}" -o "/tmp/ac_in/${F}"
+          done
+          ls -lh /tmp/ac_in
           "$HOME/b41/blender" --version | head -n 2
 
-      - name: Rebuild Hero & All Outfit Engine Models With Seamless Welded Shoulders + 6-Panel QA (INR 0.00)
+      - name: Rebuild Hero & All Outfit Engine Models (Zero Poke-Through, Full Color, Separated Ankles)
         run: |
           set -euo pipefail
           xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
@@ -80,7 +77,7 @@ jobs:
             -map "[out]" -q:v 3 /tmp/ac_out/stryga_anime_clothes_6panel_qa.jpg
           ls -lh /tmp/ac_out /tmp/ac_glbs
 
-      - name: Upload Seamless-Shoulder Hero & Outfit Engine Pack to library-v1
+      - name: Upload Final Hero & Outfit Engine Pack to library-v1
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -110,7 +107,7 @@ jobs:
   job2_anime_clothes_city:
     needs: job1_anime_clothes_chars
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
 
@@ -120,7 +117,7 @@ jobs:
           path: ~/b41
           key: blender-4.1.1-linux-x64-v1
 
-      - name: Setup Blender 4.1.1, FFmpeg & Download v8_studio.blend
+      - name: Setup Blender 4.1.1, FFmpeg & Foreground Download v8_studio.blend (Hang-Free)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -129,23 +126,24 @@ jobs:
           sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
           mkdir -p "$HOME/b41" /tmp/cc_in /tmp/cc_out /tmp/cc_qa
 
-          gh release download library-v1 -R "${GITHUB_REPOSITORY}" \
-            -p "stryga_atp_city_master_v8_studio.blend" \
-            -D /tmp/cc_in --clobber &
-          P_CITY=$!
-
           if [ ! -x "$HOME/b41/blender" ]; then
             rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
-            curl -fSL --retry 3 --max-time 240 "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            curl -fSL --connect-timeout 20 --max-time 180 --retry 3 "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
             tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
           fi
-          wait "$P_CITY"
-          test -x "$HOME/b41/blender"
 
-      - name: Upgrade ALL 32 Live-City NPCs to Seamless-Shoulder Hariso Wardrobe + 6-Panel QA (INR 0.00)
+          echo "Downloading stryga_atp_city_master_v8_studio.blend ..."
+          curl -fSL --connect-timeout 20 --max-time 180 --retry 3 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1/stryga_atp_city_master_v8_studio.blend" \
+            -o /tmp/cc_in/stryga_atp_city_master_v8_studio.blend
+          ls -lh /tmp/cc_in
+          "$HOME/b41/blender" --version | head -n 2
+
+      - name: Upgrade ALL 32 Live-City NPCs to Final Flaw-Free Hariso Wardrobe + 6-Panel QA (INR 0.00)
         run: |
           set -euo pipefail
-          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+          timeout 18m xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
             --python v24/apply_anime_clothes_city_cpu.py -- \
             --in-blend /tmp/cc_in/stryga_atp_city_master_v8_studio.blend \
             --out-blend /tmp/cc_out/stryga_atp_city_master_v8_studio.blend \
