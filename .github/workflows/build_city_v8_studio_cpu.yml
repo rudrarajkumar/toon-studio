@@ -36,7 +36,7 @@ jobs:
           echo "UAL_GLB=$UAL_GLB" >> "$GITHUB_ENV"
           ls -lh /tmp/v8_in "$UAL_GLB"
 
-      - name: Build stryga_atp_city_master_v8_studio.blend + 4 QA Panels (INR 0.00)
+      - name: Build stryga_atp_city_master_v8_studio.blend + 6 QA Panels (INR 0.00)
         run: |
           set -euo pipefail
           xvfb-run -a /tmp/b41/blender -b --factory-startup --python-exit-code 1 \
@@ -49,11 +49,13 @@ jobs:
 
           ffmpeg -y \
             -i /tmp/v8_qa/p1_bus_traffic.jpg \
-            -i /tmp/v8_qa/p2_ual_npcs.jpg \
-            -i /tmp/v8_qa/p3_arch_bridge.jpg \
-            -i /tmp/v8_qa/p4_aerial_roads.jpg \
-            -filter_complex "[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[out]" \
-            -map "[out]" -q:v 3 /tmp/v8_out/atp_v8_studio_4panel_qa.jpg
+            -i /tmp/v8_qa/p2_bridge_start.jpg \
+            -i /tmp/v8_qa/p3_bridge_peak.jpg \
+            -i /tmp/v8_qa/p4_sidewalk_npc.jpg \
+            -i /tmp/v8_qa/p5_park_crowd.jpg \
+            -i /tmp/v8_qa/p6_aerial_roads.jpg \
+            -filter_complex "[0:v][1:v][2:v]hstack=inputs=3[top];[3:v][4:v][5:v]hstack=inputs=3[bot];[top][bot]vstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/v8_out/atp_v8_studio_6panel_qa.jpg
           ls -lh /tmp/v8_out
 
       - name: Store stryga_atp_city_master_v8_studio.blend in GitHub Release library-v1
@@ -64,11 +66,11 @@ jobs:
           gh release upload library-v1 /tmp/v8_out/stryga_atp_city_master_v8_studio.blend \
             -R "${GITHUB_REPOSITORY}" --clobber
 
-      - name: Upload 4-Panel QA Sheet & Build Report
+      - name: Upload 6-Panel QA Sheet & Per-NPC Build Report
         uses: actions/upload-artifact@v4
         with:
           name: city-v8-studio-qa
           path: |
-            /tmp/v8_out/atp_v8_studio_4panel_qa.jpg
+            /tmp/v8_out/atp_v8_studio_6panel_qa.jpg
             /tmp/v8_out/v8_build_report.txt
           retention-days: 7
