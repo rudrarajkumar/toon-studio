@@ -147,27 +147,26 @@ def render_char_pose(sc, arm_obj, action, frame: int, out_path: Path, yaw_deg: f
 
 
 def upgrade_single_glb_file(in_glb: Path, out_glb: Path, rig_stem: str) -> tuple[bool, str]:
-    bpy.ops.wm.read_factory_settings(use_empty=True)
     try:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
         bpy.ops.import_scene.gltf(filepath=str(in_glb))
+        human_arms = [o for o in bpy.data.objects if hrc.is_humanoid_armature(o)]
+        if not human_arms:
+            return False, "no humanoid armature (prop/environment/pet - skipped)"
+
+        notes = []
+        for idx, arm in enumerate(human_arms):
+            rname = f"StrygaHumanRig_{rig_stem}" if idx == 0 else f"StrygaHumanRig_{rig_stem}_{idx}"
+            _, msg = hrc.convert_armature_to_human_rig(arm, rig_name=rname, preserve_local_space=(len(human_arms) > 1))
+            notes.append(msg)
+
+        afix = hrc.fix_all_alpha_face_materials()
+        out_glb.parent.mkdir(parents=True, exist_ok=True)
+        bpy.ops.export_scene.gltf(filepath=str(out_glb), export_format="GLB", export_apply=False)
+        sz_mb = out_glb.stat().st_size / (1024 * 1024)
+        return True, f"{'; '.join(notes)} | alpha_mats_fixed={afix} | {out_glb.name} ({sz_mb:.2f} MB)"
     except Exception as exc:
-        return False, f"import error: {exc}"
-
-    human_arms = [o for o in bpy.data.objects if hrc.is_humanoid_armature(o)]
-    if not human_arms:
-        return False, "no humanoid armature (prop/environment/pet - skipped)"
-
-    notes = []
-    for idx, arm in enumerate(human_arms):
-        rname = f"StrygaHumanRig_{rig_stem}" if idx == 0 else f"StrygaHumanRig_{rig_stem}_{idx}"
-        _, msg = hrc.convert_armature_to_human_rig(arm, rig_name=rname, preserve_local_space=(len(human_arms) > 1))
-        notes.append(msg)
-
-    afix = hrc.fix_all_alpha_face_materials()
-    out_glb.parent.mkdir(parents=True, exist_ok=True)
-    bpy.ops.export_scene.gltf(filepath=str(out_glb), export_format="GLB", export_apply=False)
-    sz_mb = out_glb.stat().st_size / (1024 * 1024)
-    return True, f"{'; '.join(notes)} | alpha_mats_fixed={afix} | {out_glb.name} ({sz_mb:.2f} MB)"
+        return False, f"skipped ({type(exc).__name__}: {exc})"
 
 
 def main():

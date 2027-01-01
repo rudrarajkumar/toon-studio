@@ -13,17 +13,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Blender 4.1.1, FFmpeg & Download All Character Releases + Quaternius UAL
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Install Blender 4.1.1 (Verified + Mirror Fallback), FFmpeg & Download Assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq unzip ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
-          mkdir -p /tmp/b41 /tmp/hr_in /tmp/hr_ual /tmp/hr_out /tmp/hr_glbs /tmp/hr_qa
+          mkdir -p "$HOME/b41" /tmp/hr_in /tmp/hr_ual /tmp/hr_out /tmp/hr_glbs /tmp/hr_qa
 
-          curl -fsSL "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz &
-          P1=$!
           gh release download library-v1 -R "${GITHUB_REPOSITORY}" \
             -p "hero_main_v5_lookdev.blend" \
             -p "male_base_v5_lookdev.blend" \
@@ -31,20 +35,43 @@ jobs:
             -p "stryga_outfit_engine_v5_lookdev_glbs.zip" \
             -p "toon_library_v1.blend" \
             -D /tmp/hr_in --clobber &
-          P2=$!
+          P_REL=$!
           gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "quaternius_ual_core_v1.zip" -D /tmp/hr_ual --clobber &
-          P3=$!
-          wait "$P1" "$P2" "$P3"
+          P_UAL=$!
 
-          tar -xf /tmp/b41.tar.xz -C /tmp/b41 --strip-components=1 && rm -f /tmp/b41.tar.xz
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            OK=0
+            for URL in \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+              "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+              "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            do
+              echo "Fetching Blender 4.1.1 from $URL ..."
+              if curl -fSL --retry 3 --retry-delay 2 --max-time 240 "$URL" -o /tmp/b41.tar.xz && tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1; then
+                rm -f /tmp/b41.tar.xz
+                OK=1
+                break
+              fi
+              rm -f /tmp/b41.tar.xz
+            done
+            [ "$OK" -eq 1 ] || { echo "ERROR: All Blender 4.1.1 mirrors failed"; exit 1; }
+          fi
+
+          wait "$P_REL"
+          wait "$P_UAL"
+
+          test -x "$HOME/b41/blender"
+          "$HOME/b41/blender" --version | head -n 2
           unzip -qo /tmp/hr_ual/quaternius_ual_core_v1.zip -d /tmp/hr_ual/extracted
           UAL_GLB="$(find /tmp/hr_ual/extracted -name "UAL1_Standard.glb" | head -n 1)"
+          test -s "$UAL_GLB"
           echo "UAL_GLB=$UAL_GLB" >> "$GITHUB_ENV"
 
       - name: Upgrade Hero, Male/Female Base, Outfit Pack, toon_library & Repo GLBs + 6-Panel QA (INR 0.00)
         run: |
           set -euo pipefail
-          xvfb-run -a /tmp/b41/blender -b --factory-startup --python-exit-code 1 \
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
             --python v24/upgrade_all_github_chars_humanrig_cpu.py -- \
             --in-dir /tmp/hr_in \
             --repo-dir "${GITHUB_WORKSPACE}" \
@@ -83,7 +110,7 @@ jobs:
           [ -f /tmp/hr_out/toon_library_v2_humanrig.blend ] && UPLOAD_FILES+=(/tmp/hr_out/toon_library_v2_humanrig.blend)
           gh release upload library-v1 "${UPLOAD_FILES[@]}" -R "${GITHUB_REPOSITORY}" --clobber
 
-      - name: Upload All Character GLBs & Job 1 QA Artifact
+      - name: Upload All Character GLBs Artifact
         uses: actions/upload-artifact@v4
         with:
           name: stryga-all-humanrig-glbs
@@ -112,32 +139,59 @@ jobs:
           name: stryga-job1-qa-and-anims
           path: /tmp/j1_art
 
-      - name: Install Blender 4.1.1, FFmpeg & Download v7_living.blend + Quaternius UAL
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Install Blender 4.1.1 (Verified + Mirror Fallback), FFmpeg & Download v7_living + UAL
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
           sudo apt-get install -y -qq unzip ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
-          mkdir -p /tmp/b41 /tmp/c_in /tmp/c_ual /tmp/c_out /tmp/c_qa
+          mkdir -p "$HOME/b41" /tmp/c_in /tmp/c_ual /tmp/c_out /tmp/c_qa
 
-          curl -fsSL "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz &
-          P1=$!
           gh release download library-v1 -R "${GITHUB_REPOSITORY}" -p "stryga_atp_city_master_v7_living.blend" -D /tmp/c_in --clobber &
-          P2=$!
+          P_CITY=$!
           gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "quaternius_ual_core_v1.zip" -D /tmp/c_ual --clobber &
-          P3=$!
-          wait "$P1" "$P2" "$P3"
+          P_UAL=$!
 
-          tar -xf /tmp/b41.tar.xz -C /tmp/b41 --strip-components=1 && rm -f /tmp/b41.tar.xz
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            OK=0
+            for URL in \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+              "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+              "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            do
+              echo "Fetching Blender 4.1.1 from $URL ..."
+              if curl -fSL --retry 3 --retry-delay 2 --max-time 240 "$URL" -o /tmp/b41.tar.xz && tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1; then
+                rm -f /tmp/b41.tar.xz
+                OK=1
+                break
+              fi
+              rm -f /tmp/b41.tar.xz
+            done
+            [ "$OK" -eq 1 ] || { echo "ERROR: All Blender 4.1.1 mirrors failed"; exit 1; }
+          fi
+
+          wait "$P_CITY"
+          wait "$P_UAL"
+
+          test -x "$HOME/b41/blender"
+          "$HOME/b41/blender" --version | head -n 2
           unzip -qo /tmp/c_ual/quaternius_ual_core_v1.zip -d /tmp/c_ual/extracted
           UAL_GLB="$(find /tmp/c_ual/extracted -name "UAL1_Standard.glb" | head -n 1)"
+          test -s "$UAL_GLB"
           echo "UAL_GLB=$UAL_GLB" >> "$GITHUB_ENV"
 
       - name: Upgrade All 32 Live-City NPCs to 53-Bone Humanoid Rig + Logical Placement + 6-Panel QA (INR 0.00)
         run: |
           set -euo pipefail
-          xvfb-run -a /tmp/b41/blender -b --factory-startup --python-exit-code 1 \
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
             --python v24/upgrade_city_npcs_humanrig_cpu.py -- \
             --in-blend /tmp/c_in/stryga_atp_city_master_v7_living.blend \
             --anim-lib /tmp/j1_art/stryga_human_ual_anims_18fps.blend \
