@@ -375,17 +375,43 @@ def main():
         else:
             c0 = max(s0, args.start)
             c1 = min(s1, args.end)
+            skip_step = max(1, int(sh.get("skip_step", 1) or 1))
             prefix = f"seg_{idx:04d}_s{c0:06d}"
-            keyframe_cam_linear(cam, s0, s1, c0, c1, l0, l1, t_v0, t_v1, lens=lens)
-            sc.frame_start = c0
-            sc.frame_end = c1
-            sc.frame_step = 1
-            sc.render.filepath = str(out_dir / f"{prefix}_f######")
-            t_last[0] = time.time()
-            # Native continuous animation=True burst (ZERO per-frame scene/EGL teardown!)
-            bpy.ops.render.render(animation=True)
-            count_seg = c1 - c0 + 1
-            rendered_gpu_frames += count_seg
+            if skip_step == 1:
+                keyframe_cam_linear(cam, s0, s1, c0, c1, l0, l1, t_v0, t_v1, lens=lens)
+                sc.frame_start = c0
+                sc.frame_end = c1
+                sc.frame_step = 1
+                sc.render.filepath = str(out_dir / f"{prefix}_f######")
+                t_last[0] = time.time()
+                bpy.ops.render.render(animation=True)
+                count_seg = c1 - c0 + 1
+                rendered_gpu_frames += count_seg
+            else:
+                # Seeded random-skip sampling: render every skip_step frame, then duplicate to preserve 18 FPS pacing
+                rendered_paths = []
+                for f in range(c0, c1 + 1, skip_step):
+                    u = max(0.0, min(1.0, (f - s0) / max(float(s1 - s0), 1.0)))
+                    sc.frame_set(f)
+                    aim_cam(cam, l0.lerp(l1, u), t_v0.lerp(t_v1, u), lens=lens)
+                    fp = out_dir / f"{prefix}_raw_{f:06d}.jpg"
+                    sc.render.filepath = str(fp)
+                    t_last[0] = time.time()
+                    bpy.ops.render.render(write_still=True)
+                    rendered_paths.append(fp)
+                    rendered_gpu_frames += 1
+                out_idx = 0
+                for f in range(c0, c1 + 1):
+                    src_p = rendered_paths[min(len(rendered_paths) - 1, (f - c0) // skip_step)]
+                    dst_p = out_dir / f"{prefix}_f{f:06d}.jpg"
+                    if src_p != dst_p:
+                        dst_p.write_bytes(src_p.read_bytes())
+                    out_idx += 1
+                for rp in rendered_paths:
+                    if rp.exists() and not (out_dir / f"{prefix}_f{int(rp.stem.split('_raw_')[-1]):06d}.jpg").samefile(rp):
+                        rp.unlink(missing_ok=True)
+                count_seg = c1 - c0 + 1
+                hold_frames_saved += max(0, count_seg - len(rendered_paths))
             timeline_frames_covered += count_seg
             segments.append({
                 "seg_id": idx,

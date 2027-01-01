@@ -1,0 +1,338 @@
+{
+  "fps": 18,
+  "total_frames": 1080,
+  "seed": 20270101,
+  "shots": [
+    {
+      "name": "main_ave_entry",
+      "type": "hold_pan",
+      "start": 1,
+      "end": 151,
+      "lens": 26.0,
+      "loc_start": [
+        -1.2,
+        -26.0,
+        6.2
+      ],
+      "loc_end": [
+        -1.2,
+        -26.0,
+        6.2
+      ],
+      "tgt_start": [
+        1.0,
+        24.0,
+        2.8
+      ],
+      "tgt_end": [
+        1.0,
+        24.0,
+        2.8
+      ],
+      "zoom_start": 1.0,
+      "zoom_end": 1.084,
+      "pan_x": 0.01,
+      "pan_y": 0.013,
+      "hide_collections": []
+    },
+    {
+      "name": "mainw_walkers",
+      "type": "animated",
+      "start": 152,
+      "end": 273,
+      "lens": 34.0,
+      "loc_start": [
+        -5.4,
+        2.0,
+        1.55
+      ],
+      "loc_end": [
+        -5.4,
+        10.0,
+        1.55
+      ],
+      "tgt_start": [
+        -9.9,
+        8.0,
+        1.05
+      ],
+      "tgt_end": [
+        -9.9,
+        16.0,
+        1.05
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "bus_corridor",
+      "type": "animated",
+      "start": 274,
+      "end": 379,
+      "lens": 28.0,
+      "loc_start": [
+        8.5,
+        -18.0,
+        4.2
+      ],
+      "loc_end": [
+        8.5,
+        -2.0,
+        4.2
+      ],
+      "tgt_start": [
+        0.0,
+        16.0,
+        2.2
+      ],
+      "tgt_end": [
+        0.0,
+        32.0,
+        2.2
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "park_bridge_pan",
+      "type": "animated",
+      "start": 380,
+      "end": 506,
+      "lens": 28.0,
+      "loc_start": [
+        103.5,
+        -13.5,
+        5.2
+      ],
+      "loc_end": [
+        105.0,
+        -10.0,
+        5.6
+      ],
+      "tgt_start": [
+        113.0,
+        -3.0,
+        2.2
+      ],
+      "tgt_end": [
+        113.0,
+        4.0,
+        2.2
+      ],
+      "skip_step": 3,
+      "hide_collections": []
+    },
+    {
+      "name": "fountain_plaza",
+      "type": "hold_pan",
+      "start": 507,
+      "end": 628,
+      "lens": 30.0,
+      "loc_start": [
+        78.0,
+        10.0,
+        4.0
+      ],
+      "loc_end": [
+        78.0,
+        10.0,
+        4.0
+      ],
+      "tgt_start": [
+        86.4,
+        19.6,
+        1.2
+      ],
+      "tgt_end": [
+        86.4,
+        19.6,
+        1.2
+      ],
+      "zoom_start": 1.0,
+      "zoom_end": 1.061,
+      "pan_x": 0.013,
+      "pan_y": 0.016,
+      "hide_collections": []
+    },
+    {
+      "name": "maine_sidewalk",
+      "type": "animated",
+      "start": 629,
+      "end": 691,
+      "lens": 34.0,
+      "loc_start": [
+        5.4,
+        4.0,
+        1.55
+      ],
+      "loc_end": [
+        5.4,
+        12.0,
+        1.55
+      ],
+      "tgt_start": [
+        9.9,
+        10.0,
+        1.05
+      ],
+      "tgt_end": [
+        9.9,
+        18.0,
+        1.05
+      ],
+      "skip_step": 2,
+      "hide_collections": []
+    },
+    {
+      "name": "cross_ave_traffic",
+      "type": "animated",
+      "start": 692,
+      "end": 771,
+      "lens": 25.0,
+      "loc_start": [
+        -36.0,
+        14.0,
+        12.0
+      ],
+      "loc_end": [
+        -20.0,
+        14.0,
+        12.0
+      ],
+      "tgt_start": [
+        10.0,
+        31.8,
+        2.0
+      ],
+      "tgt_end": [
+        22.0,
+        31.8,
+        2.0
+      ],
+      "skip_step": 3,
+      "hide_collections": []
+    },
+    {
+      "name": "school_yard_crowd",
+      "type": "hold_pan",
+      "start": 772,
+      "end": 844,
+      "lens": 32.0,
+      "loc_start": [
+        20.5,
+        -26.0,
+        3.2
+      ],
+      "loc_end": [
+        20.5,
+        -26.0,
+        3.2
+      ],
+      "tgt_start": [
+        25.5,
+        -21.2,
+        1.1
+      ],
+      "tgt_end": [
+        25.5,
+        -21.2,
+        1.1
+      ],
+      "zoom_start": 1.0,
+      "zoom_end": 1.092,
+      "pan_x": -0.007,
+      "pan_y": -0.012,
+      "hide_collections": []
+    },
+    {
+      "name": "zen_garden_edge",
+      "type": "animated",
+      "start": 845,
+      "end": 961,
+      "lens": 30.0,
+      "loc_start": [
+        188.0,
+        162.0,
+        6.0
+      ],
+      "loc_end": [
+        190.0,
+        165.0,
+        6.5
+      ],
+      "tgt_start": [
+        198.0,
+        176.0,
+        1.2
+      ],
+      "tgt_end": [
+        198.0,
+        176.0,
+        1.2
+      ],
+      "skip_step": 3,
+      "hide_collections": []
+    },
+    {
+      "name": "sunset_avenue_glide",
+      "type": "animated",
+      "start": 962,
+      "end": 1035,
+      "lens": 26.0,
+      "loc_start": [
+        -4.0,
+        48.0,
+        7.0
+      ],
+      "loc_end": [
+        -4.0,
+        62.0,
+        7.5
+      ],
+      "tgt_start": [
+        0.0,
+        -12.0,
+        2.5
+      ],
+      "tgt_end": [
+        0.0,
+        4.0,
+        2.5
+      ],
+      "skip_step": 2,
+      "hide_collections": []
+    },
+    {
+      "name": "rooftop_overlook",
+      "type": "hold_pan",
+      "start": 1036,
+      "end": 1080,
+      "lens": 24.0,
+      "loc_start": [
+        44.0,
+        -42.0,
+        26.0
+      ],
+      "loc_end": [
+        44.0,
+        -42.0,
+        26.0
+      ],
+      "tgt_start": [
+        0.0,
+        12.0,
+        4.0
+      ],
+      "tgt_end": [
+        0.0,
+        12.0,
+        4.0
+      ],
+      "zoom_start": 1.0,
+      "zoom_end": 1.08,
+      "pan_x": 0.005,
+      "pan_y": 0.004,
+      "hide_collections": []
+    }
+  ]
+}
