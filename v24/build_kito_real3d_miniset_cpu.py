@@ -1,20 +1,16 @@
 """
 Stryga Real-3D KITO Street Mini-Set Builder (Blender 4.1.1 | 15 FPS | INR 0.00 Free CPU):
-100% REAL 3D WORLD PHYSICS & LOGIC (NO flat 2D street poster, NO floating, NO moonwalking, NO crab-walking cars):
-  1. True 3D bmesh Corridor Slicer: clips giant merged v8_studio city meshes by face world coords
-     (X in [-44, 44], Y in [-30, 92]) so real 3D buildings, sidewalks, curbs, crosswalks, trees,
-     lampposts, and storefronts remain 100% real 3D geometry with real shadows & parallax, while
-     discarding ~85% of the off-camera island and all 48 heavy background NPC/pet rigs.
-  2. Real 360-degree Anime Sky World: eliminates flat backdrop card edges from EVERY camera angle.
-  3. Automatic Obstacle-Cleared Sidewalk Scanner: raycasts actual 3D sidewalks & checks vertical
-     obstacles (trees, poles, mailboxes, building walls) to pick the cleanest walking lane and
-     ground Hero's shoe soles directly on sidewalk_z (<= 2cm tolerance).
-  4. Real UAL Mocap (15 FPS real-time scale=15/18): binds StrygaHuman_Walk_18fps, Idle, Interact,
-     and Jog via NLA strips with stride-matched root motion (1.45 m/s walk, 3.20 m/s jog) +
-     additive head look-up/look-around acting + auto-verified forward facing direction.
-  5. Nose-First 3D Street Traffic: bakes 2 real 3D cars from v8_studio (guaranteed length along Y:
-     assert span_y > span_x * 1.25), raycast-grounds tires to road_z, and drives both lanes nose-first.
-  6. Hard Physics & Logic Gate before saving + 5-shot KITO Storyboard QA sheet.
+100% REAL 3D WORLD PHYSICS & LOGIC:
+  1. Face-AABB 3D bmesh Corridor Slicer: preserves every building, sidewalk, curb, crosswalk, tree,
+     lamppost, and long spanning road quad overlapping (X in [-44, 44], Y in [-30, 92]), while
+     stripping distant island geometry and all 48 heavy city NPC/pet rigs.
+  2. Seamless 360-degree Anime Sky World (ZERO flat 2D backdrop card seams).
+  3. Environment-Only Raycast Grounding (hides Hero & cars during every ground probe -> ZERO self-hits!)
+     + Obstacle-Clear Sidewalk Lane Scanner.
+  4. Real UAL Mocap (15 FPS real-time scale=15/18) on clean stacked NLA tracks + stride-matched root
+     motion + facing-aware additive head acting.
+  5. Nose-First 3D Street Traffic (span_y > span_x * 1.25 verified) driving on real asphalt lanes.
+  6. Hard Physics, Ground & Mocap Limb-Motion Gate before saving + 4-panel Storyboard QA.
 """
 import argparse
 import json
@@ -86,11 +82,7 @@ def collect_subtree(root) -> list:
 
 
 def extract_clean_3d_cars(sc) -> list[bpy.types.Object]:
-    """
-    Finds up to 2 compact real 3D cars in v8_studio, bakes each car's meshes into ONE clean
-    world-scale mesh centered at (0, 0, min_z=0) with its long axis GUARANTEED along Y
-    (span_y > span_x * 1.25 -> ZERO crab-walking!), and deletes the raw unparented clutter.
-    """
+    """Extracts up to 2 compact real 3D cars, baked to (0,0,min_z=0) with long axis strictly along +Y."""
     candidates = []
     seen = set()
     for o in list(bpy.data.objects):
@@ -113,16 +105,15 @@ def extract_clean_3d_cars(sc) -> list[bpy.types.Object]:
         mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
         mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
         sz = mx - mn
-        horiz_max = max(sz.x, sz.y)
-        horiz_min = min(sz.x, sz.y)
-        if 2.4 <= horiz_max <= 6.2 and 1.2 <= horiz_min <= 2.7 and 1.0 <= sz.z <= 2.6 and (horiz_max / max(horiz_min, 0.1)) >= 1.30:
+        h_max = max(sz.x, sz.y)
+        h_min = min(sz.x, sz.y)
+        if 2.4 <= h_max <= 6.2 and 1.2 <= h_min <= 2.7 and 1.0 <= sz.z <= 2.6 and (h_max / max(h_min, 0.1)) >= 1.30:
             score = 0 if any(k in root.name.lower() for k in ("sedan", "taxi", "hatch", "coupe")) else 1
-            candidates.append((score, horiz_max, root, meshes, mn, mx, sz))
+            candidates.append((score, h_max, root, meshes))
 
     candidates.sort(key=lambda item: (item[0], item[1]))
     baked_cars = []
-    for idx, (_sc_v, _hm, root, meshes, mn, mx, sz) in enumerate(candidates[:2]):
-        # Merge all vehicle sub-meshes into a clean standalone object preserving materials
+    for idx, (_sc_v, _hm, root, meshes) in enumerate(candidates[:2]):
         copies = []
         for m in meshes:
             cp = m.copy()
@@ -142,7 +133,6 @@ def extract_clean_3d_cars(sc) -> list[bpy.types.Object]:
         car.name = f"LiveCar_0{idx+1}_{root.name[:24]}"
         bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
 
-        # Center at (0, 0, min_z=0) and guarantee long axis is along Y (nose = +Y!)
         me = car.data
         verts = [v.co.copy() for v in me.vertices]
         cx = 0.5 * (min(v.x for v in verts) + max(v.x for v in verts))
@@ -161,13 +151,11 @@ def extract_clean_3d_cars(sc) -> list[bpy.types.Object]:
             me.update()
             span_x, span_y = span_y, span_x
 
-        # Detect front hood vs rear roof/trunk: front 25% of a car has lower average Z than rear 25%
         max_y = max(v.co.y for v in me.vertices)
         min_y = min(v.co.y for v in me.vertices)
         pos_z = [v.co.z for v in me.vertices if v.co.y > max_y * 0.55]
         neg_z = [v.co.z for v in me.vertices if v.co.y < min_y * 0.55]
         if pos_z and neg_z and (sum(pos_z) / len(pos_z)) > (sum(neg_z) / len(neg_z)) + 0.04:
-            # Flip 180 deg so lower hood faces +Y
             rot180 = Matrix.Rotation(math.pi, 4, "Z")
             for v in me.vertices:
                 v.co = rot180 @ v.co
@@ -182,11 +170,8 @@ def extract_clean_3d_cars(sc) -> list[bpy.types.Object]:
 
 def slice_city_to_real3d_corridor(sc, keep_car_names: set[str]) -> tuple[int, int]:
     """
-    Slices v8_studio.blend into a true 3D street corridor (X in [-44,44], Y in [-30,92]):
-      - Drops all 48 city NPC/pet rigs and raw background vehicle clutter
-      - Keeps every small static 3D building/tree/prop inside the corridor intact
-      - Uses bmesh face-clipping on giant merged city batches (>60m) so real 3D storefronts,
-        sidewalks, trees, lampposts, curbs, and roads are preserved WITHOUT deleting them!
+    Slices v8_studio into a real 3D street corridor using FACE-AABB OVERLAP so long spanning
+    asphalt roads, sidewalks, curbs, and building walls are NEVER accidentally dropped!
     """
     objs_kept = 0
     faces_kept = 0
@@ -207,18 +192,15 @@ def slice_city_to_real3d_corridor(sc, keep_car_names: set[str]) -> tuple[int, in
             bpy.data.objects.remove(obj, do_unlink=True)
             continue
 
-        # Completely outside corridor -> remove
         if mx.x < CORR_X[0] or mn.x > CORR_X[1] or mx.y < CORR_Y[0] or mn.y > CORR_Y[1]:
             bpy.data.objects.remove(obj, do_unlink=True)
             continue
 
-        # Fully inside corridor -> keep completely untouched!
         if mn.x >= CORR_X[0] and mx.x <= CORR_X[1] and mn.y >= CORR_Y[0] and mx.y <= CORR_Y[1]:
             objs_kept += 1
             faces_kept += len(obj.data.polygons)
             continue
 
-        # Partially overlapping / giant merged city batch -> slice cleanly with bmesh!
         if obj.data.users > 1:
             obj.data = obj.data.copy()
         mw = obj.matrix_world.copy()
@@ -226,14 +208,15 @@ def slice_city_to_real3d_corridor(sc, keep_car_names: set[str]) -> tuple[int, in
         bm.from_mesh(obj.data)
         out_faces = []
         for f in bm.faces:
-            # Keep face if ANY vertex falls inside the 3D corridor box (preserves crisp building facades!)
-            keep_f = False
-            for v in f.verts:
-                wp = mw @ v.co
-                if CORR_X[0] <= wp.x <= CORR_X[1] and CORR_Y[0] <= wp.y <= CORR_Y[1] and CORR_Z[0] <= wp.z <= CORR_Z[1]:
-                    keep_f = True
-                    break
-            if not keep_f:
+            pts = [mw @ v.co for v in f.verts]
+            fx0 = min(p.x for p in pts); fx1 = max(p.x for p in pts)
+            fy0 = min(p.y for p in pts); fy1 = max(p.y for p in pts)
+            fz0 = min(p.z for p in pts); fz1 = max(p.z for p in pts)
+            if not (
+                fx1 >= CORR_X[0] and fx0 <= CORR_X[1]
+                and fy1 >= CORR_Y[0] and fy0 <= CORR_Y[1]
+                and fz1 >= CORR_Z[0] and fz0 <= CORR_Z[1]
+            ):
                 out_faces.append(f)
 
         if len(out_faces) == len(bm.faces):
@@ -263,7 +246,6 @@ def slice_city_to_real3d_corridor(sc, keep_car_names: set[str]) -> tuple[int, in
 
 
 def setup_360_anime_sky_world(sc):
-    """Creates a seamless 360-degree bright anime daytime sky gradient (ZERO flat-card seams!)."""
     w = sc.world or bpy.data.worlds.new("Stryga_360_AnimeSky")
     sc.world = w
     w.use_nodes = True
@@ -274,9 +256,9 @@ def setup_360_anime_sky_world(sc):
     bg.inputs["Strength"].default_value = 1.05
     ramp = nt.nodes.new("ShaderNodeValToRGB")
     ramp.color_ramp.elements[0].position = 0.0
-    ramp.color_ramp.elements[0].color = (0.76, 0.90, 0.99, 1.0)   # warm bright horizon
+    ramp.color_ramp.elements[0].color = (0.76, 0.90, 0.99, 1.0)
     ramp.color_ramp.elements[1].position = 0.38
-    ramp.color_ramp.elements[1].color = (0.28, 0.62, 0.96, 1.0)   # rich anime blue zenith
+    ramp.color_ramp.elements[1].color = (0.28, 0.62, 0.96, 1.0)
     sep = nt.nodes.new("ShaderNodeSeparateXYZ")
     tc = nt.nodes.new("ShaderNodeTexCoord")
     nt.links.new(tc.outputs["Generated"], sep.inputs["Vector"])
@@ -332,74 +314,94 @@ def lock_cinematic_eevee_15fps(sc):
             s.data.use_shadow = True
 
 
-def raycast_z(sc, x: float, y: float, z_top: float = 2.6, exclude_prefixes: tuple = ()) -> tuple[bool, float, str]:
+def hide_dynamic_objects(dyn_objs: list) -> list[tuple]:
+    saved = []
+    for o in dyn_objs:
+        if o is not None:
+            saved.append((o, o.hide_viewport))
+            o.hide_viewport = True
+    bpy.context.view_layer.update()
+    return saved
+
+
+def restore_dynamic_objects(saved: list[tuple]):
+    for o, prev in saved:
+        if o is not None:
+            o.hide_viewport = prev
+    bpy.context.view_layer.update()
+
+
+def raycast_env_z(sc, x: float, y: float, z_top: float = 1.65) -> tuple[bool, float, str]:
+    """Raycasts downward strictly against static environment geometry (call with dynamic objects hidden!)."""
     deps = bpy.context.evaluated_depsgraph_get()
     hit, loc, _n, _i, obj, _m = sc.ray_cast(deps, Vector((x, y, z_top)), Vector((0.0, 0.0, -1.0)), distance=z_top + 4.0)
-    if hit and obj and not any(obj.name.startswith(pref) for pref in exclude_prefixes):
+    if hit and obj:
         return True, float(loc.z), obj.name
     return False, 0.0, ""
 
 
-def scan_clear_sidewalk_lane(sc, y_min: float = -1.5, y_max: float = 15.5) -> tuple[float, float]:
+def scan_clear_sidewalk_lane(sc, dyn_objs: list, y_min: float = -1.5, y_max: float = 15.5) -> tuple[float, float, str, float]:
     """
-    Scans the west sidewalk (x in [-11.5 .. -5.6]) along Hero's exact walking path y in [-1.5 .. 15.5]
-    to find the exact X coordinate that has:
-      1) Continuous solid sidewalk ground underneath (height ~0.05..0.35m)
-      2) ZERO vertical obstacles (tree trunks, lampposts, mailboxes, building walls) within +-0.65m!
+    Scans west sidewalk (x in [-10.8 .. -5.6]) with Hero & cars hidden so ONLY static street
+    geometry is probed. Returns (best_x, best_z, hit_obj_name, road_z).
     """
-    deps = bpy.context.evaluated_depsgraph_get()
-    best_score = -1e9
-    best_x = -7.6
-    best_z = 0.12
+    saved = hide_dynamic_objects(dyn_objs)
+    try:
+        deps = bpy.context.evaluated_depsgraph_get()
+        ok_rd, road_z, rd_name = raycast_env_z(sc, -2.0, 8.0, z_top=1.8)
+        if not ok_rd:
+            road_z = 0.0
 
-    for xi in range(24):
-        x = -5.8 - xi * 0.22  # -5.80 .. -10.86
-        z_samples = []
-        blocked = 0
-        # Sample along the full walking path
-        for yi in range(35):
-            y = y_min + (y_max - y_min) * (yi / 34.0)
-            # Check ground directly underneath (from z=2.2 down)
-            ok, gz, _ = raycast_z(sc, x, y, z_top=2.2, exclude_prefixes=("LiveCar_",))
-            if not ok or gz > 0.65 or gz < -0.5:
-                blocked += 3
-                continue
-            z_samples.append(gz)
-            # Check waist & chest horizontal clearance left/right/forward (0.65m radius)
-            for dx, dy in ((0.65, 0.0), (-0.65, 0.0), (0.0, 0.65), (0.0, -0.65)):
-                h, _l, _n, _i, ho, _m = sc.ray_cast(
-                    deps, Vector((x, y, gz + 0.95)), Vector((dx, dy, 0.0)).normalized(), distance=0.72
+        best_score = -1e9
+        best_x = -7.6
+        best_z = road_z + 0.12
+        best_hit = rd_name
+
+        for xi in range(25):
+            x = -5.6 - xi * 0.22  # -5.60 .. -10.88
+            z_samples = []
+            hit_names = []
+            blocked = 0
+            for yi in range(35):
+                y = y_min + (y_max - y_min) * (yi / 34.0)
+                ok, gz, hname = raycast_env_z(sc, x, y, z_top=1.55)
+                if not ok or gz > road_z + 0.65 or gz < road_z - 0.35:
+                    blocked += 3
+                    continue
+                z_samples.append(gz)
+                hit_names.append(hname)
+                for dx, dy in ((0.60, 0.0), (-0.60, 0.0), (0.0, 0.60), (0.0, -0.60)):
+                    h, _l, _n, _i, _ho, _m = sc.ray_cast(
+                        deps, Vector((x, y, gz + 0.90)), Vector((dx, dy, 0.0)).normalized(), distance=0.68
+                    )
+                    if h:
+                        blocked += 2
+                h_up, _lu, _n, _i, _hu, _m = sc.ray_cast(
+                    deps, Vector((x, y, gz + 0.45)), Vector((0.0, 0.0, 1.0)), distance=1.50
                 )
-                if h and ho and not ho.name.startswith("LiveCar_"):
+                if h_up:
                     blocked += 2
-            # Check head clearance (no low awnings/branches hitting Hero's head at gz+1.65)
-            h_up, loc_up, _n, _i, ho_up, _m = sc.ray_cast(
-                deps, Vector((x, y, gz + 0.45)), Vector((0.0, 0.0, 1.0)), distance=1.55
-            )
-            if h_up and ho_up and not ho_up.name.startswith("LiveCar_"):
-                blocked += 2
 
-        if not z_samples:
-            continue
-        med_z = sorted(z_samples)[len(z_samples) // 2]
-        # Prefer sidewalk elevated slightly above road (0.05..0.35m) and comfortably away from road edge (-7.2..-9.2)
-        pref_x = -abs(x - (-7.8)) * 1.5
-        elev_bonus = 6.0 if 0.04 <= med_z <= 0.40 else 0.0
-        score = elev_bonus + pref_x - blocked * 5.0
-        if score > best_score:
-            best_score = score
-            best_x = round(x, 3)
-            best_z = round(med_z, 4)
+            if len(z_samples) < 20:
+                continue
+            med_z = sorted(z_samples)[len(z_samples) // 2]
+            pref_x = -abs(x - (-7.8)) * 1.4
+            # Reward sidewalk elevation (typically 0.05..0.35m above asphalt road_z)
+            elev_bonus = 6.0 if (road_z + 0.03) <= med_z <= (road_z + 0.45) else 0.0
+            score = elev_bonus + pref_x - blocked * 5.0
+            if score > best_score:
+                best_score = score
+                best_x = round(x, 3)
+                best_z = round(med_z, 4)
+                best_hit = hit_names[len(hit_names) // 2]
 
-    return best_x, best_z
+        return best_x, best_z, best_hit, round(road_z, 4)
+    finally:
+        restore_dynamic_objects(saved)
 
 
-def measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes: list) -> tuple[float, float]:
-    """
-    Measures Hero's exact world-space lowest shoe vertex relative to hero_arm.location.z (for zero floating!)
-    and checks which horizontal direction Hero's face points (-Y or +Y).
-    """
-    sc.frame_set(1)
+def measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes: list, frame: int = 1) -> tuple[float, float]:
+    sc.frame_set(frame)
     bpy.context.view_layer.update()
     deps = bpy.context.evaluated_depsgraph_get()
     min_z = 1e9
@@ -426,7 +428,7 @@ def measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes: list) -> tupl
             head_y = sum(ys) / len(ys)
         eo.to_mesh_clear()
 
-    foot_offset = (min_z - hero_arm.location.z) if min_z < 1e8 else 0.0
+    foot_offset = (min_z - hero_arm.matrix_world.translation.z) if min_z < 1e8 else 0.0
     face_dir_y = -1.0
     if face_y is not None and head_y is not None:
         face_dir_y = -1.0 if (face_y < head_y) else 1.0
@@ -434,9 +436,8 @@ def measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes: list) -> tupl
 
 
 def strip_horizontal_root_drift(act):
-    """Keeps in-place UAL mocap clean by zeroing any horizontal root/pelvis X/Y translation inside loops."""
     for fc in act.fcurves:
-        if fc.data_path.endswith('.location') and fc.array_index in (0, 1):
+        if fc.data_path.endswith(".location") and fc.array_index in (0, 1):
             dp = fc.data_path.lower()
             if '"root"' in dp or '"pelvis"' in dp or '"hips"' in dp:
                 for kp in fc.keyframe_points:
@@ -454,15 +455,7 @@ def set_arm_space_rot(pbone, rx: float = 0.0, ry: float = 0.0, rz: float = 0.0):
     pbone.rotation_quaternion = (b_mat.transposed() @ r_arm @ b_mat).to_quaternion()
 
 
-def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, anim_lib: str, hero_x: float, sidewalk_z: float) -> dict:
-    """
-    Binds real UAL mocap actions from stryga_human_ual_anims_18fps.blend at real-world 15 FPS speed
-    (NLA strip scale = 15/18 = 0.83333) + stride-matched world travel + subtle additive head acting:
-      - Beat 1 (f1..f42,  2.8s): Walk briskly (1.45 m/s -> 4.06m: y=14.0 -> 9.94)
-      - Beat 2 (f43..f72, 2.0s): Smooth stop at y=9.6 + Idle + head looks UP/RIGHT to sky
-      - Beat 3 (f73..f104, 2.1s): Interact/React gesture at y=9.6 + urgent look down avenue
-      - Beat 4 (f105..f150, 3.0s): Jog/Sprint down avenue (3.20 m/s -> 9.6m: y=9.6 -> 0.0)
-    """
+def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, live_cars: list, anim_lib: str, hero_x: float, sidewalk_z: float) -> dict:
     wanted = {
         "walk": "StrygaHuman_Walk_18fps",
         "idle": "StrygaHuman_Idle_18fps",
@@ -484,15 +477,14 @@ def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, anim_lib: str, he
         hero_arm.animation_data_clear()
     hero_arm.animation_data_create()
 
-    # Check initial facing direction and align Hero facing -Y (walking toward camera!)
     hero_arm.location = Vector((hero_x, 14.0, sidewalk_z))
     hero_arm.rotation_mode = "XYZ"
     hero_arm.rotation_euler = (0.0, 0.0, 0.0)
-    foot_off, face_dir_y = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes)
+    _fo, face_dir_y = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes, frame=1)
     base_rot_z = 0.0 if face_dir_y < 0.0 else math.pi
     hero_arm.rotation_euler = (0.0, 0.0, base_rot_z)
 
-    # Stacked NLA Tracks: 1 track per cross-fading UAL mocap beat (Blender forbids overlapping strips on 1 track!)
+    # Stacked NLA Tracks: 1 track per cross-fading UAL mocap beat (15/18 real-time scale!)
     rt_scale = FPS / 18.0
 
     def add_nla_segment(act_key: str, f_start: int, f_end: int, blend_in: int = 4):
@@ -523,25 +515,25 @@ def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, anim_lib: str, he
     add_nla_segment("interact", 72, 107, blend_in=5)
     add_nla_segment("jog", 104, TOTAL_FRAMES, blend_in=5)
 
-    # Re-measure exact foot height WITH mocap active so Hero's soles kiss sidewalk_z (ZERO floating!)
-    foot_off_mocap, _ = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes)
-    z_grounded = sidewalk_z - foot_off_mocap
+    # Measure exact mocap shoe offset at Frame 1 BEFORE placing root keyframes
+    foot_off_mocap, _ = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes, frame=1)
 
-    # NLA Track 2: Expressive Head/Neck Acting layered cleanly on top of mocap!
+    # Facing-aware additive head/neck acting NLA track (rx_up = 0.35 * face_dir_y tilts face UP!)
     head_pb = hero_arm.pose.bones.get("Head") or next((pb for pb in hero_arm.pose.bones if "head" in pb.name.lower()), None)
     neck_pb = hero_arm.pose.bones.get("neck_01") or next((pb for pb in hero_arm.pose.bones if "neck" in pb.name.lower()), None)
     if head_pb is not None:
+        up_sign = face_dir_y  # -1.0 if facing -Y, +1.0 if facing +Y
         head_act = bpy.data.actions.new("Hero_HeadActing_Overlay_15fps")
         hero_arm.animation_data.action = head_act
         head_poses = [
             (1,   0.00,  0.00),
             (40,  0.00,  0.04),
-            (52, -0.34, -0.22),  # snaps head UP & right in awe
-            (72, -0.36, -0.18),
-            (84, -0.10,  0.42),  # looks sharply left down street
-            (96, -0.16, -0.38),  # looks sharply right
-            (106, -0.05, 0.00),  # locks forward into sprint
-            (150, -0.06, 0.00),
+            (52,  0.34 * up_sign, -0.22),
+            (72,  0.36 * up_sign, -0.18),
+            (84,  0.10 * up_sign,  0.42),
+            (96,  0.16 * up_sign, -0.38),
+            (106, 0.05 * up_sign,  0.00),
+            (150, 0.06 * up_sign,  0.00),
         ]
         for fr, rx, rz in head_poses:
             set_arm_space_rot(head_pb, rx=rx, rz=rz)
@@ -556,21 +548,29 @@ def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, anim_lib: str, he
         st_h.extrapolation = "HOLD"
         hero_arm.animation_data.action = None
 
-    # Active Action: Stride-matched root location & body yaw (exact ground contact along entire sidewalk!)
-    root_act = bpy.data.actions.new("Hero_RootMotion_15fps")
-    hero_arm.animation_data.action = root_act
+    # Sample exact static sidewalk Z along Hero's path with ALL dynamic objects (Hero + cars) hidden!
     root_keys = [
         (1,   14.00, base_rot_z),
-        (42,   9.94, base_rot_z),        # 1.45 m/s real human walk
-        (47,   9.60, base_rot_z + 0.18), # natural deceleration stop + slight turn toward road/sky
+        (42,   9.94, base_rot_z),
+        (47,   9.60, base_rot_z + 0.18),
         (72,   9.60, base_rot_z + 0.22),
-        (103,  9.60, base_rot_z + 0.06), # pivot back down sidewalk
-        (107,  9.20, base_rot_z),        # accelerate into jog
-        (150,  0.00, base_rot_z),        # 3.20 m/s real human jog/sprint!
+        (103,  9.60, base_rot_z + 0.06),
+        (107,  9.20, base_rot_z),
+        (150,  0.00, base_rot_z),
     ]
+    saved = hide_dynamic_objects(hero_meshes + [hero_arm] + live_cars)
+    sampled_gz = {}
+    try:
+        for fr, y_pos, _rz in root_keys:
+            ok, gz, _ = raycast_env_z(sc, hero_x, y_pos, z_top=1.55)
+            sampled_gz[fr] = gz if ok else sidewalk_z
+    finally:
+        restore_dynamic_objects(saved)
+
+    root_act = bpy.data.actions.new("Hero_RootMotion_15fps")
+    hero_arm.animation_data.action = root_act
     for fr, y_pos, rz in root_keys:
-        ok, gz, _ = raycast_z(sc, hero_x, y_pos, z_top=2.2, exclude_prefixes=("LiveCar_",))
-        cur_z = (gz - foot_off_mocap) if ok else z_grounded
+        cur_z = sampled_gz[fr] - foot_off_mocap
         hero_arm.location = Vector((hero_x, y_pos, cur_z))
         hero_arm.rotation_euler = (0.0, 0.0, rz)
         hero_arm.keyframe_insert(data_path="location", frame=fr)
@@ -580,27 +580,35 @@ def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, anim_lib: str, he
         for kp in fc.keyframe_points:
             kp.interpolation = "LINEAR" if fc.data_path == "location" else "BEZIER"
 
+    # Push root_act to its own explicit NLA track so ALL tracks evaluate deterministically
+    t_root = hero_arm.animation_data.nla_tracks.new()
+    t_root.name = "Hero_RootMotion_15fps"
+    st_r = t_root.strips.new("RootMotion", 1, root_act)
+    st_r.blend_type = "REPLACE"
+    st_r.extrapolation = "HOLD"
+    hero_arm.animation_data.action = None
+
     return {
         "ual_loaded": sorted(loaded.keys()),
         "foot_offset": round(foot_off_mocap, 4),
         "face_dir_y": face_dir_y,
-        "z_grounded": round(z_grounded, 4),
+        "gz_f1": round(sampled_gz[1], 4),
     }
 
 
 def animate_real3d_cars(sc, cars: list[bpy.types.Object]) -> list[str]:
-    """Drives up to 2 nose-first real 3D cars smoothly in opposite asphalt lanes at real city speed (~9 m/s)."""
-    # Find asphalt road Z near center lanes (x=-2.2 southbound, x=+2.2 northbound)
-    ok_l, road_z_l, _ = raycast_z(sc, -2.2, 10.0, z_top=2.5, exclude_prefixes=("LiveCar_",))
-    ok_r, road_z_r, _ = raycast_z(sc,  2.2, 10.0, z_top=2.5, exclude_prefixes=("LiveCar_",))
+    saved = hide_dynamic_objects(cars)
+    try:
+        ok_l, road_z_l, _ = raycast_env_z(sc, -2.1, 10.0, z_top=1.8)
+        ok_r, road_z_r, _ = raycast_env_z(sc,  2.2, 10.0, z_top=1.8)
+    finally:
+        restore_dynamic_objects(saved)
     rz_l = road_z_l if ok_l else 0.0
     rz_r = road_z_r if ok_r else 0.0
 
-    # Lane 1 (-Y southbound, x=-2.1): passes Hero cleanly during Shot 1-2 (y: 44 -> -28, 7.2 m/s)
-    # Lane 2 (+Y northbound, x=+2.2): passes cleanly during Shot 3-5 (y: -24 -> 56, 8.0 m/s)
     lane_cfgs = [
-        (-2.1, rz_l, 44.0, -28.0, math.pi),  # nose (+Y) rotated 180 -> faces -Y (travel direction!)
-        ( 2.2, rz_r, -24.0, 56.0, 0.0),      # nose (+Y) faces +Y (travel direction!)
+        (-2.1, rz_l, 44.0, -28.0, math.pi),
+        ( 2.2, rz_r, -24.0, 56.0, 0.0),
     ]
     names = []
     for car, (lx, lz, y0, y1, rot_z) in zip(cars, lane_cfgs):
@@ -620,12 +628,7 @@ def animate_real3d_cars(sc, cars: list[bpy.types.Object]) -> list[str]:
 
 
 def build_kito_5shot_15fps_list(hero_x: float, sidewalk_z: float) -> dict:
-    """
-    Generates a KITO-paced 5-shot 15 FPS shotlist anchored directly to the scanned obstacle-free
-    sidewalk coordinate (hero_x, sidewalk_z) so Hero is framed cleanly with zero obstructions!
-    """
     z = sidewalk_z
-    # Offset camera slightly toward the street (+X from hero_x) so buildings frame Hero cleanly behind him
     cx_near = hero_x + 2.4
     cx_mid  = hero_x + 3.0
     cx_cu   = hero_x + 1.65
@@ -713,11 +716,9 @@ def main():
     sc = bpy.context.scene
     lock_cinematic_eevee_15fps(sc)
 
-    # 1) Extract & orient 2 real 3D cars nose-first along Y BEFORE slicing
     live_cars = extract_clean_3d_cars(sc)
     keep_car_names = {c.name for c in live_cars}
 
-    # 2) Slice v8_studio into a REAL 3D street corridor (ZERO flat 2D backdrop card!)
     env_objs_kept, env_faces_kept = slice_city_to_real3d_corridor(sc, keep_car_names)
     assert env_objs_kept >= 6 and env_faces_kept >= 1500, (
         f"REAL-3D GATE FAILED: only {env_objs_kept} env meshes / {env_faces_kept} faces kept!"
@@ -729,13 +730,9 @@ def main():
     setup_360_anime_sky_world(sc)
     bpy.context.view_layer.update()
 
-    # 3) Animate 2 nose-first real 3D cars grounded to road_z
     car_names = animate_real3d_cars(sc, live_cars)
+    hero_x, sidewalk_z, sw_mesh_name, road_z = scan_clear_sidewalk_lane(sc, live_cars, y_min=-1.5, y_max=15.5)
 
-    # 4) Scan real 3D sidewalk for the widest obstacle-free walking lane
-    hero_x, sidewalk_z = scan_clear_sidewalk_lane(sc, y_min=-1.5, y_max=15.5)
-
-    # 5) Append locked Hero & bind real UAL mocap at 15 FPS with exact ground contact
     with bpy.data.libraries.load(args.hero_blend, link=False) as (df, dt):
         dt.objects = list(df.objects)
     hero_col = bpy.data.collections.new("MiniSet_Hero")
@@ -756,34 +753,55 @@ def main():
                     m.show_viewport = True
 
     assert hero_arm is not None, "Hero armature missing!"
-    mocap_info = bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes, args.anim_lib, hero_x, sidewalk_z)
+    mocap_info = bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes, live_cars, args.anim_lib, hero_x, sidewalk_z)
 
-    # 6) HARD PHYSICS & MOTION GATE (Hero travel, mocap limb delta, ground contact)
+    # HARD PHYSICS, GROUNDING & MOCAP MOTION GATE (with env-only ground probe!)
     sc.frame_set(1)
     bpy.context.view_layer.update()
     p1 = hero_arm.matrix_world.translation.copy()
-    foot_err_f1, _ = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes)
-    shoe_z_f1 = p1.z + foot_err_f1
-    ok_g1, gz_f1, _ = raycast_z(sc, hero_x, p1.y, z_top=2.2, exclude_prefixes=("LiveCar_",))
+    foot_off_f1, _ = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes, frame=1)
+    shoe_z_f1 = p1.z + foot_off_f1
+
+    saved = hide_dynamic_objects(hero_meshes + [hero_arm] + live_cars)
+    try:
+        ok_g1, gz_f1, g1_name = raycast_env_z(sc, hero_x, p1.y, z_top=1.55)
+    finally:
+        restore_dynamic_objects(saved)
     target_z_f1 = gz_f1 if ok_g1 else sidewalk_z
+
+    # Check limb pose delta across Walk / Idle / Interact / Jog
+    bone_names = [b for b in ("foot_l", "foot_r", "lowerarm_r", "Head") if b in hero_arm.pose.bones]
+    pose_pts = {}
+    for fr in (1, 12, 60, 90, 135):
+        sc.frame_set(fr)
+        bpy.context.view_layer.update()
+        pose_pts[fr] = {bn: hero_arm.pose.bones[bn].tail.copy() for bn in bone_names}
+    max_limb_delta = 0.0
+    for bn in bone_names:
+        for fa, fb in ((1, 12), (12, 60), (60, 90), (90, 135)):
+            d = (pose_pts[fa][bn] - pose_pts[fb][bn]).length
+            if d > max_limb_delta:
+                max_limb_delta = d
+
     sc.frame_set(145)
     bpy.context.view_layer.update()
     p145 = hero_arm.matrix_world.translation.copy()
     hero_travel = abs(p1.y - p145.y)
-    assert hero_travel >= 10.0, f"MOTION GATE FAILED: Hero travel only {hero_travel:.2f}m"
-    assert abs(shoe_z_f1 - target_z_f1) <= 0.12, f"GROUND GATE FAILED: shoe_z={shoe_z_f1:.3f} vs ground_z={target_z_f1:.3f}"
 
-    # 7) Write 5-shot KITO 15 FPS shotlist anchored to scanned sidewalk lane
+    assert hero_travel >= 10.0, f"MOTION GATE FAILED: Hero travel only {hero_travel:.2f}m"
+    assert max_limb_delta >= 0.08, f"MOCAP GATE FAILED: Hero limb delta only {max_limb_delta:.3f}m"
+    assert abs(shoe_z_f1 - target_z_f1) <= 0.10, (
+        f"GROUND GATE FAILED: shoe_z={shoe_z_f1:.3f} vs env_ground_z={target_z_f1:.3f} (hit={g1_name})"
+    )
+
     shotlist = build_kito_5shot_15fps_list(hero_x, sidewalk_z)
     Path(args.out_shotlist).write_text(json.dumps(shotlist, indent=2) + "\n", encoding="utf-8")
 
-    # Save real-3D mini-set .blend
     lock_cinematic_eevee_15fps(sc)
     sc.frame_set(1)
     bpy.ops.wm.save_as_mainfile(filepath=args.out_blend, compress=True)
     sz_mb = round(Path(args.out_blend).stat().st_size / (1024 * 1024), 2)
 
-    # 8) Render 4-panel Storyboard QA across shots 1, 2, 3, 5
     sc.render.resolution_x = 800
     sc.render.resolution_y = 450
     cam = bpy.data.objects.new("StoryQA_Cam", bpy.data.cameras.new("StoryQA_Cam"))
@@ -814,8 +832,8 @@ def main():
         "=== STRYGA REAL-3D KITO 15 FPS MINI-SET PHYSICS REPORT (INR 0.00 FREE CPU) ===",
         f"REAL 3D CORRIDOR: env_meshes={env_objs_kept} ({env_faces_kept} real 3D faces) | total_meshes={n_meshes} | materials={n_mats} | size={sz_mb} MB",
         f"SKY / BACKDROP:   360-deg seamless anime World sky (ZERO flat 2D poster card!)",
-        f"SIDEWALK SCANNER: obstacle-free hero_x={hero_x:.2f} | sidewalk_z={sidewalk_z:.3f} | shoe_z_f1={shoe_z_f1:.3f} (err={abs(shoe_z_f1-sidewalk_z)*100:.1f} cm)",
-        f"REAL UAL MOCAP:   actions={mocap_info['ual_loaded']} @ 15 FPS (scale=0.833) | Hero travel={hero_travel:.2f}m",
+        f"SIDEWALK SCANNER: hero_x={hero_x:.2f} | road_z={road_z:.3f} | sidewalk_z={sidewalk_z:.3f} ({sw_mesh_name}) | shoe_z_f1={shoe_z_f1:.3f} (err={abs(shoe_z_f1-target_z_f1)*100:.1f} cm)",
+        f"REAL UAL MOCAP:   actions={mocap_info['ual_loaded']} @ 15 FPS | Hero travel={hero_travel:.2f}m | max_limb_delta={max_limb_delta:.3f}m",
         f"NOSE-FIRST CARS:  {car_names} (length > 1.25x width verified!)",
         f"TOTAL CPU TIME:   {round(time.time() - t0, 1)}s (INR 0.00)",
     ]
