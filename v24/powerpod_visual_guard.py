@@ -11,6 +11,7 @@ Fixes E_BOOT_TIMEOUT and protects credit balance:
 """
 import json
 import os
+import select
 import subprocess
 import sys
 import tarfile
@@ -522,25 +523,81 @@ fi
 echo "[POD s{shard_id}] Blender: $("$BLENDER_BIN" --version | head -n 1)"
 ls -lh /tmp/vis_work/scene.blend
 
-echo "[POD s{shard_id}] 3. GPU Hardware EGL/Vulkan Gate..."
+echo "[POD s{shard_id}] 3. Blender 4.3 Headless NVIDIA EGL/Vulkan Hardware Gate..."
+unset DISPLAY
 if [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
 fi
+if [ -f /etc/vulkan/icd.d/nvidia_icd.json ]; then
+  export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
+fi
+
+cat <<'PYPROBE' > /tmp/vis_gpu_probe.py
+import time, bpy, gpu
+
+if hasattr(gpu, "init"):
+    try:
+        gpu.init()
+    except Exception:
+        pass
+
+info = {"renderer": "", "vendor": ""}
+def _grab(_sc, *_a):
+    try:
+        r = str(gpu.platform.renderer_get() or "")
+        v = str(gpu.platform.vendor_get() or "")
+        if r and r != "Unknown":
+            info["renderer"] = r
+        if v and v != "Unknown":
+            info["vendor"] = v
+    except Exception as e:
+        info["renderer"] = f"ERR:{e}"
+
+bpy.app.handlers.render_pre.append(_grab)
+bpy.app.handlers.render_post.append(_grab)
+
+sc = bpy.context.scene
+for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+    try:
+        sc.render.engine = eng
+        break
+    except TypeError:
+        pass
+sc.render.resolution_x = 64
+sc.render.resolution_y = 64
+if hasattr(sc.eevee, "taa_render_samples"):
+    sc.eevee.taa_render_samples = 1
+sc.render.filepath = "/tmp/vis_probe.png"
+t0 = time.time()
+bpy.ops.render.render(write_still=True)
+dt = round(time.time() - t0, 3)
+_grab(sc)
+print(f"GPU_VENDOR={info['vendor']}")
+print(f"GPU_RENDERER={info['renderer']}")
+print(f"PROBE_SEC={dt}")
+PYPROBE
+
 BACKEND_ARGS=""
-PROBE="$("$BLENDER_BIN" -b --factory-startup --python-expr "import gpu; gpu.init(); print('GPU_RENDERER=' + gpu.platform.renderer_get())" 2>&1 || true)"
-echo "$PROBE" | grep -E "GPU_RENDERER|ERROR|EGL" | tail -n 10
-if ! echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro"; then
-  echo "[POD s{shard_id}] OpenGL did not bind NVIDIA; probing Vulkan..."
-  PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --python-expr "import gpu; gpu.init(); print('GPU_RENDERER=' + gpu.platform.renderer_get())" 2>&1 || true)"
-  echo "$PROBE2" | grep -E "GPU_RENDERER|ERROR|Vulkan" | tail -n 10
-  if ! echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro"; then
-    echo "[POD s{shard_id}] Vendor ICDs:" >&2
-    ls -la /usr/share/glvnd/egl_vendor.d/ /etc/vulkan/icd.d/ 2>&1 >&2 || true
+PROBE="$("$BLENDER_BIN" -b --factory-startup --debug-gpu --python /tmp/vis_gpu_probe.py 2>&1 || true)"
+echo "$PROBE" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
+if echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE" | grep -qiE "llvmpipe|softpipe|swrast"; then
+  echo "[POD s{shard_id}] Hardware NVIDIA EGL verified cleanly!"
+else
+  echo "[POD s{shard_id}] OpenGL/EGL probe did not confirm NVIDIA; probing Vulkan..."
+  PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --debug-gpu --python /tmp/vis_gpu_probe.py 2>&1 || true)"
+  echo "$PROBE2" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
+  if echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE2" | grep -qiE "llvmpipe|softpipe|swrast"; then
+    BACKEND_ARGS="--gpu-backend vulkan"
+    echo "[POD s{shard_id}] Hardware NVIDIA Vulkan verified cleanly!"
+  else
+    echo "[POD s{shard_id}] Full OpenGL probe tail:" >&2
+    echo "$PROBE" | tail -n 20 >&2
+    echo "[POD s{shard_id}] Full Vulkan probe tail:" >&2
+    echo "$PROBE2" | tail -n 20 >&2
     echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
     exit 23
   fi
-  BACKEND_ARGS="--gpu-backend vulkan"
 fi
 
 echo "[POD s{shard_id}] 5. Rendering {expected_frames} unique frames ({start_frame}..{end_frame}, step={frame_step}, {width}x{height}, samples={samples})..."
@@ -628,19 +685,44 @@ ls -lh /tmp/vis_out
             raise VisualGuardError("E_SCP_UPLOAD", "Bundle upload failed", tail_text(up.stderr))
 
         run_budget = max(240, (stop_min - 2) * 60)
-        rem = subprocess.run(
-            ["ssh", *ssh_opts, target, "mkdir -p /tmp/vis_work && tar -xzf /tmp/visual_bundle.tar.gz -C /tmp/vis_work && bash /tmp/vis_work/run_visual_pod.sh"],
-            capture_output=True, text=True, timeout=run_budget,
-        )
-        print(rem.stdout, flush=True)
-        if rem.returncode != 0:
-            comb = rem.stderr + "\n" + rem.stdout
+        ssh_cmd = [
+            "ssh", *ssh_opts, target,
+            "mkdir -p /tmp/vis_work && tar -xzf /tmp/visual_bundle.tar.gz -C /tmp/vis_work && bash /tmp/vis_work/run_visual_pod.sh",
+        ]
+        proc = subprocess.Popen(ssh_cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        out_lines = []
+        deadline_ssh = time.time() + run_budget
+        try:
+            while True:
+                if time.time() > deadline_ssh:
+                    proc.kill()
+                    raise subprocess.TimeoutExpired(ssh_cmd, run_budget, output="\n".join(out_lines[-40:]))
+                rlist, _, _ = select.select([proc.stdout], [], [], 1.0)
+                if rlist:
+                    ln = proc.stdout.readline()
+                    if ln:
+                        print(ln, end="", flush=True)
+                        out_lines.append(ln.rstrip("\n"))
+                    elif proc.poll() is not None:
+                        break
+                elif proc.poll() is not None:
+                    rem_out = proc.stdout.read()
+                    if rem_out:
+                        print(rem_out, end="", flush=True)
+                        out_lines.extend(rem_out.splitlines())
+                    break
+        finally:
+            if proc.stdout:
+                proc.stdout.close()
+        rc = proc.wait()
+        comb = "\n".join(out_lines)
+        if rc != 0:
             gcode = "E_REMOTE_FAIL"
-            for ln in comb.splitlines():
+            for ln in out_lines:
                 if "GUARD_CODE=" in ln:
                     gcode = ln.split("GUARD_CODE=", 1)[1].strip().split()[0]
                     break
-            raise VisualGuardError(gcode, f"Remote render failed (rc={rem.returncode})", tail_text(comb, 40))
+            raise VisualGuardError(gcode, f"Remote render failed (rc={rc})", tail_text(comb, 40))
 
         mp4_local = out_dir / f"visual_shard_{shard_id}.mp4"
         dl = subprocess.run(["scp", *scp_opts, f"{target}:/tmp/vis_out/visual_shard_{shard_id}.mp4", str(mp4_local)], capture_output=True, text=True, timeout=180)
