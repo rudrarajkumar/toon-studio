@@ -553,8 +553,9 @@ def fix_npcs_and_bridge_grounding(sc) -> list[str]:
                     gz = raycast_walkable_z(sc, dg, x, y, last_z, prefer_bridge=is_bridge)
                     if gz is not None:
                         last_z = gz + (0.03 if is_bridge else 0.01)
-                    fc_z.keyframe_insert(fr, value=last_z)
+                    fc_z.keyframe_points.insert(fr, last_z)
                     z_samples.append(round(last_z, 2))
+                fc_z.update()
                 make_fcurves_cyclic(act)
                 fixed_animated += 1
                 if is_bridge:
@@ -830,6 +831,8 @@ def fix_bus_and_all_vehicles(sc) -> list[str]:
                     k.data = k.data.copy()
                 k.parent = None
                 k.matrix_world = Matrix.Translation((-cx, -cy, -min_z)) @ mw
+                k.hide_viewport = False
+                k.hide_set(False)
                 k.hide_select = False
                 valid.append(k)
 
@@ -934,6 +937,8 @@ def fix_bus_and_all_vehicles(sc) -> list[str]:
                 k.data = k.data.copy()
             k.parent = None
             k.matrix_world = loc_mat
+            k.hide_viewport = False
+            k.hide_set(False)
             k.hide_select = False
             valid.append(k)
         if not valid:
@@ -1167,6 +1172,7 @@ def optimize_shading_and_merge_static(sc) -> list[str]:
             c.objects.unlink(o)
         merged_col.objects.link(o)
         o.hide_viewport = False
+        o.hide_set(False)
         o.hide_select = False
         tiles[(int(math.floor(mw.translation.x / 120.0)), int(math.floor(mw.translation.y / 120.0)))].append(o)
 
