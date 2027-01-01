@@ -511,5 +511,28 @@
       "School_UpperFloors_Roof"
     ],
     "version": "v6_zero_void_dense_interconnected_metropolis"
+  },
+  "stryga_lookdev_v2": {
+    "status": "active_universal_style_standard",
+    "reference_video": "http://www.youtube.com/watch?v=oz8jscnaPDo",
+    "shader_module": "v24/stryga_lookdev_v2.py",
+    "outline_hex": "#1E1B2E",
+    "features": [
+      "3_tone_cel_ramp",
+      "2d_crescent_specular_edge_shine",
+      "warm_golden_fresnel_rim",
+      "compositor_dreamy_fog_glow_halation",
+      "modular_diagonal_golden_sunrays",
+      "dual_glb_principled_coat_export"
+    ],
+    "synced_assets": {
+      "hero_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/hero_main_v5_lookdev.blend",
+      "hero_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/hero_main_v5_lookdev.glb",
+      "female_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/female_base_v5_lookdev.blend",
+      "female_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/female_base_v5_lookdev.glb",
+      "male_blend": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/male_base_v5_lookdev.blend",
+      "male_glb": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/male_base_v5_lookdev.glb",
+      "outfits_zip": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_outfit_engine_v5_lookdev_glbs.zip"
+    }
   }
 }
