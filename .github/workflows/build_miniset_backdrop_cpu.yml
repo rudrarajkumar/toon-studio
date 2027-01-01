@@ -1,0 +1,78 @@
+name: Free CPU - Build Thin Main Ave Strip + Baked City Backdrop Mini-Set
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-miniset-backdrop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1, FFmpeg & Download Locked Studio Blends
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/mb_in /tmp/mb_out /tmp/mb_qa
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 20 --max-time 180 --retry 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1"
+          for F in stryga_atp_city_master_v8_studio.blend hero_main_v6_humanrig.blend stryga_human_ual_anims_18fps.blend; do
+            echo "Downloading $F ..."
+            curl -fSL --connect-timeout 20 --max-time 180 --retry 3 \
+              -H "Authorization: Bearer ${GH_TOKEN}" "${BASE_URL}/${F}" -o "/tmp/mb_in/${F}"
+          done
+          ls -lh /tmp/mb_in
+
+      - name: Build Thin Strip + Baked Backdrop Mini-Set & 2-Panel QA (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/build_miniset_backdrop_cpu.py -- \
+            --city-blend /tmp/mb_in/stryga_atp_city_master_v8_studio.blend \
+            --hero-blend /tmp/mb_in/hero_main_v6_humanrig.blend \
+            --anim-lib /tmp/mb_in/stryga_human_ual_anims_18fps.blend \
+            --out-blend /tmp/mb_out/stryga_miniset_mainave_backdrop.blend \
+            --qa-dir /tmp/mb_qa \
+            --out-report /tmp/mb_out/miniset_backdrop_report.txt
+
+          ffmpeg -y -i /tmp/mb_qa/backdrop_mainave.jpg -i /tmp/mb_qa/miniset_final_shot.jpg \
+            -filter_complex "[0:v]scale=960:540[l];[1:v]scale=960:540[r];[l][r]hstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/mb_out/miniset_mainave_backdrop_qa.jpg
+          ls -lh /tmp/mb_out
+
+      - name: Upload stryga_miniset_mainave_backdrop.blend to library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload library-v1 /tmp/mb_out/stryga_miniset_mainave_backdrop.blend \
+            -R "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Upload 2-Panel QA & Footprint Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: miniset-backdrop-qa
+          path: |
+            /tmp/mb_out/miniset_mainave_backdrop_qa.jpg
+            /tmp/mb_out/miniset_backdrop_report.txt
+          retention-days: 7
