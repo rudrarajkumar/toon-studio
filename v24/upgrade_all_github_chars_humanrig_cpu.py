@@ -284,23 +284,27 @@ def main():
                     zf.write(fg, arcname=fg.name)
             report.append(f"  PACKED: {out_zip.name} ({len(upgraded_outfit_files)} GLBs, {out_zip.stat().st_size/1024/1024:.2f} MB)")
 
-    # 3) Upgrade any humanoid character rigs inside library-v1/toon_library_v1.blend
+    # 3) Upgrade any humanoid character rigs inside library-v1/toon_library_v1.blend (safe against Blender 5.x format)
     toon_lib = in_dir / "toon_library_v1.blend"
     if toon_lib.is_file():
         report.append("\n[TOON_LIBRARY_V1.BLEND] Scanning for stored humanoid rigs:")
-        bpy.ops.wm.open_mainfile(filepath=str(toon_lib))
-        h_arms = [o for o in bpy.data.objects if hrc.is_humanoid_armature(o)]
-        if h_arms:
-            for idx, arm in enumerate(h_arms):
-                nm = arm.name
-                _, msg = hrc.convert_armature_to_human_rig(arm, rig_name=f"StrygaHumanRig_Lib_{idx}", preserve_local_space=True)
-                report.append(f"  [OK] {nm} -> {msg}")
-            afix = hrc.fix_all_alpha_face_materials()
-            out_lib = out_dir / "toon_library_v2_humanrig.blend"
-            bpy.ops.wm.save_as_mainfile(filepath=str(out_lib), compress=True)
-            report.append(f"  SAVED: {out_lib.name} ({out_lib.stat().st_size/1024/1024:.2f} MB, alpha_fixed={afix})")
-        else:
-            report.append("  No humanoid armatures found inside toon_library_v1.blend.")
+        hdr = toon_lib.read_bytes()[:20]
+        try:
+            bpy.ops.wm.open_mainfile(filepath=str(toon_lib))
+            h_arms = [o for o in bpy.data.objects if hrc.is_humanoid_armature(o)]
+            if h_arms:
+                for idx, arm in enumerate(h_arms):
+                    nm = arm.name
+                    _, msg = hrc.convert_armature_to_human_rig(arm, rig_name=f"StrygaHumanRig_Lib_{idx}", preserve_local_space=True)
+                    report.append(f"  [OK] {nm} -> {msg}")
+                afix = hrc.fix_all_alpha_face_materials()
+                out_lib = out_dir / "toon_library_v2_humanrig.blend"
+                bpy.ops.wm.save_as_mainfile(filepath=str(out_lib), compress=True)
+                report.append(f"  SAVED: {out_lib.name} ({out_lib.stat().st_size/1024/1024:.2f} MB, alpha_fixed={afix})")
+            else:
+                report.append("  No humanoid armatures found inside toon_library_v1.blend.")
+        except Exception as exc:
+            report.append(f"  [SKIPPED - INCOMPATIBLE FORMAT] header={hdr!r} | err={exc}")
 
     # 4) Scan EVERY .glb stored anywhere inside the git repo!
     report.append("\n[GIT REPO GLB SCAN] Scanning all .glb files in rudrarajkumar/toon-studio:")
