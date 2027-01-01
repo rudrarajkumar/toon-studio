@@ -153,6 +153,9 @@ while kill -0 "$BPID" 2>/dev/null; do
   NOW="$(date +%s)"
   CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 \( -name "*.jpg" -o -name "*.png" \) 2>/dev/null | wc -l | tr -d "[:space:]")"
   if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
+    if [ "$LAST_COUNT" -eq 0 ]; then
+      grep -E "Frame1_GPU_Gate|rig culling" /tmp/vis_blender.log 2>/dev/null | head -n 4 || true
+    fi
     ELAP="$((NOW - START_TS))"
     echo "[POD s__SHARD_ID__] Progress: $CUR_COUNT GPU frames rendered (${ELAP}s)"
     LAST_COUNT="$CUR_COUNT"

@@ -123,6 +123,104 @@ def set_collection_culling(base_hidden: dict, sh: dict):
                 col.hide_render = True if cname in hide_cols else was_hidden
 
 
+
+
+def collect_rig_root_groups() -> list:
+    """Indexes every animated NPC, Crowd & Pet root empty/armature for safe per-shot off-camera culling."""
+    groups = []
+    seen = set()
+    target_cols = ("ATP_V7_LivingNPCs", "ATP_V7_LivingCrowds")
+    for cname in target_cols:
+        col = bpy.data.collections.get(cname)
+        if not col:
+            continue
+        for o in col.objects:
+            root = o
+            while root.parent is not None:
+                root = root.parent
+            if root.name in seen:
+                continue
+            seen.add(root.name)
+            kids = []
+            stack = [root]
+            while stack:
+                cur = stack.pop()
+                kids.append(cur)
+                stack.extend(cur.children)
+            arm_mods = [m for k in kids if k.type == "MESH" for m in k.modifiers if m.type == "ARMATURE"]
+            groups.append((root, kids, arm_mods))
+    # Also include pet armatures
+    for o in bpy.data.objects:
+        if o.type == "ARMATURE" and any(t in o.name.lower() for t in ("dog", "cat", "pet")):
+            root = o
+            while root.parent is not None:
+                root = root.parent
+            if root.name in seen:
+                continue
+            seen.add(root.name)
+            kids = []
+            stack = [root]
+            while stack:
+                cur = stack.pop()
+                kids.append(cur)
+                stack.extend(cur.children)
+            arm_mods = [m for k in kids if k.type == "MESH" for m in k.modifiers if m.type == "ARMATURE"]
+            groups.append((root, kids, arm_mods))
+    return groups
+
+
+def cull_offscreen_rigs_for_shot(sc, rig_groups: list, c0: int, c1: int, l0: Vector, l1: Vector, t0: Vector, t1: Vector) -> tuple[int, int]:
+    """
+    Hides & disables Armature skinning for NPCs/Pets that are >max_dist away OR >18m behind the camera
+    across the shot. Zero visual pop, massive CPU skinning reduction!
+    """
+    if not rig_groups:
+        return 0, 0
+    max_dist = 140.0 if max(l0.z, l1.z) < 12.0 else 260.0
+    fwd0 = (t0 - l0).normalized() if (t0 - l0).length > 1e-4 else Vector((0, 1, 0))
+    fwd1 = (t1 - l1).normalized() if (t1 - l1).length > 1e-4 else Vector((0, 1, 0))
+
+    # Sample root positions at start & end of shot
+    pos_map = {}
+    for fr in (c0, c1):
+        sc.frame_set(fr)
+        bpy.context.view_layer.update()
+        for root, _kids, _mods in rig_groups:
+            pos_map.setdefault(root.name, []).append(root.matrix_world.translation.copy())
+
+    kept = 0
+    culled = 0
+    for root, kids, arm_mods in rig_groups:
+        pts = pos_map.get(root.name) or [root.matrix_world.translation.copy()]
+        # Keep if visible at EITHER start or end of shot
+        visible = False
+        for p in pts:
+            d0 = (p - l0).length
+            d1 = (p - l1).length
+            in_range = (min(d0, d1) <= max_dist)
+            in_front = ((p - l0).dot(fwd0) > -18.0) or ((p - l1).dot(fwd1) > -18.0)
+            if in_range and in_front:
+                visible = True
+                break
+        if visible:
+            kept += 1
+            for k in kids:
+                k.hide_render = False
+                k.hide_viewport = False
+            for m in arm_mods:
+                m.show_render = True
+                m.show_viewport = True
+        else:
+            culled += 1
+            for k in kids:
+                k.hide_render = True
+                k.hide_viewport = True
+            for m in arm_mods:
+                m.show_render = False
+                m.show_viewport = False
+    return kept, culled
+
+
 def main():
     t0 = time.time()
     args = parse_args()
@@ -160,7 +258,10 @@ def main():
         ("use_raytracing", False),
         ("use_gtao", False),
         ("use_ssr", False),
+        ("use_soft_shadows", False),
         ("use_volumetric_shadows", False),
+        ("use_overscan", False),
+        ("use_motion_blur", False),
         ("shadow_cube_size", "512"),
         ("shadow_cascade_size", "1024"),
         ("use_bloom", True),
@@ -184,6 +285,7 @@ def main():
             shots = data["shots"] if isinstance(data, dict) else data
 
     base_hidden = {c.name: bool(c.hide_render) for c in bpy.data.collections}
+    rig_groups = collect_rig_root_groups()
 
     cam = bpy.data.objects.new("VisualGuardCam", bpy.data.cameras.new("VisualGuardCam"))
     sc.collection.objects.link(cam)

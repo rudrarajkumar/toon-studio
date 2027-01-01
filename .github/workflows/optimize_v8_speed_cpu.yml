@@ -1,0 +1,75 @@
+name: Free CPU - Turbo-Optimize v8_studio City Speed (Remove CPU Bottlenecks + Parity QA)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  turbo-optimize-v8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1, FFmpeg & Foreground Download v8_studio.blend
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/tb_in /tmp/tb_out /tmp/tb_qa
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 20 --max-time 180 --retry 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          echo "Downloading stryga_atp_city_master_v8_studio.blend ..."
+          curl -fSL --connect-timeout 20 --max-time 180 --retry 3 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1/stryga_atp_city_master_v8_studio.blend" \
+            -o /tmp/tb_in/stryga_atp_city_master_v8_studio.blend
+          ls -lh /tmp/tb_in
+
+      - name: Profile Before, Optimize City & Profile After + Parity QA (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/optimize_v8_speed_cpu.py -- \
+            --in-blend /tmp/tb_in/stryga_atp_city_master_v8_studio.blend \
+            --out-blend /tmp/tb_out/stryga_atp_city_master_v8_studio.blend \
+            --qa-dir /tmp/tb_qa \
+            --out-report /tmp/tb_out/v8_turbo_report.txt
+
+          ffmpeg -y -i /tmp/tb_qa/p1_before.jpg -i /tmp/tb_qa/p2_after.jpg \
+            -filter_complex "[0:v][1:v]hstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/tb_out/v8_fast_parity_qa.jpg
+          ls -lh /tmp/tb_out
+
+      - name: Upload Turbo-Optimized stryga_atp_city_master_v8_studio.blend to library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload library-v1 /tmp/tb_out/stryga_atp_city_master_v8_studio.blend \
+            -R "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Upload Parity QA & Before/After Profiler Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: v8-turbo-speed-qa
+          path: |
+            /tmp/tb_out/v8_fast_parity_qa.jpg
+            /tmp/tb_out/v8_turbo_report.txt
+          retention-days: 7
