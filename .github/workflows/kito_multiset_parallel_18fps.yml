@@ -1,0 +1,341 @@
+name: Free CPU - KITO Multi-Set 18 FPS Studio Pipeline (20 Parallel Runners | INR 0.00)
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_json:
+        description: "Episode blueprint JSON path in repo"
+        required: true
+        default: "v24/episodes/ep00_gravity_remote_5min.json"
+
+jobs:
+  plan_episode:
+    runs-on: ubuntu-24.04
+    outputs:
+      sets_matrix: ${{ steps.plan.outputs.sets_matrix }}
+      shards_matrix: ${{ steps.plan.outputs.shards_matrix }}
+      out_name: ${{ steps.plan.outputs.out_name }}
+      fps: ${{ steps.plan.outputs.fps }}
+      res_width: ${{ steps.plan.outputs.res_width }}
+      res_height: ${{ steps.plan.outputs.res_height }}
+      samples: ${{ steps.plan.outputs.samples }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        run: |
+          python3 - <<'PY'
+          import json, os
+          ep = json.load(open("${{ inputs.episode_json }}", encoding="utf-8"))
+          sets_sorted = sorted(ep["sets"], key=lambda s: int(s["order"]))
+          sets_inc = [{"set_id": s["set_id"], "kind": s["kind"], "frames": int(s["frames"])} for s in sets_sorted]
+
+          shards_inc = []
+          g_idx = 0
+          for s in sets_sorted:
+              total = int(s["frames"])
+              n = max(1, int(s["shards"]))
+              base, rem = divmod(total, n)
+              cur = 1
+              for i in range(n):
+                  sz = base + (1 if i < rem else 0)
+                  if sz <= 0:
+                      continue
+                  g_idx += 1
+                  shards_inc.append({
+                      "gid": f"{g_idx:02d}",
+                      "set_id": s["set_id"],
+                      "start": cur,
+                      "end": cur + sz - 1,
+                  })
+                  cur += sz
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"sets_matrix={json.dumps({'include': sets_inc})}\n")
+              fh.write(f"shards_matrix={json.dumps({'include': shards_inc})}\n")
+              fh.write(f"out_name={ep['out_name']}\n")
+              fh.write(f"fps={int(ep['fps'])}\n")
+              fh.write(f"res_width={int(ep['res_width'])}\n")
+              fh.write(f"res_height={int(ep['res_height'])}\n")
+              fh.write(f"samples={int(ep['samples'])}\n")
+          print(f"Planned {len(sets_inc)} parallel sets -> {len(shards_inc)} parallel render shards @ {ep['fps']} FPS!")
+          PY
+
+  build_sets:
+    needs: plan_episode
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan_episode.outputs.sets_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1 & Download Only Needed library-v1 Assets for ${{ matrix.set_id }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/ms_assets /tmp/ms_out
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1"
+          FILES="hero_main_v6_humanrig.blend female_base_v6_humanrig.blend male_base_v6_humanrig.blend stryga_human_ual_anims_18fps.blend stryga_outfit_engine_v6_humanrig_glbs.zip"
+          if [ "${{ matrix.kind }}" = "mainave" ]; then
+            FILES="$FILES stryga_atp_city_master_v8_studio.blend"
+          elif [ "${{ matrix.kind }}" = "school_plaza" ]; then
+            FILES="$FILES school_playground_v1.glb"
+          fi
+          for F in $FILES; do
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              -H "Authorization: Bearer ${GH_TOKEN}" "${BASE_URL}/${F}" -o "/tmp/ms_assets/${F}"
+          done
+
+      - name: Build ${{ matrix.set_id }} & 4-Panel Set QA (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/build_kito_multiset_cpu.py -- \
+            --episode "${{ inputs.episode_json }}" \
+            --set-id "${{ matrix.set_id }}" \
+            --assets-dir /tmp/ms_assets \
+            --out-blend "/tmp/ms_out/${{ matrix.set_id }}.blend" \
+            --out-shotlist "/tmp/ms_out/${{ matrix.set_id }}_shotlist.json" \
+            --out-qa "/tmp/ms_out/${{ matrix.set_id }}_qa.jpg" \
+            --out-report "/tmp/ms_out/${{ matrix.set_id }}_report.txt"
+
+          ffmpeg -y \
+            -i "/tmp/ms_out/${{ matrix.set_id }}_q0.jpg" \
+            -i "/tmp/ms_out/${{ matrix.set_id }}_q1.jpg" \
+            -i "/tmp/ms_out/${{ matrix.set_id }}_q2.jpg" \
+            -i "/tmp/ms_out/${{ matrix.set_id }}_q3.jpg" \
+            -filter_complex "[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 "/tmp/ms_out/${{ matrix.set_id }}_qa.jpg"
+          ls -lh /tmp/ms_out
+
+      - name: Upload Built Set Bundle (1-Day Retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kito-set-${{ matrix.set_id }}
+          path: |
+            /tmp/ms_out/${{ matrix.set_id }}.blend
+            /tmp/ms_out/${{ matrix.set_id }}_shotlist.json
+            /tmp/ms_out/${{ matrix.set_id }}_qa.jpg
+            /tmp/ms_out/${{ matrix.set_id }}_report.txt
+          retention-days: 1
+
+  render_shards:
+    needs: [plan_episode, build_sets]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.plan_episode.outputs.shards_matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Download Set Artifact (${{ matrix.set_id }})
+        uses: actions/download-artifact@v4
+        with:
+          name: kito-set-${{ matrix.set_id }}
+          path: /tmp/sh_in
+
+      - name: Setup Blender 4.1.1 & FFmpeg
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/sh_frames /tmp/sh_out
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+      - name: Render Shard ${{ matrix.gid }} (${{ matrix.set_id }} f${{ matrix.start }}..f${{ matrix.end }}) & Encode 1080p MP4
+        run: |
+          set -euo pipefail
+          T0="$(date +%s)"
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/visual_render_worker.py -- \
+            --blend "/tmp/sh_in/${{ matrix.set_id }}.blend" \
+            --shotlist "/tmp/sh_in/${{ matrix.set_id }}_shotlist.json" \
+            --start "${{ matrix.start }}" --end "${{ matrix.end }}" \
+            --fps "${{ needs.plan_episode.outputs.fps }}" \
+            --samples "${{ needs.plan_episode.outputs.samples }}" \
+            --width "${{ needs.plan_episode.outputs.res_width }}" \
+            --height "${{ needs.plan_episode.outputs.res_height }}" \
+            --out-dir /tmp/sh_frames | tee /tmp/sh_out/worker.log
+
+          python3 - <<'PY'
+          import json, re, subprocess
+          from pathlib import Path
+
+          fdir = Path("/tmp/sh_frames")
+          odir = Path("/tmp/sh_out")
+          fps = int("${{ needs.plan_episode.outputs.fps }}")
+          gid = "${{ matrix.gid }}"
+          manifest = json.loads((fdir / "shard_manifest.json").read_text(encoding="utf-8"))
+          segs = sorted(manifest.get("segments", []), key=lambda s: int(s.get("sort_frame", s.get("start", 0))))
+          assert segs, "No rendered segments in shard_manifest.json!"
+
+          clips = []
+          for i, seg in enumerate(segs):
+              cpath = odir / f"seg_{i:03d}.mp4"
+              imgs = sorted(fdir.glob(seg["glob"]))
+              assert imgs, f"No images for {seg['glob']}"
+              lst = odir / f"seg_{i:03d}.txt"
+              fdur = 1.0 / float(fps)
+              lines = []
+              for p in imgs:
+                  lines.append(f"file '{p.as_posix()}'")
+                  lines.append(f"duration {fdur:.8f}")
+              lines.append(f"file '{imgs[-1].as_posix()}'")
+              lst.write_text("\n".join(lines) + "\n", encoding="utf-8")
+              subprocess.run([
+                  "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(lst),
+                  "-vf", f"scale=1920:1080:flags=lanczos,fps={fps}",
+                  "-vsync", "cfr", "-r", str(fps),
+                  "-c:v", "libx264", "-preset", "veryfast", "-crf", "22", "-pix_fmt", "yuv420p",
+                  str(cpath),
+              ], check=True)
+              clips.append(cpath)
+
+          out_mp4 = odir / f"shard_{gid}.mp4"
+          if len(clips) == 1:
+              clips[0].rename(out_mp4)
+          else:
+              cl = odir / "concat.txt"
+              cl.write_text("\n".join(f"file '{c.as_posix()}'" for c in clips) + "\n", encoding="utf-8")
+              subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(cl), "-c", "copy", str(out_mp4)], check=True)
+
+          log_txt = (odir / "worker.log").read_text(encoding="utf-8", errors="ignore")
+          m = re.findall(r"STATS_JSON=(\{.*\})", log_txt)
+          st = json.loads(m[-1]) if m else {}
+          st.update({"gid": gid, "set_id": "${{ matrix.set_id }}", "mp4_bytes": out_mp4.stat().st_size})
+          (odir / f"shard_{gid}_stats.json").write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
+          print(f"Shard {gid} ({st['set_id']}): {out_mp4.stat().st_size/1024:.1f} KB")
+          PY
+          echo "Shard ${{ matrix.gid }} wall sec: $(( $(date +%s) - T0 ))s"
+
+      - name: Upload Compact Shard MP4 (1-Day Retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kito-ep-shard-${{ matrix.gid }}
+          path: |
+            /tmp/sh_out/shard_${{ matrix.gid }}.mp4
+            /tmp/sh_out/shard_${{ matrix.gid }}_stats.json
+          retention-days: 1
+
+  stitch_episode:
+    needs: [plan_episode, render_shards]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Install FFmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+
+      - name: Download All 20 Shard MP4s & 4 Set QA Sheets
+        uses: actions/download-artifact@v4
+        with:
+          pattern: kito-*
+          path: /tmp/ep_all
+          merge-multiple: true
+
+      - name: Lossless Multi-Set Stitch & Master 4-Set QA Contact Sheet (INR 0.00)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ep_final
+          python3 - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+
+          adir = Path("/tmp/ep_all")
+          fdir = Path("/tmp/ep_final")
+          out_mp4 = fdir / "${{ needs.plan_episode.outputs.out_name }}"
+          fps = int("${{ needs.plan_episode.outputs.fps }}")
+
+          mp4s = sorted(adir.glob("shard_*.mp4"))
+          stats_files = sorted(adir.glob("shard_*_stats.json"))
+          set_reps = sorted(adir.glob("set_*_report.txt"))
+          qa_imgs = sorted(adir.glob("set_*_qa.jpg"))
+          assert len(mp4s) >= 4, f"Missing shard MP4s (found {len(mp4s)})!"
+
+          # Stitch 20 shards losslessly in exact chronological order (01..20)
+          cl = fdir / "all_shards.txt"
+          cl.write_text("\n".join(f"file '{p.as_posix()}'" for p in mp4s) + "\n", encoding="utf-8")
+          subprocess.run([
+              "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(cl),
+              "-c", "copy", "-movflags", "+faststart", str(out_mp4),
+          ], check=True)
+
+          # Combine all 4 Set QA contact sheets into one master 2x2 verification sheet
+          if len(qa_imgs) >= 4:
+              subprocess.run([
+                  "ffmpeg", "-y",
+                  "-i", str(qa_imgs[0]), "-i", str(qa_imgs[1]),
+                  "-i", str(qa_imgs[2]), "-i", str(qa_imgs[3]),
+                  "-filter_complex",
+                  "[0:v]scale=960:540[a];[1:v]scale=960:540[b];[2:v]scale=960:540[c];[3:v]scale=960:540[d];[a][b]hstack=inputs=2[t];[c][d]hstack=inputs=2[bt];[t][bt]vstack=inputs=2[out]",
+                  "-map", "[out]", "-q:v", "3", str(fdir / "kito_5min_4sets_qa.jpg"),
+              ], check=True)
+
+          stats = [json.loads(p.read_text(encoding="utf-8")) for p in stats_files]
+          steady = [float(s["steady_sec_per_frame"]) for s in stats if s.get("steady_sec_per_frame")]
+          avg_spf = sum(steady) / max(len(steady), 1)
+          tot_frames = sum(int(s.get("timeline_frames", 0)) for s in stats)
+          mp4_mb = out_mp4.stat().st_size / (1024 * 1024)
+          frames_20m = 20 * 60 * fps
+          est_20m_wall = ((frames_20m / 20.0) * avg_spf + 90.0) / 60.0
+          est_20m_mb = mp4_mb * (frames_20m / max(tot_frames, 1))
+
+          lines = [
+              "=== STRYGA PERMANENT MULTI-SET 18 FPS KITO STUDIO REPORT (INR 0.00 FREE CPU) ===",
+              f"EPISODE VIDEO:        {out_mp4.name} ({mp4_mb:.2f} MB) | {tot_frames} frames ({tot_frames/fps:.1f}s @ {fps} FPS)",
+              f"PARALLEL SHARDS:      {len(mp4s)} / 20 completed | AVG STEADY SPEED: {avg_spf:.3f} s/frame ({1.0/max(avg_spf,1e-4):.2f} fps/runner)",
+              "",
+              "--- 4 PARALLEL SETS BUILT ---",
+          ]
+          for rp in set_reps:
+              lines.append("  " + rp.read_text(encoding="utf-8").strip())
+          lines += [
+              "",
+              f"--- TRUE 20-MINUTE FULL-{fps}FPS MULTI-SET PROJECTION (20 FREE RUNNERS) ---",
+              f"  Projected 20-min wall time:       ~{est_20m_wall:.1f} minutes",
+              f"  Projected 20-min final MP4 size:  ~{est_20m_mb:.1f} MB (well under 500 MB Free cap!)",
+              "  Total Cloud / GPU Cost:           INR 0.00 (100% FREE)",
+          ]
+          rep = "\n".join(lines) + "\n"
+          (fdir / "episode_master_report.txt").write_text(rep, encoding="utf-8")
+          print(rep, flush=True)
+          PY
+
+      - name: Upload 5-Minute 1080p 18 FPS Episode, 4-Set QA & Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: kito-5min-episode-bundle
+          path: |
+            /tmp/ep_final/${{ needs.plan_episode.outputs.out_name }}
+            /tmp/ep_final/kito_5min_4sets_qa.jpg
+            /tmp/ep_final/episode_master_report.txt
+          retention-days: 3

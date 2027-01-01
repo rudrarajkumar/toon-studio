@@ -1,0 +1,43 @@
+{
+  "episode_id": "ep00_gravity_remote_5min",
+  "title": "What If You Found a Gravity Remote?",
+  "fps": 18,
+  "res_width": 1600,
+  "res_height": 900,
+  "samples": 2,
+  "out_name": "stryga_kito_5min_multiset_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_bedroom",
+      "order": 1,
+      "kind": "bedroom",
+      "frames": 1350,
+      "shards": 5,
+      "desc": "Act 1 (0:00-1:15): Hero discovers the Gravity Remote in his sunlit bedroom; furniture floats as Maya bursts in"
+    },
+    {
+      "set_id": "set_02_mainave",
+      "order": 2,
+      "kind": "mainave",
+      "frames": 1620,
+      "shards": 6,
+      "desc": "Act 2 (1:15-2:45): Main Ave street chaos — forward traffic, zero-gravity floating props & Sky Anomaly (zero bridge-pillar zone)"
+    },
+    {
+      "set_id": "set_03_school",
+      "order": 3,
+      "kind": "school_plaza",
+      "frames": 1260,
+      "shards": 5,
+      "desc": "Act 3 (2:45-3:55): School Courtyard (school_playground_v1.glb) — Hero, Maya & classmate test zero-gravity vortex"
+    },
+    {
+      "set_id": "set_04_vault",
+      "order": 4,
+      "kind": "secret_vault",
+      "frames": 1170,
+      "shards": 4,
+      "desc": "Act 4 (3:55-5:00): Secret Control Vault — Hero & Maya confront the Director beside the glowing city hologram & restore gravity"
+    }
+  ]
+}
