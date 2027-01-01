@@ -1,0 +1,240 @@
+name: Visual-Only GPU Render (PowerPod Kill-Switch Guard)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "scan = FREE live template/offer check (INR 0). render = visual-only 1-3 GPU guarded render."
+        required: true
+        default: "scan"
+        type: choice
+        options:
+          - scan
+          - render
+      gpu_filter:
+        description: "Preferred GPU (falls back to cheapest RTX 3060 / 4060 Ti / 4070)"
+        required: false
+        default: "RTX 3060"
+        type: string
+      max_hourly:
+        description: "Max hourly price cap in account currency (INR)"
+        required: false
+        default: "20"
+        type: string
+      template_id:
+        description: "PowerPod template_id (check via mode=scan first; auto-installs Blender 4.3.2 if absent)"
+        required: false
+        default: "1"
+        type: string
+      offer_id:
+        description: "Optional exact offer_id from scan (blank = auto-pick cheapest healthy offer)"
+        required: false
+        default: ""
+        type: string
+      shards:
+        description: "'01' (1 GPU cheapest) or '01,02,03' (3 parallel GPUs fastest)"
+        required: false
+        default: "01"
+        type: string
+      total_frames:
+        description: "Timeline frames @ 24fps (120 = 5s proof = 60 unique GPU frames on 2s; 7200 = 5m)"
+        required: false
+        default: "120"
+        type: string
+      frame_step:
+        description: "2 = 12 FPS on 2s (50% cheaper, cartoon timing); 1 = literal 24 FPS"
+        required: false
+        default: "2"
+        type: string
+      samples:
+        description: "EEVEE samples (4 = ultra-fast crisp cel look)"
+        required: false
+        default: "4"
+        type: string
+      shotlist_path:
+        description: "Optional JSON shotlist path in repo (blank = built-in 4-shot living city proof)"
+        required: false
+        default: ""
+        type: string
+      blend_url:
+        description: "Optional direct .blend URL (blank = locked stryga_atp_city_master_v7_living.blend)"
+        required: false
+        default: ""
+        type: string
+      boot_cap_minutes:
+        description: "Boot wait cap per host before instant destroy & failover (minutes)"
+        required: false
+        default: "8"
+        type: string
+      stop_after_minutes:
+        description: "Hard server-side PowerPod auto-stop backstop per GPU (minutes)"
+        required: false
+        default: "15"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  visual_scan:
+    if: inputs.mode == 'scan'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free Live Template & Cheapest GPU Offer Scan (INR 0.00)
+        env:
+          VISUAL_MODE: scan
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
+          MAX_HOURLY: ${{ inputs.max_hourly }}
+        run: python3 v24/powerpod_visual_guard.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: visual-powerpod-scan
+          path: visual_out/visual_scan_report.txt
+          retention-days: 3
+
+  visual_plan:
+    if: inputs.mode == 'render'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - name: Compute GPU Shard Frame Ranges (FREE)
+        id: plan
+        env:
+          TOTAL_FRAMES: ${{ inputs.total_frames }}
+          SHARDS_IN: ${{ inputs.shards }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, math, os
+          total = max(2, int(os.environ.get("TOTAL_FRAMES", "120") or "120"))
+          wanted = [s.strip().zfill(2) for s in os.environ.get("SHARDS_IN", "01").split(",") if s.strip()]
+          n = max(1, len(wanted))
+          # If retrying a single shard > 01 (e.g. '02'), assume 3-way split
+          splits = 3 if any(int(s) > n for s in wanted) else n
+          chunk = math.ceil(total / splits)
+          inc = []
+          for i in range(splits):
+              sid = f"{i+1:02d}"
+              if sid not in wanted:
+                  continue
+              s = i * chunk + 1
+              e = min(total, s + chunk - 1)
+              if s <= e:
+                  inc.append({"shard_id": sid, "start_frame": s, "end_frame": e})
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
+
+  visual_gpu_shards:
+    if: inputs.mode == 'render'
+    needs: visual_plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.visual_plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Visual Guarded GPU Shard ${{ matrix.shard_id }} (f${{ matrix.start_frame }}..f${{ matrix.end_frame }})
+        env:
+          VISUAL_MODE: render
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+          POWERPOD_SSH_KEY: ${{ secrets.POWERPOD_SSH_KEY }}
+          GPU_FILTER: ${{ inputs.gpu_filter }}
+          MAX_HOURLY: ${{ inputs.max_hourly }}
+          TEMPLATE_ID: ${{ inputs.template_id }}
+          OFFER_ID: ${{ inputs.offer_id }}
+          SHARD_ID: ${{ matrix.shard_id }}
+          START_FRAME: ${{ matrix.start_frame }}
+          END_FRAME: ${{ matrix.end_frame }}
+          FRAME_STEP: ${{ inputs.frame_step }}
+          SAMPLES: ${{ inputs.samples }}
+          SHOTLIST_PATH: ${{ inputs.shotlist_path }}
+          BLEND_URL: ${{ inputs.blend_url }}
+          BOOT_CAP_MINUTES: ${{ inputs.boot_cap_minutes }}
+          STOP_AFTER_MINUTES: ${{ inputs.stop_after_minutes }}
+        run: python3 v24/powerpod_visual_guard.py
+
+      - name: Redundant Kill-Switch #2 Destroy & SSH Cleanup (always runs)
+        if: always()
+        env:
+          POWERPOD_API_KEY: ${{ secrets.POWERPOD_API_KEY }}
+        run: python3 scripts/powerpod_ci.py destroy
+
+      - name: Upload Visual Shard ${{ matrix.shard_id }} MP4 & Report
+        if: always() && hashFiles('visual_out/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-shard-${{ matrix.shard_id }}
+          path: visual_out/
+          retention-days: 5
+
+  visual_stitch:
+    if: always() && inputs.mode == 'render' && needs.visual_plan.result == 'success'
+    needs: [visual_plan, visual_gpu_shards]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download all visual shard outputs
+        uses: actions/download-artifact@v4
+        with:
+          path: /tmp/vis_all
+          pattern: visual-shard-*
+
+      - name: Build Master Report & Stitch Video-Only MP4 (FREE CPU)
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/vis_final
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          root = Path("/tmp/vis_all")
+          reps = sorted(root.rglob("visual_shard_*_report.json"))
+          lines = ["=== VISUAL-ONLY POWERPOD KILL-SWITCH MASTER REPORT ==="]
+          ok_ids, fail_ids = [], []
+          for rp in reps:
+              d = json.loads(rp.read_text(encoding="utf-8"))
+              sid = d["shard_id"]
+              (ok_ids if d["status"] == "SUCCESS" else fail_ids).append(sid)
+              lines.append(
+                  f"[SHARD {sid}] {d['status']} | CODE={d['error_code']} | "
+                  f"f{d['start_frame']}..f{d['end_frame']} (step={d['frame_step']}) | "
+                  f"{d['gpu']} @ {d['hourly_rate']}/hr (offer={d['offer_id']}, tpl={d['template_id']}) | "
+                  f"DESTROYED={d['destroy_confirmed']} | {d['elapsed_sec']}s | {d['mp4_bytes']} bytes"
+              )
+              lines.append(f"  Msg: {d['message']}")
+              if d.get("stderr_tail"):
+                  for ln in d["stderr_tail"].splitlines()[-12:]:
+                      lines.append("    " + ln)
+          lines.append(f"\nSUCCEEDED: {','.join(ok_ids) if ok_ids else 'NONE'}")
+          lines.append(f"FAILED:    {','.join(fail_ids) if fail_ids else 'NONE'}")
+          Path("/tmp/vis_final/visual_master_report.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines))
+          PY
+
+          if ! grep -q "FAILED:    NONE" /tmp/vis_final/visual_master_report.txt; then
+            echo "One or more visual shards failed; skipping stitch."
+            exit 0
+          fi
+
+          find /tmp/vis_all -name "visual_shard_*.mp4" | sort | sed "s|^|file '|;s|$|'|" > /tmp/vis_concat.txt
+          if [ -s /tmp/vis_concat.txt ]; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+            ffmpeg -y -f concat -safe 0 -i /tmp/vis_concat.txt -c copy -movflags +faststart \
+              /tmp/vis_final/stryga_visual_1080p_24fps.mp4
+            ls -lh /tmp/vis_final
+          fi
+
+      - name: Upload Visual Master Report & Stitched Video-Only MP4
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: visual-master-bundle
+          path: /tmp/vis_final/
+          retention-days: 7
