@@ -1,0 +1,73 @@
+name: Free CPU - 3-Frame Mini-Set Worker Dry-Run (INR 0.00)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  worker-dry-run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1 & Download 15 MB Mini-Set
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/mw_in /tmp/mw_out
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 20 --max-time 180 --retry 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          curl -fSL --connect-timeout 20 --max-time 120 --retry 3 \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            "https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1/stryga_miniset_mainave_backdrop.blend" \
+            -o /tmp/mw_in/stryga_miniset_mainave_backdrop.blend
+          ls -lh /tmp/mw_in
+
+      - name: Run v24/visual_render_worker.py on Mini-Set (f1..f3 | 180s Hard Cap | INR 0.00)
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os, re, subprocess
+          src = open("v24/visual_render_worker.py", encoding="utf-8").read()
+          flags = set(re.findall(r'add_argument\(\s*["\'](--[a-zA-Z0-9_-]+)["\']', src))
+          print("Detected worker flags:", sorted(flags), flush=True)
+          cmd = [
+              "xvfb-run", "-a", os.path.expanduser("~/b41/blender"),
+              "-b", "--factory-startup", "--python-exit-code", "1",
+              "--python", "v24/visual_render_worker.py", "--",
+              "--blend", "/tmp/mw_in/stryga_miniset_mainave_backdrop.blend",
+              "--shotlist", "v24/shotlist_miniset_10s_bench.json",
+              "--start", "1", "--end", "3", "--fps", "18",
+              "--samples", "2", "--width", "1600", "--height", "900",
+          ]
+          for flag, val in [
+              ("--out-dir", "/tmp/mw_out"),
+              ("--outdir", "/tmp/mw_out"),
+              ("--out", "/tmp/mw_out"),
+              ("--manifest", "/tmp/mw_out/manifest.json"),
+              ("--stats", "/tmp/mw_out/stats.json"),
+              ("--stats-out", "/tmp/mw_out/stats.json"),
+              ("--shard-id", "01"),
+          ]:
+              if flag in flags:
+                  cmd.extend([flag, val])
+          print("CMD:", " ".join(cmd), flush=True)
+          subprocess.run(cmd, check=True, timeout=180)
+          PY
+          ls -lh /tmp/mw_out
+          cat /tmp/mw_out/stats.json 2>/dev/null || true
