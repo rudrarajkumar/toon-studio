@@ -1,0 +1,528 @@
+{
+  "fps": 15,
+  "total_frames": 900,
+  "shots": [
+    {
+      "name": "s01_crane_establish",
+      "start": 1,
+      "end": 48,
+      "lens": 24.0,
+      "loc_start": [
+        -1.5,
+        -14.0,
+        11.68
+      ],
+      "loc_end": [
+        -2.8,
+        -5.0,
+        4.38
+      ],
+      "tgt_start": [
+        -5.5,
+        14.0,
+        2.3800000000000003
+      ],
+      "tgt_end": [
+        -7.5,
+        8.5,
+        1.48
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s02_walk_track_med",
+      "start": 49,
+      "end": 96,
+      "lens": 32.0,
+      "loc_start": [
+        -5.6,
+        10.6,
+        1.66
+      ],
+      "loc_end": [
+        -5.6,
+        14.8,
+        1.62
+      ],
+      "tgt_start": [
+        -8.5,
+        8.6,
+        1.3599999999999999
+      ],
+      "tgt_end": [
+        -8.5,
+        12.8,
+        1.3599999999999999
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s03_low_stride_cars",
+      "start": 97,
+      "end": 144,
+      "lens": 28.0,
+      "loc_start": [
+        -5.9,
+        15.8,
+        0.9
+      ],
+      "loc_end": [
+        -5.9,
+        19.6,
+        1.1
+      ],
+      "tgt_start": [
+        -8.5,
+        12.8,
+        1.13
+      ],
+      "tgt_end": [
+        -8.5,
+        16.9,
+        1.3299999999999998
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s04_ots_down_avenue",
+      "start": 145,
+      "end": 186,
+      "lens": 28.0,
+      "loc_start": [
+        -7.0,
+        14.5,
+        1.73
+      ],
+      "loc_end": [
+        -6.9,
+        18.2,
+        1.7
+      ],
+      "tgt_start": [
+        -8.7,
+        22.0,
+        1.48
+      ],
+      "tgt_end": [
+        -8.7,
+        26.0,
+        1.48
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s05_greet_costar_2shot",
+      "start": 187,
+      "end": 228,
+      "lens": 36.0,
+      "loc_start": [
+        -5.3,
+        19.8,
+        1.64
+      ],
+      "loc_end": [
+        -5.7,
+        20.6,
+        1.6
+      ],
+      "tgt_start": [
+        -8.8,
+        21.8,
+        1.43
+      ],
+      "tgt_end": [
+        -8.8,
+        22.2,
+        1.46
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s06_snap_shock_cu",
+      "start": 229,
+      "end": 266,
+      "lens": 48.0,
+      "loc_start": [
+        -6.8,
+        23.6,
+        1.64
+      ],
+      "loc_end": [
+        -7.0,
+        23.3,
+        1.62
+      ],
+      "tgt_start": [
+        -8.5,
+        21.65,
+        1.64
+      ],
+      "tgt_end": [
+        -8.5,
+        21.65,
+        1.66
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s07_portal_sky_reveal",
+      "start": 267,
+      "end": 324,
+      "lens": 22.0,
+      "loc_start": [
+        -5.9,
+        18.2,
+        1.23
+      ],
+      "loc_end": [
+        -6.3,
+        19.6,
+        1.36
+      ],
+      "tgt_start": [
+        -5.5,
+        42.0,
+        11.68
+      ],
+      "tgt_end": [
+        0.0,
+        74.0,
+        29.0
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s08_cross_street_pan",
+      "start": 325,
+      "end": 368,
+      "lens": 28.0,
+      "loc_start": [
+        -1.2,
+        16.5,
+        2.03
+      ],
+      "loc_end": [
+        3.5,
+        17.5,
+        2.03
+      ],
+      "tgt_start": [
+        -8.5,
+        21.65,
+        1.5799999999999998
+      ],
+      "tgt_end": [
+        10.4,
+        22.4,
+        1.63
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s09_hero_120deg_orbit",
+      "start": 369,
+      "end": 420,
+      "lens": 34.0,
+      "loc_start": [
+        -5.7,
+        24.0,
+        1.5
+      ],
+      "loc_end": [
+        -5.7,
+        19.2,
+        1.6
+      ],
+      "tgt_start": [
+        -8.5,
+        21.65,
+        1.48
+      ],
+      "tgt_end": [
+        -8.5,
+        21.65,
+        1.53
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s10_beacon_beam_vista",
+      "start": 421,
+      "end": 468,
+      "lens": 24.0,
+      "loc_start": [
+        -4.3,
+        16.0,
+        2.58
+      ],
+      "loc_end": [
+        -4.9,
+        18.5,
+        2.28
+      ],
+      "tgt_start": [
+        -7.0,
+        48.0,
+        6.68
+      ],
+      "tgt_end": [
+        -8.5,
+        51.35,
+        2.3800000000000003
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s11_sprint_launch_low",
+      "start": 469,
+      "end": 516,
+      "lens": 28.0,
+      "loc_start": [
+        -5.9,
+        25.4,
+        1.14
+      ],
+      "loc_end": [
+        -5.8,
+        31.8,
+        1.23
+      ],
+      "tgt_start": [
+        -8.5,
+        22.0,
+        1.3
+      ],
+      "tgt_end": [
+        -8.5,
+        28.3,
+        1.3
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s12_front34_chase_cam",
+      "start": 517,
+      "end": 564,
+      "lens": 30.0,
+      "loc_start": [
+        -5.6,
+        32.2,
+        1.56
+      ],
+      "loc_end": [
+        -5.6,
+        38.6,
+        1.52
+      ],
+      "tgt_start": [
+        -8.5,
+        28.3,
+        1.3599999999999999
+      ],
+      "tgt_end": [
+        -8.5,
+        34.6,
+        1.3599999999999999
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s13_tight_sprint_cu",
+      "start": 565,
+      "end": 608,
+      "lens": 45.0,
+      "loc_start": [
+        -6.4,
+        37.2,
+        1.62
+      ],
+      "loc_end": [
+        -6.4,
+        43.0,
+        1.6
+      ],
+      "tgt_start": [
+        -8.5,
+        34.6,
+        1.54
+      ],
+      "tgt_end": [
+        -8.5,
+        40.4,
+        1.54
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s14_drone_chase_beacon",
+      "start": 609,
+      "end": 652,
+      "lens": 26.0,
+      "loc_start": [
+        -5.3,
+        35.5,
+        3.58
+      ],
+      "loc_end": [
+        -5.7,
+        42.0,
+        2.88
+      ],
+      "tgt_start": [
+        -8.5,
+        43.5,
+        1.5799999999999998
+      ],
+      "tgt_end": [
+        -8.5,
+        50.5,
+        1.68
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s15_skid_stop_relic",
+      "start": 653,
+      "end": 724,
+      "lens": 32.0,
+      "loc_start": [
+        -5.4,
+        52.8,
+        1.53
+      ],
+      "loc_end": [
+        -5.8,
+        52.2,
+        1.46
+      ],
+      "tgt_start": [
+        -8.5,
+        48.0,
+        1.4
+      ],
+      "tgt_end": [
+        -8.5,
+        50.6,
+        1.46
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s16_ots_reach_relic",
+      "start": 725,
+      "end": 782,
+      "lens": 34.0,
+      "loc_start": [
+        -6.85,
+        48.2,
+        1.7
+      ],
+      "loc_end": [
+        -7.05,
+        48.9,
+        1.64
+      ],
+      "tgt_start": [
+        -8.5,
+        51.35,
+        1.5
+      ],
+      "tgt_end": [
+        -8.5,
+        51.35,
+        1.54
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s17_awe_closeup_flare",
+      "start": 783,
+      "end": 840,
+      "lens": 50.0,
+      "loc_start": [
+        -6.95,
+        52.2,
+        1.62
+      ],
+      "loc_end": [
+        -7.2,
+        51.9,
+        1.64
+      ],
+      "tgt_start": [
+        -8.5,
+        50.15,
+        1.6199999999999999
+      ],
+      "tgt_end": [
+        -8.5,
+        50.15,
+        1.66
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "s18_epic_crane_finale",
+      "start": 841,
+      "end": 900,
+      "lens": 22.0,
+      "loc_start": [
+        -5.1,
+        46.5,
+        2.38
+      ],
+      "loc_end": [
+        -0.5,
+        28.0,
+        12.68
+      ],
+      "tgt_start": [
+        -8.5,
+        51.0,
+        1.78
+      ],
+      "tgt_end": [
+        -4.5,
+        62.0,
+        14.0
+      ],
+      "type": "animated",
+      "skip_step": 1,
+      "hide_collections": []
+    }
+  ]
+}
