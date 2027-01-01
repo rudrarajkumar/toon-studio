@@ -28,7 +28,7 @@ PROVEN_FAST_OFFER_IDS = {
     234336640675139,  # Poland, PL RTX 3060 (10/hr)
 }
 
-BLACKLIST_OFFER_IDS = {
+BLACKLIST_OFFER_IDS = {"105396717938443", "26071284955232", 
     58936607079966,   # Docker daemon "No such container"
     193278236300766,  # Boot timeout
     153858616307206,  # Boot timeout
@@ -181,7 +181,11 @@ while kill -0 "$BPID" 2>/dev/null; do
     LAST_PROG_TS="$NOW"
   else
     IDLE="$((NOW - LAST_PROG_TS))"
-    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 180 ]; then
+    if [ "$CUR_COUNT" -eq 0 ] && [ "$((IDLE % 12))" -lt 4 ] && [ "$IDLE" -ge 12 ]; then
+      LAST_BL="$(tail -n 2 /tmp/vis_blender.log 2>/dev/null | tr '\n' ' ' | cut -c1-160 || true)"
+      echo "[POD s__SHARD_ID__] Waiting for Frame 1 (${IDLE}s/50s): ${LAST_BL:-initializing...}"
+    fi
+    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 50 ]; then
       STALL_CODE="E_STARTUP_STALL"
       echo "GUARD_CODE=E_STARTUP_STALL (0 frames after ${IDLE}s)" >&2
       kill -9 "$BPID" 2>/dev/null || true
