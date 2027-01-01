@@ -1,0 +1,76 @@
+name: Build Zero-Void Dense Interconnected Metropolis Master V6 - 58 Skyscrapers, Exact-Fit Blocks & 4 Full Parks (Free CPU)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-master-v6:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install Blender 4.3 LTS headless + EGL libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null
+          if [ ! -d "$HOME/blender" ]; then
+            curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+            mkdir -p "$HOME/blender"
+            tar -xf /tmp/blender.tar.xz -C "$HOME/blender" --strip-components=1
+          fi
+
+      - name: Download Master V3 Blend & GitHub Asset Packs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p /tmp/atp_m6_in /tmp/atp_m6_out
+          gh release download library-v1 -p "stryga_atp_city_master_v3.blend" -D /tmp/atp_m6_in --clobber
+          gh release download atp-world-assets-v1 \
+            -p "atp_shuriken_town_park_kit.zip" \
+            -p "atp_shuriken_shops_kit.zip" \
+            -p "atp_mehpoly_cafe_props.zip" \
+            -p "atp_mehpoly_shipping_props.zip" \
+            -p "atp_mehpoly_street_props.zip" \
+            -p "atp_street_50_glb.zip" \
+            -D /tmp/atp_m6_in --clobber
+          gh release download assets-v1 \
+            -p "kenney_city_suburban.zip" \
+            -p "kenney_city_industrial.zip" \
+            -p "kenney_city_roads.zip" \
+            -p "kenney_car_kit.zip" \
+            -p "kenney_nature_kit.zip" \
+            -p "luck0_story_props_v1.zip" \
+            -D /tmp/atp_m6_in --clobber
+          ls -lh /tmp/atp_m6_in
+
+      - name: Build Master V6 Zero-Void Dense Interconnected City + QA Sheets + Full City GLB
+        run: |
+          xvfb-run -a -s "-screen 0 1280x720x24" \
+            "$HOME/blender/blender" --background --python v24/build_atp_master_v6_zero_void.py -- \
+            /tmp/atp_m6_in /tmp/atp_m6_out
+          cat /tmp/atp_m6_out/atp_master_v6_summary.txt
+          ls -lh /tmp/atp_m6_out
+
+      - name: Archive Master V6 (.blend + Full City .glb) into Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload library-v1 \
+            /tmp/atp_m6_out/stryga_atp_city_master_v6.blend \
+            /tmp/atp_m6_out/stryga_atp_city_master_v6.glb \
+            --clobber
+
+      - name: Upload Master V6 QA Sheets + Full City GLB
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-atp-city-master-v6
+          path: |
+            /tmp/atp_m6_out/atp_master_v6_topdown_zero_void_qa.png
+            /tmp/atp_m6_out/atp_master_v6_street_and_parks_qa.png
+            /tmp/atp_m6_out/stryga_atp_city_master_v6.glb
+            /tmp/atp_m6_out/atp_master_v6_summary.txt
+          retention-days: 7
