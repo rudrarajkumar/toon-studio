@@ -50,20 +50,32 @@ def world_bbox(obj):
     xs = [p.x for p in pts]; ys = [p.y for p in pts]; zs = [p.z for p in pts]
     return (min(xs), max(xs), min(ys), max(ys), min(zs), max(zs))
 
-def remove_obj_and_ink(obj):
-    if not obj or obj.name not in bpy.data.objects:
+def remove_obj_and_ink(obj_or_name):
+    if not obj_or_name:
         return
-    ink = bpy.data.objects.get(f"{obj.name}_Ink")
-    if ink and ink.name in bpy.data.objects:
+    if isinstance(obj_or_name, str):
+        nm = obj_or_name
+        obj = bpy.data.objects.get(nm)
+    else:
+        try:
+            nm = obj_or_name.name
+        except ReferenceError:
+            return
+        obj = bpy.data.objects.get(nm)
+    ink = bpy.data.objects.get(f"{nm}_Ink")
+    if ink is not None:
         bpy.data.objects.remove(ink, do_unlink=True)
-    bpy.data.objects.remove(obj, do_unlink=True)
+    if obj is not None:
+        bpy.data.objects.remove(obj, do_unlink=True)
 
 def remove_by_prefix(prefixes):
     cnt = 0
-    for o in list(bpy.data.objects):
-        if any(o.name.startswith(p) for p in prefixes):
-            bpy.data.objects.remove(o, do_unlink=True)
-            cnt += 1
+    for nm in list(bpy.data.objects.keys()):
+        if any(nm.startswith(p) for p in prefixes):
+            o = bpy.data.objects.get(nm)
+            if o is not None:
+                bpy.data.objects.remove(o, do_unlink=True)
+                cnt += 1
     return cnt
 
 def make_toon_mat(name, rgb, rough=0.76, spec=0.10, is_char=True, overwrite=False):
@@ -272,9 +284,10 @@ def repair_all_screenshot_defects():
     # --------------------------------------------------------------------------
     rm_flw = remove_by_prefix(("FlowerBed_", "Park2_Picnic"))
     # Also remove any stray miniature `park-picnic-area` or `town-flower-bed` objects inside parks!
-    for o in list(bpy.data.objects):
-        if any(k in o.name.lower() for k in ("picnic", "flowerbed", "flower_bed")):
-            remove_obj_and_ink(o); rm_flw += 1
+    for nm in list(bpy.data.objects.keys()):
+        if any(k in nm.lower() for k in ("picnic", "flowerbed", "flower_bed")):
+            if nm in bpy.data.objects:
+                remove_obj_and_ink(nm); rm_flw += 1
 
     # Build clean real-scale wooden picnic tables (0.78m table top, 0.45m benches, 1.9m long) + real planters!
     def build_real_picnic_table(tag, x, y, z, yaw_deg, col):
@@ -1120,8 +1133,14 @@ def render_all_proof_qas_and_motion(out_dir, hero_v5_blend):
         slog(f"  [WARN MP4] ffmpeg failed: {e}")
 
     sc.frame_set(1)
-    for o in h_ave + h_kiosk:
-        if o and o.name in bpy.data.objects: bpy.data.objects.remove(o, do_unlink=True)
+    for o in list(h_ave) + list(h_kiosk):
+        try:
+            nm = o.name
+        except (ReferenceError, AttributeError):
+            continue
+        live = bpy.data.objects.get(nm)
+        if live is not None:
+            bpy.data.objects.remove(live, do_unlink=True)
     bpy.data.objects.remove(cam, do_unlink=True)
 
 def main():
