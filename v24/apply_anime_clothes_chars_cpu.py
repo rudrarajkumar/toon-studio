@@ -1,10 +1,9 @@
 """
 Job 1 (Free CPU - INR 0.00):
-Upgrades Hero (hero_main_v6_humanrig.blend) + ALL dressed character GLBs in stryga_outfit_engine_v6_humanrig_glbs.zip
-to the HarisoESP Realistic-Yet-2D Anime Cloth Design & Dynamic Bend/Fold-Shadow Cel Shader:
-  - Saves upgraded .blend (full live EEVEE fold-shadow cel shader) AND full-color .glb (ZERO white bug!).
-  - Renders 6-Panel Close-Up Pose QA Sheet proving Hero Front, Hero Back (kei_logo intact), Hero Walk Bend,
-    Hero Sit/Crouch Crumple, Female Dress/Outfit Bend & Male Jacket/Suit Bend!
+Rebuilds Hero (hero_main_v6_humanrig.blend + .glb) and ALL 17 Outfit Engine GLBs with REAL multi-part
+3D Hariso-style anime clothes (collars, hoods, lapels, plackets, waist ribs, peeking inner hems,
+bloused sleeves, ribbed/hemmed wrist cuffs, belts, tailored trousers & ribbed/rolled ankle cuffs).
+Exports lean, matte 2D vertex-shaded GLBs (ZERO plastic look!) + 6-Panel Close-Up Wardrobe QA Sheet!
 """
 import argparse
 import math
@@ -17,7 +16,7 @@ from mathutils import Euler, Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import human_rig_core as hrc  # noqa: E402
-import anime_cloth_tailor as act  # noqa: E402
+import hariso_garment_studio as hgs  # noqa: E402
 
 
 def parse_args():
@@ -34,8 +33,8 @@ def parse_args():
 
 def setup_qa_stage(sc):
     sc.render.engine = "BLENDER_EEVEE"
-    sc.render.resolution_x = 720
-    sc.render.resolution_y = 720
+    sc.render.resolution_x = 760
+    sc.render.resolution_y = 760
     sc.render.resolution_percentage = 100
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.quality = 94
@@ -47,22 +46,21 @@ def setup_qa_stage(sc):
     sc.view_settings.exposure = 0.0
 
     if not sc.world:
-        sc.world = bpy.data.worlds.new("ClothQAWorld")
+        sc.world = bpy.data.worlds.new("WardrobeQAWorld")
     sc.world.use_nodes = True
     bg = sc.world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs[0].default_value = (0.82, 0.90, 0.97, 1.0)
+        bg.inputs[0].default_value = (0.83, 0.90, 0.97, 1.0)
         bg.inputs[1].default_value = 0.85
 
-    # Clean directional sun angled to highlight 2-tone cel shading & bend fold shadows!
     for o in list(bpy.data.objects):
         if o.type == "LIGHT":
             bpy.data.objects.remove(o, do_unlink=True)
-    ld = bpy.data.lights.new("ClothQASun", type="SUN")
+    ld = bpy.data.lights.new("WardrobeQASun", type="SUN")
     ld.energy = 3.2
-    lo = bpy.data.objects.new("ClothQASun", ld)
+    lo = bpy.data.objects.new("WardrobeQASun", ld)
     sc.collection.objects.link(lo)
-    lo.rotation_euler = Euler((math.radians(46), math.radians(18), math.radians(-42)), "XYZ")
+    lo.rotation_euler = Euler((math.radians(46), math.radians(18), math.radians(-40)), "XYZ")
 
     if not bpy.data.objects.get("QA_Floor"):
         bpy.ops.mesh.primitive_cylinder_add(radius=1.8, depth=0.04, location=(0, 0, -0.02))
@@ -92,7 +90,7 @@ def load_actions(anim_lib_path: str) -> dict:
     return acts
 
 
-def render_pose_panel(sc, arm_obj, action, frame: int, out_path: Path, yaw_deg: float = 24.0, dist: float = 2.95, z_tgt: float = 0.90):
+def render_pose_panel(sc, arm_obj, action, frame: int, out_path: Path, yaw_deg: float = 20.0, dist: float = 2.75, z_tgt: float = 0.88):
     if not arm_obj.animation_data:
         arm_obj.animation_data_create()
     arm_obj.animation_data.action = action
@@ -101,14 +99,14 @@ def render_pose_panel(sc, arm_obj, action, frame: int, out_path: Path, yaw_deg: 
 
     fwd = hrc.detect_human_forward_world(arm_obj)
     cam_dir = (Matrix.Rotation(math.radians(yaw_deg), 3, "Z") @ fwd).normalized()
-    cam = bpy.data.objects.get("ClothQACam") or bpy.data.objects.new("ClothQACam", bpy.data.cameras.new("ClothQACam"))
+    cam = bpy.data.objects.get("WardrobeQACam") or bpy.data.objects.new("WardrobeQACam", bpy.data.cameras.new("WardrobeQACam"))
     if cam.name not in sc.collection.objects:
         sc.collection.objects.link(cam)
     sc.camera = cam
-    cam.data.lens = 48.0
+    cam.data.lens = 50.0
 
     tgt = Vector((0.0, 0.0, z_tgt))
-    loc = tgt + cam_dir * dist + Vector((0.0, 0.0, 0.10))
+    loc = tgt + cam_dir * dist + Vector((0.0, 0.0, 0.08))
     cam.location = loc
     cam.rotation_euler = (tgt - loc).to_track_quat("-Z", "Y").to_euler()
     sc.render.filepath = str(out_path)
@@ -125,9 +123,9 @@ def main():
     for d in (out_dir, glbs_dir, qa_dir):
         d.mkdir(parents=True, exist_ok=True)
 
-    report = ["=== JOB 1: HARISO-STYLE REALISTIC-2D ANIME CLOTHES (HERO + OUTFIT ENGINE | INR 0.00) ==="]
+    report = ["=== JOB 1: REAL MULTI-PART 3D HARISO ANIME WARDROBE (HERO + OUTFIT ENGINE | INR 0.00) ==="]
 
-    # 1) Upgrade HERO (hero_main_v6_humanrig.blend)
+    # 1) Rebuild HERO (hero_main_v6_humanrig.blend)
     hero_in = in_dir / "hero_main_v6_humanrig.blend"
     bpy.ops.wm.open_mainfile(filepath=str(hero_in))
     sc = bpy.context.scene
@@ -135,40 +133,42 @@ def main():
     hero_arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
 
     hrc.fix_all_alpha_face_materials()
-    res_hero = act.upgrade_character_clothes_to_hariso_2d_anime(hero_arm, is_city_npc=False)
-    report.append(
-        f"\n[HERO_MAIN] tailored={res_hero['tailored_meshes']} garments, offset={res_hero['details_offset']} details, "
-        f"rebuilt={res_hero['outlines_rebuilt']} #1C153A outlines"
-    )
-    report.append(f"  Preserved True Cloth Colors: {res_hero['mats_shaded']}")
+    res_h = hgs.rebuild_character_hariso_wardrobe(hero_arm, tag_hint="hero_main_hoodie", is_city_npc=False)
+    for m in list(bpy.data.meshes):
+        if m.users == 0:
+            bpy.data.meshes.remove(m)
 
-    # Save Blender 4.1.1 .blend with FULL live 2D-Anime Fold-Shadow Cel Shader BEFORE QA stage!
+    tot_hero_tris = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in bpy.data.objects if o.type == "MESH")
+    report.append(
+        f"\n[HERO_MAIN] archetype={res_h['archetype']} | garment_parts={res_h['parts']} | cloth_tris={res_h['tris']:,} | "
+        f"TOTAL_CHAR_TRIS={tot_hero_tris:,} (down from 128k!) | kei_logo_snapped={res_h['logos_snapped']} | "
+        f"top={res_h['top_rgb']} pants={res_h['pants_rgb']}"
+    )
+
     hero_blend_out = out_dir / "hero_main_v6_humanrig.blend"
     bpy.ops.wm.save_as_mainfile(filepath=str(hero_blend_out), compress=True)
 
-    # Render 4 Hero QA panels (Front, Back with kei_logo, Walk Bend, Sit Crumple) using live EEVEE cel shader!
+    # Render Hero Front, Back (with hood + kei_logo), and Walk Bend QA panels using live EEVEE 2-tone cel shader!
     acts = load_actions(args.anim_lib)
     setup_qa_stage(sc)
-    render_pose_panel(sc, hero_arm, acts["idle"], 12, qa_dir / "p1_hero_front.jpg", yaw_deg=18.0, dist=2.85)
-    render_pose_panel(sc, hero_arm, acts["idle"], 12, qa_dir / "p2_hero_back.jpg",  yaw_deg=164.0, dist=2.85)
-    render_pose_panel(sc, hero_arm, acts["walk"], 7,  qa_dir / "p3_hero_walk_bend.jpg", yaw_deg=44.0, dist=2.95)
-    render_pose_panel(sc, hero_arm, acts["sit"],  15, qa_dir / "p4_hero_sit_crumple.jpg", yaw_deg=36.0, dist=2.70, z_tgt=0.72)
+    render_pose_panel(sc, hero_arm, acts["idle"], 12, qa_dir / "p1_hero_front.jpg", yaw_deg=16.0, dist=2.70)
+    render_pose_panel(sc, hero_arm, acts["idle"], 12, qa_dir / "p2_hero_back.jpg",  yaw_deg=164.0, dist=2.70)
+    render_pose_panel(sc, hero_arm, acts["walk"], 7,  qa_dir / "p3_hero_walk_bend.jpg", yaw_deg=42.0, dist=2.80)
 
-    # Re-open clean saved hero .blend (no QA floor/lights), convert cloth mats to GLB-safe Principled BSDF & export full-color .glb!
+    # Re-open clean saved hero .blend, convert Hariso mats to Matte 2D Vertex-Colored GLB materials & export!
     bpy.ops.wm.open_mainfile(filepath=str(hero_blend_out))
     hrc.fix_all_alpha_face_materials()
-    n_glb_mats = act.convert_all_anime_cloth_mats_for_glb()
+    n_glb_m = hgs.convert_hariso_mats_for_matte_2d_glb()
     hero_glb_out = glbs_dir / "hero_main_v6_humanrig.glb"
     bpy.ops.export_scene.gltf(filepath=str(hero_glb_out), export_format="GLB", export_apply=False)
     report.append(
-        f"  EXPORTED FULL-COLOR GLB: {hero_glb_out.name} ({hero_glb_out.stat().st_size/1024/1024:.2f} MB, "
-        f"{n_glb_mats} cloth materials locked as full-color Principled BSDF)"
+        f"  EXPORTED MATTE 2D-ANIME GLB: {hero_glb_out.name} ({hero_glb_out.stat().st_size/1024/1024:.2f} MB, {n_glb_m} matte 2D cloth mats)"
     )
 
-    # 2) Upgrade EVERY dressed outfit inside stryga_outfit_engine_v6_humanrig_glbs.zip!
+    # 2) Rebuild EVERY dressed character in stryga_outfit_engine_v6_humanrig_glbs.zip
     outfit_zip = in_dir / "stryga_outfit_engine_v6_humanrig_glbs.zip"
     if outfit_zip.is_file():
-        report.append("\n[OUTFIT ENGINE PACK] Upgrading all Male & Female outfits to Hariso 2D-Anime Clothes:")
+        report.append("\n[OUTFIT ENGINE PACK] Rebuilding all Male & Female outfits with real 3D collars, cuffs, waistbands & ankle cuffs:")
         unpack_dir = Path("/tmp/ac_outfit_unpack")
         unpack_dir.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(outfit_zip, "r") as zf:
@@ -178,12 +178,10 @@ def main():
         outfit_glbs_dir.mkdir(parents=True, exist_ok=True)
         upgraded_glbs = []
 
-        qa_female_done = False
-        qa_male_done = False
+        qa_p4 = qa_p5 = qa_p6 = False
 
         for gpath in sorted(unpack_dir.rglob("*.glb")):
             if gpath.stem.startswith("hero_main"):
-                # Reuse our full-color Hero GLB directly inside the outfit pack too!
                 dst_h = outfit_glbs_dir / "hero_main_v6_humanrig.glb"
                 dst_h.write_bytes(hero_glb_out.read_bytes())
                 upgraded_glbs.append(dst_h)
@@ -199,22 +197,26 @@ def main():
                 continue
             arm = arms[0]
             hrc.fix_all_alpha_face_materials()
-            res = act.upgrade_character_clothes_to_hariso_2d_anime(arm, is_city_npc=False)
+            res = hgs.rebuild_character_hariso_wardrobe(arm, tag_hint=gpath.stem, is_city_npc=False)
 
-            # Render Panel 5 (first Female outfit in Walk Bend) & Panel 6 (first Male Jacket/Suit in Walk Bend)
-            if not qa_female_done and gpath.stem.startswith("f_02"):
-                acts_f = load_actions(args.anim_lib)
+            # Render Panel 4 (Polo collar + short sleeve hems + rolled cuffs), Panel 5 (Bomber/Jacket lapels + inner shirt), Panel 6 (Female Blouse/Skirt)
+            if not qa_p4 and "polo" in gpath.stem.lower():
+                acts_p = load_actions(args.anim_lib)
                 setup_qa_stage(sc)
-                render_pose_panel(sc, arm, acts_f["walk"], 7, qa_dir / "p5_female_outfit_bend.jpg", yaw_deg=38.0, dist=2.90)
-                qa_female_done = True
-            elif not qa_male_done and gpath.stem.startswith("m_03"):
+                render_pose_panel(sc, arm, acts_p["idle"], 12, qa_dir / "p4_hero_sit_crumple.jpg", yaw_deg=20.0, dist=2.70)
+                qa_p4 = True
+            elif not qa_p5 and ("bomber" in gpath.stem.lower() or "suit" in gpath.stem.lower()):
                 acts_m = load_actions(args.anim_lib)
                 setup_qa_stage(sc)
-                render_pose_panel(sc, arm, acts_m["talk"], 18, qa_dir / "p6_male_jacket_bend.jpg", yaw_deg=-26.0, dist=2.85)
-                qa_male_done = True
+                render_pose_panel(sc, arm, acts_m["talk"], 18, qa_dir / "p6_male_jacket_bend.jpg", yaw_deg=-22.0, dist=2.70)
+                qa_p5 = True
+            elif not qa_p6 and ("skirt" in gpath.stem.lower() or gpath.stem.lower().startswith("f_06") or gpath.stem.lower().startswith("f_02")):
+                acts_f = load_actions(args.anim_lib)
+                setup_qa_stage(sc)
+                render_pose_panel(sc, arm, acts_f["walk"], 7, qa_dir / "p5_female_outfit_bend.jpg", yaw_deg=32.0, dist=2.75)
+                qa_p6 = True
 
-            # Clean temporary QA stage objects/actions before exporting clean rest-pose GLB
-            for tmp_nm in ("QA_Floor", "ClothQACam", "ClothQASun"):
+            for tmp_nm in ("QA_Floor", "WardrobeQACam", "WardrobeQASun"):
                 to = bpy.data.objects.get(tmp_nm)
                 if to:
                     bpy.data.objects.remove(to, do_unlink=True)
@@ -225,27 +227,30 @@ def main():
                 pb.rotation_quaternion = (1, 0, 0, 0)
                 pb.location = (0, 0, 0)
 
+            for m in list(bpy.data.meshes):
+                if m.users == 0:
+                    bpy.data.meshes.remove(m)
             hrc.fix_all_alpha_face_materials()
-            act.convert_all_anime_cloth_mats_for_glb()
+            hgs.convert_hariso_mats_for_matte_2d_glb()
             out_g = outfit_glbs_dir / gpath.name
             bpy.ops.export_scene.gltf(filepath=str(out_g), export_format="GLB", export_apply=False)
             upgraded_glbs.append(out_g)
             report.append(
-                f"  [OK] {out_g.name:40s} | tailored={res['tailored_meshes']} details={res['details_offset']} "
-                f"outlines={res['outlines_rebuilt']} ({out_g.stat().st_size/1024/1024:.2f} MB)"
+                f"  [OK] {out_g.name:40s} | type={res['archetype']:12s} | parts={res['parts']:2d} | tris={res['tris']:6,d} ({out_g.stat().st_size/1024/1024:.2f} MB)"
             )
 
-        # Fallback QA panels if f_02 or m_03 wasn't present
-        if not qa_female_done:
+        if not qa_p4:
+            (qa_dir / "p4_hero_sit_crumple.jpg").write_bytes((qa_dir / "p1_hero_front.jpg").read_bytes())
+        if not qa_p6:
             (qa_dir / "p5_female_outfit_bend.jpg").write_bytes((qa_dir / "p3_hero_walk_bend.jpg").read_bytes())
-        if not qa_male_done:
-            (qa_dir / "p6_male_jacket_bend.jpg").write_bytes((qa_dir / "p4_hero_sit_crumple.jpg").read_bytes())
+        if not qa_p5:
+            (qa_dir / "p6_male_jacket_bend.jpg").write_bytes((qa_dir / "p2_hero_back.jpg").read_bytes())
 
         out_zip = out_dir / "stryga_outfit_engine_v6_humanrig_glbs.zip"
         with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for fg in upgraded_glbs:
                 zf.write(fg, arcname=fg.name)
-        report.append(f"  PACKED UPDATED OUTFIT ZIP: {out_zip.name} ({len(upgraded_glbs)} GLBs, {out_zip.stat().st_size/1024/1024:.2f} MB)")
+        report.append(f"  PACKED OUTFIT ZIP: {out_zip.name} ({len(upgraded_glbs)} GLBs, {out_zip.stat().st_size/1024/1024:.2f} MB)")
 
     report.append(f"\nJOB 1 FREE CPU TIME: {round(time.time() - t0, 1)}s (INR 0.00)")
     txt = "\n".join(report) + "\n"

@@ -1,20 +1,21 @@
 """
 Job 2 (Free CPU - INR 0.00):
-Upgrades ALL 32 active NPCs & Crowds inside stryga_atp_city_master_v8_studio.blend (zero missed!)
-to the exact same HarisoESP Realistic-Yet-2D Anime Cloth Design & Dynamic Bend/Fold-Shadow Cel Shader,
-preserving all verified Humanoid UAL 18 FPS animations, road-locked Bus, 66 forward vehicles, bridge
-grounding & Blender 4.1.1 900p @ 18 FPS studio defaults.
+Rebuilds ALL 32 active NPCs & Crowds inside stryga_atp_city_master_v8_studio.blend (ZERO missed!)
+with real multi-part 3D Hariso-style anime clothes (collars, hoods/lapels, waist ribs, peeking inner hems,
+bloused sleeves, ribbed/hemmed wrist cuffs, belts, tailored trousers & ribbed/rolled ankle cuffs or pleated skirts)
+while preserving every NPC's 53-bone Humanoid UAL 18 FPS animation, verified placement, Bus & 66 cars.
 """
 import argparse
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import human_rig_core as hrc  # noqa: E402
-import anime_cloth_tailor as act  # noqa: E402
+import hariso_garment_studio as hgs  # noqa: E402
 
 
 def parse_args():
@@ -51,11 +52,11 @@ def render_city_cloth_qa(sc, qa_dir: Path):
     school_p = pos_at("Crowd_SchoolYrd_0", 16, (25.5, -21.2, 0.2))
 
     panels = [
-        ("p1_bridge_closeup.jpg",   36, 48.0, br_p + Vector((-3.2, -2.6, 1.45)),    br_p + Vector((0.0, 0.0, 0.95))),
-        ("p2_mainw_walker.jpg",     14, 48.0, walk1_p + Vector((2.6, -2.6, 1.35)),  walk1_p + Vector((0.0, 0.0, 0.95))),
-        ("p3_maine_walker.jpg",     14, 48.0, walk2_p + Vector((-2.6, -2.6, 1.35)), walk2_p + Vector((0.0, 0.0, 0.95))),
-        ("p4_park_fountain.jpg",    16, 40.0, crowd_p + Vector((-3.8, -4.4, 1.85)), Vector((86.4, 19.6, 1.05))),
-        ("p5_school_crowd.jpg",     16, 44.0, school_p + Vector((-3.0, -3.5, 1.55)), school_p + Vector((1.2, 0.2, 0.95))),
+        ("p1_bridge_closeup.jpg",   36, 52.0, br_p + Vector((-2.8, -2.2, 1.35)),    br_p + Vector((0.0, 0.0, 0.92))),
+        ("p2_mainw_walker.jpg",     14, 52.0, walk1_p + Vector((2.3, -2.3, 1.25)),  walk1_p + Vector((0.0, 0.0, 0.92))),
+        ("p3_maine_walker.jpg",     14, 52.0, walk2_p + Vector((-2.3, -2.3, 1.25)), walk2_p + Vector((0.0, 0.0, 0.92))),
+        ("p4_park_fountain.jpg",    16, 42.0, crowd_p + Vector((-3.5, -4.0, 1.75)), Vector((86.4, 19.6, 1.00))),
+        ("p5_school_crowd.jpg",     16, 46.0, school_p + Vector((-2.8, -3.2, 1.45)), school_p + Vector((1.0, 0.2, 0.92))),
         ("p6_main_ave_street.jpg",  12, 26.0, Vector((-1.0, -24.0, 6.2)),           Vector((1.5, 22.0, 2.5))),
     ]
     for fn, fr, lens, loc, tgt in panels:
@@ -83,25 +84,22 @@ def main():
         if hrc.is_humanoid_armature(o) and not o.hide_render
     ]
     report = [
-        "=== JOB 2: ALL 32 LIVE-CITY NPCs HARISO 2D-ANIME CLOTHES UPGRADE (BLENDER 4.1.1 | INR 0.00) ===",
+        "=== JOB 2: ALL 32 LIVE-CITY NPCs REAL 3D HARISO WARDROBE REBUILD (BLENDER 4.1.1 | INR 0.00) ===",
         f"DISCOVERED ACTIVE CITY HUMAN NPCs/CROWDS: {len(human_arms)}",
     ]
 
-    tot_tailored = 0
-    tot_details = 0
-    tot_outlines = 0
+    arch_counts = Counter()
+    tot_parts = 0
     missed = 0
 
     for arm in human_arms:
-        res = act.upgrade_character_clothes_to_hariso_2d_anime(arm, is_city_npc=True)
-        tot_tailored += res["tailored_meshes"]
-        tot_details += res["details_offset"]
-        tot_outlines += res["outlines_rebuilt"]
-        if res["tailored_meshes"] == 0:
+        res = hgs.rebuild_character_hariso_wardrobe(arm, tag_hint=arm.name, is_city_npc=True)
+        arch_counts[res["archetype"]] += 1
+        tot_parts += res["parts"]
+        if res["parts"] == 0:
             missed += 1
         report.append(
-            f"  [NPC] {arm.name:30s} | garments={res['tailored_meshes']} details={res['details_offset']} "
-            f"outlines={res['outlines_rebuilt']}"
+            f"  [NPC] {arm.name:30s} | type={res['archetype']:12s} | parts={res['parts']:2d} | tris={res['tris']:6,d}"
         )
 
     afix = hrc.fix_all_alpha_face_materials()
@@ -109,7 +107,6 @@ def main():
         if m.users == 0:
             bpy.data.meshes.remove(m)
 
-    # Ensure locked Blender 4.1.1 900p @ 18 FPS studio render settings remain intact
     sc.render.engine = "BLENDER_EEVEE"
     sc.render.resolution_x = 1600
     sc.render.resolution_y = 900
@@ -125,8 +122,8 @@ def main():
 
     render_city_cloth_qa(sc, Path(args.qa_dir))
 
-    report.append(f"\nSUMMARY: upgraded {len(human_arms) - missed}/{len(human_arms)} NPCs (MISSED={missed})")
-    report.append(f"TOTAL GARMENTS TAILORED: {tot_tailored} | DETAILS OFFSET: {tot_details} | OUTLINES REBUILT: {tot_outlines} | ALPHA FACES: {afix}")
+    report.append(f"\nSUMMARY: rebuilt {len(human_arms) - missed}/{len(human_arms)} NPCs (MISSED={missed}) | Archetypes: {dict(arch_counts)}")
+    report.append(f"TOTAL 3D GARMENT PARTS BUILT: {tot_parts} | ALPHA FACES FIXED: {afix}")
     report.append(f"SAVED MASTER CITY: {Path(args.out_blend).name} ({sz_mb:.2f} MB) | CPU TIME: {round(time.time() - t0, 1)}s (INR 0.00)")
 
     txt = "\n".join(report) + "\n"
