@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """
-Dedicated Visual-Only PowerPod Kill-Switch Guard (Zero Audio / Zero F-String Pod Scripts).
-  - Free 'scan' mode: inspects live /templates + cheapest active GPU offers (INR 0.00).
-  - EU/NA fast-host prioritization + dead-offer blacklist + 2-host failover.
-  - Standalone vis_gpu_probe.py + token-substituted shell script (locally testable via bash -n).
-  - Live line-by-line SSH progress streaming + 45s frame-stall watchdog.
-  - Guaranteed POST /instances/{id}/destroy in finally: + redundant Kill-Switch #2 cleanup.
+Dedicated Visual-Only PowerPod Kill-Switch Guard (900p @ 15-20 FPS, Fast-Boot Smart Ranking).
+  - AUTO GPU ranking: pins proven fast hosts + EU/NA >=99.5% reliability + high bandwidth + speed/INR.
+  - Aggressive 3-min cold-pull boot timeout with 3-host automatic failover (INR 0 compute during boot).
+  - Renders JPEG Q95 + hold_pan skipping -> fast shard pack transfer -> instant GPU destroy.
+  - Free GitHub CPU handles zoompan holds & 900p->1080p Lanczos upscale.
 """
 import json
 import os
@@ -22,46 +21,35 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import powerpod_ci  # noqa: E402
 
+PROVEN_FAST_OFFER_IDS = {
+    89968620710828,   # New Brunswick, CA RTX 3060 (9/hr, verified NVIDIA EGL fast boot)
+    234336640675139,  # Poland, PL RTX 3060 (10/hr, verified fast boot)
+}
+
 BLACKLIST_OFFER_IDS = {
     58936607079966,   # Docker daemon "No such container"
-    193278236300766,  # Run #45 Host #1 boot timeout
-    153858616307206,  # Run #45 Host #2 boot timeout
-    173682559738817,  # Slow South Korea cold-pull boot timeout (job-614)
+    193278236300766,  # Boot timeout
+    153858616307206,  # Boot timeout
+    173682559738817,  # Slow South Korea cold pull (job-614)
 }
 
 POWERPOD_BOOT_STATES = {
-    "requested",
-    "pending",
-    "creating",
-    "queued",
-    "booting",
-    "starting",
-    "provisioning",
-    "pulling",
-    "settling",
-    "attaching_key",
+    "requested", "pending", "creating", "queued",
+    "booting", "starting", "provisioning", "pulling",
+    "settling", "attaching_key",
 }
 
 FATAL_BOOT_ERRORS = (
-    "no such container",
-    "error response from daemon",
-    "manifest unknown",
-    "pull access denied",
-    "no space left",
-    "failed to create",
-    "insufficient",
+    "no such container", "error response from daemon", "manifest unknown",
+    "pull access denied", "no space left", "failed to create", "insufficient",
 )
 
 FAST_REGION_TOKENS = (
     ", ca", "quebec", "new brunswick", "ontario",
-    ", pl", "poland",
-    ", gb", ", uk", "united kingdom",
-    ", us", "united states",
-    ", de", "germany",
-    ", nl", "netherlands",
-    ", fr", "france",
-    ", fi", "finland",
-    ", se", "sweden",
+    ", pl", "poland", ", gb", ", uk", "united kingdom",
+    ", us", "united states", ", de", "germany",
+    ", nl", "netherlands", ", fr", "france",
+    ", fi", "finland", ", se", "sweden",
 )
 
 POD_SCRIPT_TEMPLATE = r"""#!/usr/bin/env bash
@@ -122,34 +110,30 @@ fi
 
 BACKEND_ARGS=""
 PROBE="$("$BLENDER_BIN" -b --factory-startup --debug-gpu --python /tmp/vis_work/vis_gpu_probe.py 2>&1 || true)"
-echo "$PROBE" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
+echo "$PROBE" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 12
 if [ -s /tmp/vis_probe.png ] && echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE" | grep -qiE "llvmpipe|softpipe|swrast"; then
   echo "[POD s__SHARD_ID__] Hardware NVIDIA EGL verified cleanly!"
 else
   echo "[POD s__SHARD_ID__] OpenGL/EGL probe did not confirm NVIDIA; probing Vulkan..."
   rm -f /tmp/vis_probe.png
   PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --debug-gpu --python /tmp/vis_work/vis_gpu_probe.py 2>&1 || true)"
-  echo "$PROBE2" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
+  echo "$PROBE2" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 12
   if [ -s /tmp/vis_probe.png ] && echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE2" | grep -qiE "llvmpipe|softpipe|swrast"; then
     BACKEND_ARGS="--gpu-backend vulkan"
     echo "[POD s__SHARD_ID__] Hardware NVIDIA Vulkan verified cleanly!"
   else
-    echo "[POD s__SHARD_ID__] Full OpenGL probe tail:" >&2
-    echo "$PROBE" | tail -n 20 >&2
-    echo "[POD s__SHARD_ID__] Full Vulkan probe tail:" >&2
-    echo "$PROBE2" | tail -n 20 >&2
     echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
     exit 23
   fi
 fi
 
-echo "[POD s__SHARD_ID__] 4. Rendering __EXPECTED_FRAMES__ unique frames (__START_FRAME__..__END_FRAME__, step=__FRAME_STEP__, __WIDTH__x__HEIGHT__, samples=__SAMPLES__)..."
+echo "[POD s__SHARD_ID__] 4. Rendering f__START_FRAME__..f__END_FRAME__ @ __WIDTH__x__HEIGHT__ __FPS__fps (JPEG Q95, samples=__SAMPLES__)..."
 "$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
   --python /tmp/vis_work/visual_render_worker.py -- \
   --blend /tmp/vis_work/scene.blend __SHOTLIST_ARG__ \
-  --start __START_FRAME__ --end __END_FRAME__ --frame-step __FRAME_STEP__ \
+  --start __START_FRAME__ --end __END_FRAME__ --fps __FPS__ \
   --samples __SAMPLES__ --width __WIDTH__ --height __HEIGHT__ \
-  --out /tmp/vis_frames/frame_#### \
+  --out-dir /tmp/vis_frames \
   > /tmp/vis_blender.log 2>&1 &
 BPID=$!
 
@@ -161,10 +145,10 @@ STALL_CODE=""
 while kill -0 "$BPID" 2>/dev/null; do
   sleep 5
   NOW="$(date +%s)"
-  CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
+  CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 \( -name "*.jpg" -o -name "*.png" \) 2>/dev/null | wc -l | tr -d "[:space:]")"
   if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
     ELAP="$((NOW - START_TS))"
-    echo "[POD s__SHARD_ID__] Progress: $CUR_COUNT / __EXPECTED_FRAMES__ frames (${ELAP}s)"
+    echo "[POD s__SHARD_ID__] Progress: $CUR_COUNT GPU frames rendered (${ELAP}s)"
     LAST_COUNT="$CUR_COUNT"
     LAST_PROG_TS="$NOW"
   else
@@ -194,24 +178,45 @@ if [ "$BRC" -ne 0 ]; then
   tail -n 40 /tmp/vis_blender.log >&2
   exit 26
 fi
-
-FINAL_COUNT="$(find /tmp/vis_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
-if [ "$FINAL_COUNT" -lt 1 ]; then
-  echo "GUARD_CODE=E_ZERO_FRAMES" >&2
+if [ ! -s /tmp/vis_frames/shard_manifest.json ]; then
+  echo "GUARD_CODE=E_NO_MANIFEST" >&2
   tail -n 35 /tmp/vis_blender.log >&2
   exit 27
 fi
 grep "VISUAL-WORKER" /tmp/vis_blender.log || true
 
-echo "[POD s__SHARD_ID__] 5. Encoding visual_shard___SHARD_ID__.mp4 ($FINAL_COUNT frames @ __IN_FPS__->24 FPS)..."
-if ! ffmpeg -y -framerate __IN_FPS__ -pattern_type glob -i '/tmp/vis_frames/frame_*.png' \
-  -r 24 -c:v libx264 -pix_fmt yuv420p -crf 18 -preset veryfast -movflags +faststart \
-  "/tmp/vis_out/visual_shard___SHARD_ID__.mp4" >/tmp/vis_ff.log 2>&1; then
-  echo "GUARD_CODE=E_FFMPEG_FAIL" >&2
-  tail -n 25 /tmp/vis_ff.log >&2
-  exit 28
-fi
-ls -lh /tmp/vis_out
+echo "[POD s__SHARD_ID__] 5. Fast segment pack (ultrafast animated clips + hold stills)..."
+python3 - <<'PYPACK'
+import json, shutil, subprocess
+from pathlib import Path
+
+fdir = Path("/tmp/vis_frames")
+odir = Path("/tmp/vis_out")
+manifest = json.loads((fdir / "shard_manifest.json").read_text(encoding="utf-8"))
+
+for seg in manifest.get("segments", []):
+    if seg["type"] == "hold_pan":
+        shutil.copy2(fdir / seg["file"], odir / seg["file"])
+    else:
+        fps = int(seg.get("fps", 18))
+        pat = str(fdir / seg["glob"])
+        out_clip = str(odir / seg["clip_file"])
+        r = subprocess.run(
+            [
+                "ffmpeg", "-y", "-framerate", str(fps), "-pattern_type", "glob", "-i", pat,
+                "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "16", "-preset", "ultrafast",
+                out_clip,
+            ],
+            capture_output=True, text=True,
+        )
+        if r.returncode != 0:
+            raise SystemExit(f"GUARD_CODE=E_FFMPEG_FAIL\n{r.stderr[-400:]}")
+
+(odir / "shard___SHARD_ID___manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+PYPACK
+
+tar -cf "/tmp/visual_shard___SHARD_ID___pack.tar" -C /tmp/vis_out .
+ls -lh "/tmp/visual_shard___SHARD_ID___pack.tar"
 """
 
 
@@ -252,12 +257,48 @@ def get_hourly_rate(offer: dict) -> float:
     return 9999.0
 
 
+def gpu_speed_weight(gpu_name: str) -> float:
+    g = (gpu_name or "").lower()
+    if "4090" in g or "5090" in g:
+        return 2.6
+    if "4080" in g or "5070" in g or "4070 ti" in g:
+        return 2.1
+    if "4070" in g or "3090" in g:
+        return 1.80
+    if "4060 ti" in g:
+        return 1.45
+    if "3070" in g or "3080" in g:
+        return 1.40
+    if "4060" in g:
+        return 1.25
+    return 1.0
+
+
 def offer_sort_key(o: dict):
+    oid = int(o.get("id") or 0)
     loc = str(o.get("location") or o.get("region") or o.get("country") or "").lower()
+    gname = str(o.get("gpu_name") or o.get("gpu_model") or o.get("gpu") or "")
+    rel = float(o.get("reliability") or o.get("reliability2") or 0.99)
+    inet_down = float(o.get("inet_down") or o.get("download_mbps") or 0.0)
+    rate = get_hourly_rate(o)
+
     is_cn = (loc.endswith(", cn") or "china" in loc or "henan" in loc or "guangdong" in loc or "beijing" in loc)
-    is_fast = any(tok in loc for tok in FAST_REGION_TOKENS)
-    tier = 0 if is_fast else (2 if is_cn else 1)
-    return (tier, get_hourly_rate(o))
+    is_fast_region = any(tok in loc for tok in FAST_REGION_TOKENS)
+
+    if oid in PROVEN_FAST_OFFER_IDS:
+        tier = 0
+    elif is_fast_region and rel >= 0.995:
+        tier = 1
+    elif is_fast_region:
+        tier = 2
+    elif not is_cn:
+        tier = 3
+    else:
+        tier = 4
+
+    # Favor faster GPU throughput per rupee + fast fiber download speed
+    eff_cost = rate / gpu_speed_weight(gname) - (0.6 if inet_down >= 300 else 0.0)
+    return (tier, round(eff_cost, 3), rate)
 
 
 def fetch_all_templates(api_key: str) -> list[dict]:
@@ -273,12 +314,15 @@ def fetch_all_templates(api_key: str) -> list[dict]:
     return []
 
 
-def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourly: float, shard_idx: int = 0) -> list[dict]:
-    gpu_chain = []
-    for g in (gpu_filter, "RTX 3060", "RTX 4060 Ti", "RTX 4070", "RTX 3070", "RTX 3090"):
-        gc = (g or "").strip()
-        if gc and gc not in gpu_chain:
-            gpu_chain.append(gc)
+def fetch_best_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourly: float, shard_idx: int = 0) -> list[dict]:
+    gf = (gpu_filter or "AUTO").strip()
+    if gf.upper() == "AUTO":
+        gpu_chain = ["RTX 4070", "RTX 4060 Ti", "RTX 3060", "RTX 3070"]
+    else:
+        gpu_chain = []
+        for g in (gf, "RTX 4070", "RTX 4060 Ti", "RTX 3060", "RTX 3070"):
+            if g and g not in gpu_chain:
+                gpu_chain.append(g)
 
     pool = []
     seen = set()
@@ -291,6 +335,9 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
             oid = int(o["id"])
             if oid in BLACKLIST_OFFER_IDS or oid in seen:
                 continue
+            # Ensure gpu label is preserved even when API leaves 'gpu' blank
+            if not (o.get("gpu_name") or o.get("gpu_model") or o.get("gpu")):
+                o["gpu_name"] = gname
             seen.add(oid)
             pool.append(o)
 
@@ -304,6 +351,8 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
                 oid = int(o["id"])
                 if oid in BLACKLIST_OFFER_IDS or oid in seen:
                     continue
+                if not (o.get("gpu_name") or o.get("gpu_model") or o.get("gpu")):
+                    o["gpu_name"] = gname
                 seen.add(oid)
                 pool.append(o)
 
@@ -311,7 +360,7 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
     if not pool:
         raise VisualGuardError("E_NO_OFFERS", f"No eligible GPU offers found across {gpu_chain}")
     shift = shard_idx % len(pool)
-    return (pool[shift:] + pool[:shift])[:12]
+    return (pool[shift:] + pool[:shift])[:15]
 
 
 def run_free_scan(api_key: str, out_dir: Path, gpu_filter: str, max_hourly: float):
@@ -328,19 +377,17 @@ def run_free_scan(api_key: str, out_dir: Path, gpu_filter: str, max_hourly: floa
         for a in active:
             lines.append(f"  - id={a.get('id')} status={a.get('status')} gpu={a.get('gpu')}")
 
-    lines.append("\n--- AVAILABLE POWERPOD TEMPLATES ---")
+    lines.append(f"\n--- RANKED FASTEST-BOOT & BEST SPEED/INR OFFERS (<= {max_hourly}/hr) ---")
     try:
-        for t in fetch_all_templates(api_key):
-            lines.append(f"  template_id={str(t.get('id')):>3s} | {str(t.get('name') or '?'):34s}")
-    except Exception as exc:
-        lines.append(f"  (template scan warn: {exc})")
-
-    lines.append(f"\n--- FASTEST & CHEAPEST LIVE GPU OFFERS (<= {max_hourly}/hr) ---")
-    try:
-        for o in fetch_cheapest_offers(api_key, gpu_filter, disk_gb=20, max_hourly=max_hourly)[:12]:
+        for o in fetch_best_offers(api_key, gpu_filter, disk_gb=20, max_hourly=max_hourly)[:12]:
             loc = o.get("location") or o.get("region") or ""
             gname = o.get("gpu_name") or o.get("gpu_model") or o.get("gpu") or "?"
-            lines.append(f"  offer_id={str(o.get('id')):>16s} | {str(gname):14s} | rate={get_hourly_rate(o):>5.1f}/hr | {loc}")
+            rel = float(o.get("reliability") or 0.0)
+            tag = " [PROVEN]" if int(o.get("id") or 0) in PROVEN_FAST_OFFER_IDS else ""
+            lines.append(
+                f"  offer_id={str(o.get('id')):>16s} | {str(gname):12s} | "
+                f"rate={get_hourly_rate(o):>5.1f}/hr | rel={rel:.3f} | {loc}{tag}"
+            )
     except Exception as exc:
         lines.append(f"  (offer scan warn: {exc})")
 
@@ -388,12 +435,13 @@ def write_shard_report(out_dir: Path, rep: dict):
         f"=== VISUAL-ONLY GPU SHARD {sid} KILL-SWITCH REPORT ===",
         f"STATUS:            {rep['status']}",
         f"ERROR_CODE:        {rep['error_code']}",
-        f"FRAME_RANGE:       {rep['start_frame']}..{rep['end_frame']} (step={rep['frame_step']})",
+        f"FRAME_RANGE:       {rep['start_frame']}..{rep['end_frame']} @ {rep['fps']}fps ({rep['width']}x{rep['height']})",
         f"GPU / OFFER:       {rep['gpu']} (offer_id={rep['offer_id']}, rate={rep['hourly_rate']}/hr, tpl={rep['template_id']})",
         f"INSTANCE_ID:       {rep['instance_id']}",
         f"DESTROY_CONFIRMED: {rep['destroy_confirmed']} ({rep['destroy_note']})",
         f"ELAPSED_SEC:       {rep['elapsed_sec']}s",
-        f"MP4_BYTES:         {rep['mp4_bytes']}",
+        f"PACK_BYTES:        {rep['pack_bytes']}",
+        f"RENDER_STATS:      {json.dumps(rep.get('render_stats') or {})}",
         f"MESSAGE:           {rep['message']}",
     ]
     if rep.get("failover_notes"):
@@ -403,7 +451,7 @@ def write_shard_report(out_dir: Path, rep: dict):
         lines.append(rep["stderr_tail"])
     txt = "\n".join(lines) + "\n"
     (out_dir / f"visual_shard_{sid}_report.txt").write_text(txt, encoding="utf-8")
-    print(txt)
+    print(txt, flush=True)
 
 
 def boot_and_ssh(
@@ -414,7 +462,7 @@ def boot_and_ssh(
     template_id: int,
     disk_gb: int,
     stop_min: int,
-    boot_cap_min: int,
+    boot_cap_sec: int,
     ssh_key_id: int,
     id_path: Path,
     rep: dict,
@@ -457,9 +505,9 @@ def boot_and_ssh(
     rep["instance_id"] = inst_id
     Path(powerpod_ci.INSTANCE_ID_FILE).write_text(inst_id, encoding="utf-8")
     Path(powerpod_ci.SSH_KEY_ID_FILE).write_text(str(ssh_key_id), encoding="utf-8")
-    print(f"[VGUARD s{shard_id}] Instance created: id={inst_id} (boot cap={boot_cap_min}m)", flush=True)
+    print(f"[VGUARD s{shard_id}] Instance created: id={inst_id} (boot cap={boot_cap_sec}s)", flush=True)
 
-    deadline = time.time() + boot_cap_min * 60
+    deadline = time.time() + boot_cap_sec
     ssh_meta = None
     last_err_seen = ""
     while time.time() < deadline:
@@ -480,10 +528,10 @@ def boot_and_ssh(
             elif st not in POWERPOD_BOOT_STATES:
                 raise VisualGuardError("E_BOOT_FAILED", f"Instance {inst_id} entered status={st}", lerr)
             print(f"[VGUARD s{shard_id}] id={inst_id} status={st}" + (f" err={lerr[:80]}" if lerr else ""), flush=True)
-        time.sleep(10)
+        time.sleep(8)
 
     if not ssh_meta:
-        raise VisualGuardError("E_BOOT_TIMEOUT", f"Instance {inst_id} did not reach running+SSH within {boot_cap_min}m", last_err_seen)
+        raise VisualGuardError("E_BOOT_TIMEOUT", f"Instance {inst_id} did not reach running+SSH within {boot_cap_sec}s", last_err_seen)
 
     host = str(ssh_meta["host"])
     port = str(ssh_meta.get("port") or 22)
@@ -514,7 +562,7 @@ def boot_and_ssh(
             return inst_id, target, ssh_opts, scp_opts
         last_ssh_err = r.stderr.strip() or r.stdout.strip()
         print(f"[VGUARD s{shard_id}] SSH wait {attempt}/8...", flush=True)
-        time.sleep(8)
+        time.sleep(6)
 
     raise VisualGuardError("E_SSH_UNREACHABLE", f"SSH unreachable on {target}:{port}", tail_text(last_ssh_err))
 
@@ -522,8 +570,8 @@ def boot_and_ssh(
 def main():
     t0 = time.time()
     mode = os.environ.get("VISUAL_MODE", "scan").strip().lower()
-    gpu_filter = os.environ.get("GPU_FILTER", "RTX 3060").strip()
-    max_hourly = float(os.environ.get("MAX_HOURLY", "22.0") or "22.0")
+    gpu_filter = os.environ.get("GPU_FILTER", "AUTO").strip()
+    max_hourly = float(os.environ.get("MAX_HOURLY", "18.0") or "18.0")
     out_dir = Path("visual_out")
     out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -535,16 +583,17 @@ def main():
     shard_id = os.environ.get("SHARD_ID", "01").strip().zfill(2)
     shard_idx = max(0, int(shard_id) - 1)
     start_frame = int(os.environ.get("START_FRAME", "1"))
-    end_frame = int(os.environ.get("END_FRAME", "120"))
-    frame_step = max(1, int(os.environ.get("FRAME_STEP", "2")))
+    end_frame = int(os.environ.get("END_FRAME", "108"))
+    fps = max(15, min(24, int(os.environ.get("FPS", "18"))))
     samples = max(1, int(os.environ.get("SAMPLES", "4")))
-    width = int(os.environ.get("RES_WIDTH", "1920"))
-    height = int(os.environ.get("RES_HEIGHT", "1080"))
+    width = int(os.environ.get("RES_WIDTH", "1600"))
+    height = int(os.environ.get("RES_HEIGHT", "900"))
     template_id = int(os.environ.get("TEMPLATE_ID", "6"))
     offer_override = os.environ.get("OFFER_ID", "").strip()
     disk_gb = max(20, int(os.environ.get("DISK_GB", "20")))
     stop_min = int(os.environ.get("STOP_AFTER_MINUTES", "12"))
-    boot_cap_min = max(3, min(10, int(os.environ.get("BOOT_CAP_MINUTES", "4"))))
+    boot_cap_min = max(2.0, min(8.0, float(os.environ.get("BOOT_CAP_MINUTES", "3"))))
+    boot_cap_sec = int(boot_cap_min * 60)
     shotlist_rel = os.environ.get("SHOTLIST_PATH", "").strip()
     repo = os.environ.get("GITHUB_REPOSITORY", "rudrarajkumar/toon-studio")
     blend_url = os.environ.get("BLEND_URL", "").strip() or (
@@ -557,7 +606,9 @@ def main():
         "error_code": "E_UNKNOWN",
         "start_frame": start_frame,
         "end_frame": end_frame,
-        "frame_step": frame_step,
+        "fps": fps,
+        "width": width,
+        "height": height,
         "template_id": template_id,
         "gpu": gpu_filter,
         "offer_id": offer_override,
@@ -566,7 +617,8 @@ def main():
         "destroy_confirmed": False,
         "destroy_note": "",
         "elapsed_sec": 0,
-        "mp4_bytes": 0,
+        "pack_bytes": 0,
+        "render_stats": {},
         "message": "",
         "failover_notes": [],
         "stderr_tail": "",
@@ -577,9 +629,6 @@ def main():
     temp_key_path: Path | None = None
 
     try:
-        # Build & validate pod script BEFORE spending a single paisa on renting a GPU!
-        expected_frames = len(range(start_frame, end_frame + 1, frame_step))
-        in_fps = max(1, round(24 / frame_step))
         shotlist_arg = "--shotlist /tmp/vis_work/shotlist.json" if (shotlist_rel and Path(shotlist_rel).is_file()) else ""
         pod_script_text = build_pod_script({
             "SHARD_ID": shard_id,
@@ -587,12 +636,10 @@ def main():
             "SHOTLIST_ARG": shotlist_arg,
             "START_FRAME": start_frame,
             "END_FRAME": end_frame,
-            "FRAME_STEP": frame_step,
+            "FPS": fps,
             "SAMPLES": samples,
             "WIDTH": width,
             "HEIGHT": height,
-            "EXPECTED_FRAMES": expected_frames,
-            "IN_FPS": in_fps,
         })
         pod_sh = Path("/tmp/run_visual_pod.sh")
         pod_sh.write_text(pod_script_text, encoding="utf-8")
@@ -609,7 +656,7 @@ def main():
                 tf.add(shotlist_rel, arcname="shotlist.json")
 
         if shard_idx > 0:
-            time.sleep(shard_idx * 6)
+            time.sleep(shard_idx * 5)
 
         orig_run = os.environ.get("GITHUB_RUN_ID", str(int(time.time()))).strip()
         os.environ["GITHUB_RUN_ID"] = f"{orig_run}-vis{shard_id}"
@@ -631,17 +678,17 @@ def main():
             os.chmod(id_path, 0o600)
 
         if offer_override:
-            candidates = [{"id": int(offer_override), "gpu": gpu_filter, "inr_per_hour": 0}]
+            candidates = [{"id": int(offer_override), "gpu_name": gpu_filter, "inr_per_hour": 0}]
         else:
-            candidates = fetch_cheapest_offers(api_key, gpu_filter, disk_gb, max_hourly, shard_idx)
+            candidates = fetch_best_offers(api_key, gpu_filter, disk_gb, max_hourly, shard_idx)
 
         tried: set[int] = set()
         target, ssh_opts, scp_opts = "", [], []
-        for host_try in range(1, 3):
+        for host_try in range(1, 4):
             try:
                 inst_id, target, ssh_opts, scp_opts = boot_and_ssh(
                     api_key, shard_id, candidates, tried,
-                    template_id, disk_gb, stop_min, boot_cap_min,
+                    template_id, disk_gb, stop_min, boot_cap_sec,
                     ssh_key_id, id_path, rep,
                 )
                 break
@@ -654,8 +701,8 @@ def main():
                     inst_id = ""
                     rep["instance_id"] = ""
                     Path(powerpod_ci.INSTANCE_ID_FILE).unlink(missing_ok=True)
-                if host_try < 2 and exc.code in ("E_HOST_DOCKER_ERR", "E_BOOT_FAILED", "E_BOOT_TIMEOUT", "E_SSH_UNREACHABLE"):
-                    print(f"[VGUARD s{shard_id}] Failing over to Host#{host_try + 1}...", flush=True)
+                if host_try < 3 and exc.code in ("E_HOST_DOCKER_ERR", "E_BOOT_FAILED", "E_BOOT_TIMEOUT", "E_SSH_UNREACHABLE"):
+                    print(f"[VGUARD s{shard_id}] Fast failover to Host#{host_try + 1}...", flush=True)
                     continue
                 raise
 
@@ -695,6 +742,14 @@ def main():
                 proc.stdout.close()
         rc = proc.wait()
         comb = "\n".join(out_lines)
+
+        for ln in out_lines:
+            if "STATS_JSON=" in ln:
+                try:
+                    rep["render_stats"] = json.loads(ln.split("STATS_JSON=", 1)[1].strip())
+                except Exception:
+                    pass
+
         if rc != 0:
             gcode = "E_REMOTE_FAIL"
             for ln in out_lines:
@@ -703,15 +758,18 @@ def main():
                     break
             raise VisualGuardError(gcode, f"Remote render failed (rc={rc})", tail_text(comb, 40))
 
-        mp4_local = out_dir / f"visual_shard_{shard_id}.mp4"
-        dl = subprocess.run(["scp", *scp_opts, f"{target}:/tmp/vis_out/visual_shard_{shard_id}.mp4", str(mp4_local)], capture_output=True, text=True, timeout=180)
-        if dl.returncode != 0 or not mp4_local.is_file() or mp4_local.stat().st_size < 10000:
-            raise VisualGuardError("E_SCP_PULL", "Failed pulling rendered MP4", tail_text(dl.stderr))
+        pack_local = out_dir / f"visual_shard_{shard_id}_pack.tar"
+        dl = subprocess.run(
+            ["scp", *scp_opts, f"{target}:/tmp/visual_shard_{shard_id}_pack.tar", str(pack_local)],
+            capture_output=True, text=True, timeout=180,
+        )
+        if dl.returncode != 0 or not pack_local.is_file() or pack_local.stat().st_size < 10000:
+            raise VisualGuardError("E_SCP_PULL", "Failed pulling shard pack tar", tail_text(dl.stderr))
 
         rep["status"] = "SUCCESS"
         rep["error_code"] = "NONE"
-        rep["mp4_bytes"] = mp4_local.stat().st_size
-        rep["message"] = f"Visual shard {shard_id} rendered f{start_frame}..f{end_frame} (step={frame_step}) cleanly on NVIDIA GPU."
+        rep["pack_bytes"] = pack_local.stat().st_size
+        rep["message"] = f"Shard {shard_id} rendered f{start_frame}..f{end_frame} @ {width}x{height} {fps}fps cleanly."
 
     except subprocess.TimeoutExpired as exc:
         rep["error_code"] = "E_HARD_TIMEOUT"
