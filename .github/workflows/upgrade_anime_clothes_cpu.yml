@@ -1,0 +1,181 @@
+name: Free CPU - Hariso 2D-Anime Realistic Clothes Upgrade (Hero + Outfit Engine + All 32 City NPCs)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  job1_anime_clothes_chars:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1 (Verified), FFmpeg & Download HumanRig Hero + Outfit Pack + Anim Lib
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/ac_in /tmp/ac_out /tmp/ac_glbs /tmp/ac_qa
+
+          gh release download library-v1 -R "${GITHUB_REPOSITORY}" \
+            -p "hero_main_v6_humanrig.blend" \
+            -p "stryga_outfit_engine_v6_humanrig_glbs.zip" \
+            -p "stryga_human_ual_anims_18fps.blend" \
+            -D /tmp/ac_in --clobber &
+          P_REL=$!
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            OK=0
+            for URL in \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+              "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+              "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+            do
+              if curl -fSL --retry 3 --retry-delay 2 --max-time 240 "$URL" -o /tmp/b41.tar.xz && tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1; then
+                rm -f /tmp/b41.tar.xz
+                OK=1
+                break
+              fi
+              rm -f /tmp/b41.tar.xz
+            done
+            [ "$OK" -eq 1 ] || exit 1
+          fi
+
+          wait "$P_REL"
+          test -x "$HOME/b41/blender"
+          "$HOME/b41/blender" --version | head -n 2
+
+      - name: Upgrade Hero & All 17 Outfit Engine Models to Hariso 2D-Anime Clothes + 6-Panel QA (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/apply_anime_clothes_chars_cpu.py -- \
+            --in-dir /tmp/ac_in \
+            --anim-lib /tmp/ac_in/stryga_human_ual_anims_18fps.blend \
+            --out-dir /tmp/ac_out \
+            --glbs-dir /tmp/ac_glbs \
+            --qa-dir /tmp/ac_qa \
+            --out-report /tmp/ac_out/job1_clothes_report.txt
+
+          ffmpeg -y \
+            -i /tmp/ac_qa/p1_hero_front.jpg \
+            -i /tmp/ac_qa/p2_hero_back.jpg \
+            -i /tmp/ac_qa/p3_hero_walk_bend.jpg \
+            -i /tmp/ac_qa/p4_hero_sit_crumple.jpg \
+            -i /tmp/ac_qa/p5_female_outfit_bend.jpg \
+            -i /tmp/ac_qa/p6_male_jacket_bend.jpg \
+            -filter_complex "[0:v][1:v][2:v]hstack=inputs=3[top];[3:v][4:v][5:v]hstack=inputs=3[bot];[top][bot]vstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/ac_out/stryga_anime_clothes_6panel_qa.jpg
+          ls -lh /tmp/ac_out /tmp/ac_glbs
+
+      - name: Upload Upgraded Hero & Full-Color Outfit Pack to library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload library-v1 \
+            /tmp/ac_out/hero_main_v6_humanrig.blend \
+            /tmp/ac_glbs/hero_main_v6_humanrig.glb \
+            /tmp/ac_out/stryga_outfit_engine_v6_humanrig_glbs.zip \
+            -R "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Upload All Full-Color Anime Cloth GLBs Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-v7-anime-clothes-glbs
+          path: /tmp/ac_glbs/
+          retention-days: 7
+
+      - name: Upload Job 1 QA & Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-anime-clothes-j1-qa
+          path: |
+            /tmp/ac_out/stryga_anime_clothes_6panel_qa.jpg
+            /tmp/ac_out/job1_clothes_report.txt
+          retention-days: 7
+
+  job2_anime_clothes_city:
+    needs: job1_anime_clothes_chars
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1, FFmpeg & Download v8_studio.blend
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/cc_in /tmp/cc_out /tmp/cc_qa
+
+          gh release download library-v1 -R "${GITHUB_REPOSITORY}" \
+            -p "stryga_atp_city_master_v8_studio.blend" \
+            -D /tmp/cc_in --clobber &
+          P_CITY=$!
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --retry 3 --max-time 240 "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+          wait "$P_CITY"
+          test -x "$HOME/b41/blender"
+
+      - name: Upgrade ALL 32 Live-City NPCs to Hariso 2D-Anime Clothes + 6-Panel QA (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/apply_anime_clothes_city_cpu.py -- \
+            --in-blend /tmp/cc_in/stryga_atp_city_master_v8_studio.blend \
+            --out-blend /tmp/cc_out/stryga_atp_city_master_v8_studio.blend \
+            --qa-dir /tmp/cc_qa \
+            --out-report /tmp/cc_out/job2_city_clothes_report.txt
+
+          ffmpeg -y \
+            -i /tmp/cc_qa/p1_bridge_closeup.jpg \
+            -i /tmp/cc_qa/p2_mainw_walker.jpg \
+            -i /tmp/cc_qa/p3_maine_walker.jpg \
+            -i /tmp/cc_qa/p4_park_fountain.jpg \
+            -i /tmp/cc_qa/p5_school_crowd.jpg \
+            -i /tmp/cc_qa/p6_main_ave_street.jpg \
+            -filter_complex "[0:v][1:v][2:v]hstack=inputs=3[top];[3:v][4:v][5:v]hstack=inputs=3[bot];[top][bot]vstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/cc_out/atp_v8_anime_clothes_6panel_qa.jpg
+          ls -lh /tmp/cc_out
+
+      - name: Upload Updated stryga_atp_city_master_v8_studio.blend to library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload library-v1 /tmp/cc_out/stryga_atp_city_master_v8_studio.blend \
+            -R "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Upload Job 2 Live City QA & Report Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryga-anime-clothes-j2-qa
+          path: |
+            /tmp/cc_out/atp_v8_anime_clothes_6panel_qa.jpg
+            /tmp/cc_out/job2_city_clothes_report.txt
+          retention-days: 7
