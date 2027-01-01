@@ -1110,23 +1110,26 @@ def render_all_proof_qas_and_motion(out_dir, hero_v5_blend):
     stitch_grid_png(s2, cols=2, out_png=os.path.join(out_dir, "atp_v7_living_city_animals_qa.png"))
     slog("[QA RENDERED] atp_v7_living_city_animals_qa.png")
 
-    # 24 FPS LIVE MOTION PROOF MP4 (36 frames @ 640x360 looped x2 -> 3.0s smooth motion!)
+    # FAST CPU LIVE MOTION PROOF MP4 (18 frames @ 512x288, 12fps looped x2 -> 3.0s real-time proof in ~40s!)
     frames_dir = os.path.join(out_dir, "_motion_frames")
     os.makedirs(frames_dir, exist_ok=True)
-    sc.render.resolution_x, sc.render.resolution_y = 640, 360
-    if hasattr(sc.eevee, "taa_render_samples"): sc.eevee.taa_render_samples = 3
+    sc.render.resolution_x, sc.render.resolution_y = 512, 288
+    if hasattr(sc.eevee, "taa_render_samples"): sc.eevee.taa_render_samples = 2
+    prev_use_nodes = sc.use_nodes
+    sc.use_nodes = False  # Skip heavy CPU glare on preview frames; full Fog Glow + Lens Flare stay on QA PNGs & .blend!
     aim_cam(cam, (-3.2, -3.5, 2.6), (-4.0, 26.0, 2.4), lens=28.0)
-    for f in range(1, 37):
+    for idx, f in enumerate(range(1, 37, 2), start=1):
         sc.frame_set(f)
-        sc.render.filepath = os.path.join(frames_dir, f"frame_{f:04d}.png")
+        sc.render.filepath = os.path.join(frames_dir, f"frame_{idx:04d}.png")
         bpy.ops.render.render(write_still=True)
+    sc.use_nodes = prev_use_nodes
 
     mp4_path = os.path.join(out_dir, "atp_v7_living_motion_preview.mp4")
     try:
         subprocess.run([
-            "ffmpeg", "-y", "-stream_loop", "1", "-framerate", "24",
+            "ffmpeg", "-y", "-stream_loop", "1", "-framerate", "12",
             "-i", os.path.join(frames_dir, "frame_%04d.png"),
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", mp4_path
+            "-r", "24", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "20", mp4_path
         ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         slog(f"[MOTION PROOF MP4] atp_v7_living_motion_preview.mp4 ({os.path.getsize(mp4_path)/1024:.1f} KB, 24 FPS)")
     except Exception as e:
@@ -1171,7 +1174,23 @@ def main():
 
     render_all_proof_qas_and_motion(out_dir, os.path.join(in_dir, "hero_main_v5_lookdev.blend"))
 
-    # Export Complete Living City GLB (Principled + Coat 2D shine mode!)
+    # 1) Archive Final Living Master .blend FIRST (preserves 100% of 24 FPS CYCLES loops, Sunrays, Fog Glow & Lens Flare!)
+    ld.set_glb_export_mode(False)
+    sc = bpy.context.scene
+    sc.frame_start = 1; sc.frame_end = 480; sc.render.fps = 24
+    ee = sc.eevee
+    for attr, val in (("taa_render_samples", 24), ("use_raytracing", True), ("shadow_resolution_scale", 1.0)):
+        if hasattr(ee, attr):
+            try: setattr(ee, attr, val)
+            except Exception: pass
+    try: bpy.ops.file.pack_all()
+    except Exception: pass
+
+    out_blend = os.path.join(out_dir, "stryga_atp_city_master_v7_living.blend")
+    bpy.ops.wm.save_as_mainfile(filepath=out_blend, compress=True)
+    slog(f"[SAVED LIVING MASTER BLEND] stryga_atp_city_master_v7_living.blend ({os.path.getsize(out_blend)/1024/1024:.2f} MB)")
+
+    # 2) Export Fast Viewer GLB (export_animations=False avoids Blender's O(actions x rigs) multi-hour hang!)
     ld.set_glb_export_mode(True)
     hidden_cols = {
         bpy.data.collections.get("_ATP_Prototypes"),
@@ -1193,25 +1212,9 @@ def main():
     bpy.ops.export_scene.gltf(
         filepath=out_glb, export_format='GLB', use_selection=True,
         export_materials='EXPORT', export_texcoords=True, export_normals=True,
-        export_animations=True,
+        export_animations=False,
     )
     slog(f"[EXPORTED LIVING MASTER GLB] stryga_atp_city_master_v7_living.glb ({os.path.getsize(out_glb)/1024/1024:.2f} MB, {mesh_cnt} meshes)")
-
-    # Restore full EEVEE 2D-Shine + Sunrays + Fog Glow + Lens Flare & Archive Final Master .blend!
-    ld.set_glb_export_mode(False)
-    sc = bpy.context.scene
-    sc.frame_start = 1; sc.frame_end = 480; sc.render.fps = 24
-    ee = sc.eevee
-    for attr, val in (("taa_render_samples", 24), ("use_raytracing", True), ("shadow_resolution_scale", 1.0)):
-        if hasattr(ee, attr):
-            try: setattr(ee, attr, val)
-            except Exception: pass
-    try: bpy.ops.file.pack_all()
-    except Exception: pass
-
-    out_blend = os.path.join(out_dir, "stryga_atp_city_master_v7_living.blend")
-    bpy.ops.wm.save_as_mainfile(filepath=out_blend, compress=True)
-    slog(f"[SAVED LIVING MASTER BLEND] stryga_atp_city_master_v7_living.blend ({os.path.getsize(out_blend)/1024/1024:.2f} MB)")
 
     with open(os.path.join(out_dir, "scale_proportion_audit_report.txt"), "w") as f:
         f.write("\n".join(AUDIT_LOG) + "\n")
