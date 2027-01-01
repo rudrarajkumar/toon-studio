@@ -69,19 +69,28 @@ echo "[POD s__SHARD_ID__] 2. Fast-Start Parallel Streaming: Blender 4.1.1 + v8_s
 # Stream-extract Blender 4.1.1 (EEVEE Legacy = 4x faster than 4.3!) directly from curl -> tar in parallel!
 (
   OK=0
-  for URL in \
-    "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
-    "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
-    "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
-  do
-    if curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$URL" | tar -xJ -C /tmp/blender41 --strip-components=1; then
-      if [ -x /tmp/blender41/blender ]; then
-        OK=1
-        break
-      fi
+  if command -v zstd >/dev/null 2>&1; then
+    ZST_URL="https://github.com/rudrarajkumar/toon-studio/releases/download/assets-v1/blender-4.1.1-linux-x64.tar.zst"
+    if curl -fsSL --connect-timeout 12 --max-time 90 --retry 2 "$ZST_URL" | tar --use-compress-program=zstd -xf - -C /tmp/blender41 --strip-components=1; then
+      [ -x /tmp/blender41/blender ] && OK=1
     fi
-    rm -rf /tmp/blender41/*
-  done
+    [ "$OK" -eq 1 ] || rm -rf /tmp/blender41/*
+  fi
+  if [ "$OK" -eq 0 ]; then
+    for URL in \
+      "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+      "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+      "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+    do
+      if curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$URL" | tar -xJ -C /tmp/blender41 --strip-components=1; then
+        if [ -x /tmp/blender41/blender ]; then
+          OK=1
+          break
+        fi
+      fi
+      rm -rf /tmp/blender41/*
+    done
+  fi
   [ "$OK" -eq 1 ] || echo "BLENDER_DL_ERR" > /tmp/vis_dl_err
 ) &
 PID_BL=$!
