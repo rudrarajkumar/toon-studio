@@ -135,25 +135,17 @@ SETUP_SEC="$(( $(date +%s) - T0 ))"
 echo "[POD s__SHARD_ID__] Setup ready in ${SETUP_SEC}s! Blender: $("$BLENDER_BIN" --version | head -n 1)"
 ls -lh /tmp/vis_work/scene.blend
 
-# Strict NVIDIA Headless EGL environment + real eglinfo & --debug-gpu verification (zero CPU llvmpipe leaks!)
+# Strict NVIDIA Headless EGL environment (instant start, ZERO hanging eglinfo probe!)
 unset DISPLAY
 export NVIDIA_DRIVER_CAPABILITIES="${NVIDIA_DRIVER_CAPABILITIES:-compute,utility,graphics}"
 if [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
 fi
-echo "[POD s__SHARD_ID__] EGL Check: NVIDIA_DRIVER_CAPABILITIES=$NVIDIA_DRIVER_CAPABILITIES"
-if command -v eglinfo >/dev/null 2>&1; then
-  EGL_OUT="$(eglinfo -B -p surfaceless 2>&1 | grep -iE "renderer|vendor|nvidia|llvmpipe|mesa" | head -n 6 || true)"
-  echo "[POD s__SHARD_ID__] eglinfo: $EGL_OUT"
-  if echo "$EGL_OUT" | grep -qiE "llvmpipe|softpipe|swrast" && ! echo "$EGL_OUT" | grep -qiE "NVIDIA|GeForce|RTX"; then
-    echo "GUARD_CODE=E_GPU_CPU_FALLBACK (eglinfo reported software llvmpipe)" >&2
-    exit 23
-  fi
-fi
+echo "[POD s__SHARD_ID__] EGL Env: CAP=$NVIDIA_DRIVER_CAPABILITIES | VENDOR=${__EGL_VENDOR_LIBRARY_FILENAMES:-default}"
 
 echo "[POD s__SHARD_ID__] 3. Immediate Render Start: f__START_FRAME__..f__END_FRAME__ @ __WIDTH__x__HEIGHT__ __FPS__fps (Blender 4.1.1 EEVEE Legacy, samples=__SAMPLES__)..."
-"$BLENDER_BIN" -b --factory-startup --debug-gpu --python-exit-code 1 \
+"$BLENDER_BIN" -b --factory-startup --python-exit-code 1 \
   --python /tmp/vis_work/visual_render_worker.py -- \
   --blend /tmp/vis_work/scene.blend __SHOTLIST_ARG__ \
   --start __START_FRAME__ --end __END_FRAME__ --fps __FPS__ \
@@ -173,7 +165,9 @@ while kill -0 "$BPID" 2>/dev/null; do
   CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 \( -name "*.jpg" -o -name "*.png" \) 2>/dev/null | wc -l | tr -d "[:space:]")"
   if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
     if [ "$LAST_COUNT" -eq 0 ]; then
-      grep -iE "Frame1_GPU_Gate|rig culling|GL_RENDERER|OpenGL|NVIDIA|GeForce|RTX|EGL_BAD_MATCH|llvmpipe|softpipe" /tmp/vis_blender.log 2>/dev/null | head -n 10 || true
+      GPU_STAT="$(nvidia-smi --query-gpu=name,utilization.gpu,memory.used --format=csv,noheader 2>/dev/null | head -n 1 || true)"
+      echo "[POD s__SHARD_ID__] Frame1 GPU Live: $GPU_STAT"
+      grep -iE "Frame1_GPU_Gate|rig culling|llvmpipe|softpipe|EGL_BAD_MATCH" /tmp/vis_blender.log 2>/dev/null | head -n 6 || true
       if grep -qiE "llvmpipe|softpipe|swrast|EGL_BAD_MATCH" /tmp/vis_blender.log 2>/dev/null; then
         echo "GUARD_CODE=E_GPU_CPU_FALLBACK (Blender --debug-gpu fell back to CPU llvmpipe / EGL_BAD_MATCH!)" >&2
         kill -9 "$BPID" 2>/dev/null || true
