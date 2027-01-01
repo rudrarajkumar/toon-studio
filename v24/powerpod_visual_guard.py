@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
 """
-Dedicated Visual-Only PowerPod Kill-Switch Guard (Zero Audio / Zero Legacy V24 Coupling).
-Fixes E_BOOT_TIMEOUT and protects credit balance:
+Dedicated Visual-Only PowerPod Kill-Switch Guard (Zero Audio / Zero F-String Pod Scripts).
   - Free 'scan' mode: inspects live /templates + cheapest active GPU offers (INR 0.00).
-  - Full PowerPod boot-state support: requested, booting, settling, attaching_key (default 8m cap).
-  - Instant kill on host container errors + automatic 2-host failover + dead-offer blacklist.
-  - Works on ANY fast-booting CUDA/Ubuntu template (auto-downloads Blender 4.3.2 LTS if missing).
-  - Strict NVIDIA hardware gate (blocks silent llvmpipe CPU fallback) + 45s frame-stall watchdog.
-  - Guaranteed POST /instances/{id}/destroy in finally: + writes ID files for redundant Kill-Switch #2.
+  - EU/NA fast-host prioritization + dead-offer blacklist + 2-host failover.
+  - Standalone vis_gpu_probe.py + token-substituted shell script (locally testable via bash -n).
+  - Live line-by-line SSH progress streaming + 45s frame-stall watchdog.
+  - Guaranteed POST /instances/{id}/destroy in finally: + redundant Kill-Switch #2 cleanup.
 """
 import json
 import os
@@ -28,6 +26,7 @@ BLACKLIST_OFFER_IDS = {
     58936607079966,   # Docker daemon "No such container"
     193278236300766,  # Run #45 Host #1 boot timeout
     153858616307206,  # Run #45 Host #2 boot timeout
+    173682559738817,  # Slow South Korea cold-pull boot timeout (job-614)
 }
 
 POWERPOD_BOOT_STATES = {
@@ -53,12 +52,181 @@ FATAL_BOOT_ERRORS = (
     "insufficient",
 )
 
+FAST_REGION_TOKENS = (
+    ", ca", "quebec", "new brunswick", "ontario",
+    ", pl", "poland",
+    ", gb", ", uk", "united kingdom",
+    ", us", "united states",
+    ", de", "germany",
+    ", nl", "netherlands",
+    ", fr", "france",
+    ", fi", "finland",
+    ", se", "sweden",
+)
+
+POD_SCRIPT_TEMPLATE = r"""#!/usr/bin/env bash
+set -uo pipefail
+mkdir -p /tmp/vis_work /tmp/vis_frames /tmp/vis_out
+
+echo "[POD s__SHARD_ID__] 1. NVIDIA Hardware Gate..."
+if ! nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; then
+  echo "GUARD_CODE=E_NO_NVIDIA" >&2
+  exit 21
+fi
+
+echo "[POD s__SHARD_ID__] 2. Parallel install of EGL/Vulkan libs + Blender 4.3.2 LTS + scene.blend..."
+BLENDER_BIN="$(command -v blender || find /opt /usr/local /tmp/blender -maxdepth 3 -name blender -type f 2>/dev/null | head -n 1 || true)"
+
+(curl -fsSL --retry 2 --max-time 120 -o /tmp/vis_work/scene.blend "__BLEND_URL__" || echo "BLEND_DL_ERR" > /tmp/vis_dl_err) &
+PID_BLEND=$!
+PID_BL=""
+if [ -z "$BLENDER_BIN" ]; then
+  (curl -fsSL --retry 2 --max-time 180 "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz || echo "BLENDER_DL_ERR" > /tmp/vis_dl_err) &
+  PID_BL=$!
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq && apt-get install -y -qq ffmpeg curl xz-utils libglvnd0 libegl1 libgl1 libgles2 libvulkan1 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null 2>&1 || true
+
+wait "$PID_BLEND" || true
+if [ -n "$PID_BL" ]; then
+  wait "$PID_BL" || true
+fi
+if [ -f /tmp/vis_dl_err ] || [ ! -s /tmp/vis_work/scene.blend ]; then
+  echo "GUARD_CODE=E_BLEND_DOWNLOAD" >&2
+  cat /tmp/vis_dl_err 2>/dev/null >&2 || true
+  exit 24
+fi
+if [ -z "$BLENDER_BIN" ]; then
+  if [ ! -s /tmp/blender.tar.xz ]; then
+    echo "GUARD_CODE=E_NO_BLENDER" >&2
+    exit 22
+  fi
+  mkdir -p /tmp/blender
+  tar -xf /tmp/blender.tar.xz -C /tmp/blender --strip-components=1
+  rm -f /tmp/blender.tar.xz
+  BLENDER_BIN="/tmp/blender/blender"
+fi
+echo "[POD s__SHARD_ID__] Blender: $("$BLENDER_BIN" --version | head -n 1)"
+ls -lh /tmp/vis_work/scene.blend
+
+echo "[POD s__SHARD_ID__] 3. Blender 4.3 Headless NVIDIA EGL/Vulkan Hardware Gate..."
+unset DISPLAY
+if [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
+  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+fi
+if [ -f /etc/vulkan/icd.d/nvidia_icd.json ]; then
+  export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
+fi
+
+BACKEND_ARGS=""
+PROBE="$("$BLENDER_BIN" -b --factory-startup --debug-gpu --python /tmp/vis_work/vis_gpu_probe.py 2>&1 || true)"
+echo "$PROBE" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
+if [ -s /tmp/vis_probe.png ] && echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE" | grep -qiE "llvmpipe|softpipe|swrast"; then
+  echo "[POD s__SHARD_ID__] Hardware NVIDIA EGL verified cleanly!"
+else
+  echo "[POD s__SHARD_ID__] OpenGL/EGL probe did not confirm NVIDIA; probing Vulkan..."
+  rm -f /tmp/vis_probe.png
+  PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --debug-gpu --python /tmp/vis_work/vis_gpu_probe.py 2>&1 || true)"
+  echo "$PROBE2" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
+  if [ -s /tmp/vis_probe.png ] && echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE2" | grep -qiE "llvmpipe|softpipe|swrast"; then
+    BACKEND_ARGS="--gpu-backend vulkan"
+    echo "[POD s__SHARD_ID__] Hardware NVIDIA Vulkan verified cleanly!"
+  else
+    echo "[POD s__SHARD_ID__] Full OpenGL probe tail:" >&2
+    echo "$PROBE" | tail -n 20 >&2
+    echo "[POD s__SHARD_ID__] Full Vulkan probe tail:" >&2
+    echo "$PROBE2" | tail -n 20 >&2
+    echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
+    exit 23
+  fi
+fi
+
+echo "[POD s__SHARD_ID__] 4. Rendering __EXPECTED_FRAMES__ unique frames (__START_FRAME__..__END_FRAME__, step=__FRAME_STEP__, __WIDTH__x__HEIGHT__, samples=__SAMPLES__)..."
+"$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
+  --python /tmp/vis_work/visual_render_worker.py -- \
+  --blend /tmp/vis_work/scene.blend __SHOTLIST_ARG__ \
+  --start __START_FRAME__ --end __END_FRAME__ --frame-step __FRAME_STEP__ \
+  --samples __SAMPLES__ --width __WIDTH__ --height __HEIGHT__ \
+  --out /tmp/vis_frames/frame_#### \
+  > /tmp/vis_blender.log 2>&1 &
+BPID=$!
+
+START_TS="$(date +%s)"
+LAST_PROG_TS="$START_TS"
+LAST_COUNT=0
+STALL_CODE=""
+
+while kill -0 "$BPID" 2>/dev/null; do
+  sleep 5
+  NOW="$(date +%s)"
+  CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
+  if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
+    ELAP="$((NOW - START_TS))"
+    echo "[POD s__SHARD_ID__] Progress: $CUR_COUNT / __EXPECTED_FRAMES__ frames (${ELAP}s)"
+    LAST_COUNT="$CUR_COUNT"
+    LAST_PROG_TS="$NOW"
+  else
+    IDLE="$((NOW - LAST_PROG_TS))"
+    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 120 ]; then
+      STALL_CODE="E_STARTUP_STALL"
+      echo "GUARD_CODE=E_STARTUP_STALL (0 frames after ${IDLE}s)" >&2
+      kill -9 "$BPID" 2>/dev/null || true
+      break
+    elif [ "$CUR_COUNT" -gt 0 ] && [ "$IDLE" -ge 45 ]; then
+      STALL_CODE="E_FRAME_STALL"
+      echo "GUARD_CODE=E_FRAME_STALL (stalled at frame $CUR_COUNT for ${IDLE}s)" >&2
+      kill -9 "$BPID" 2>/dev/null || true
+      break
+    fi
+  fi
+done
+
+wait "$BPID"
+BRC=$?
+if [ -n "$STALL_CODE" ]; then
+  tail -n 35 /tmp/vis_blender.log >&2
+  exit 25
+fi
+if [ "$BRC" -ne 0 ]; then
+  echo "GUARD_CODE=E_BLENDER_CRASH" >&2
+  tail -n 40 /tmp/vis_blender.log >&2
+  exit 26
+fi
+
+FINAL_COUNT="$(find /tmp/vis_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
+if [ "$FINAL_COUNT" -lt 1 ]; then
+  echo "GUARD_CODE=E_ZERO_FRAMES" >&2
+  tail -n 35 /tmp/vis_blender.log >&2
+  exit 27
+fi
+grep "VISUAL-WORKER" /tmp/vis_blender.log || true
+
+echo "[POD s__SHARD_ID__] 5. Encoding visual_shard___SHARD_ID__.mp4 ($FINAL_COUNT frames @ __IN_FPS__->24 FPS)..."
+if ! ffmpeg -y -framerate __IN_FPS__ -pattern_type glob -i '/tmp/vis_frames/frame_*.png' \
+  -r 24 -c:v libx264 -pix_fmt yuv420p -crf 18 -preset veryfast -movflags +faststart \
+  "/tmp/vis_out/visual_shard___SHARD_ID__.mp4" >/tmp/vis_ff.log 2>&1; then
+  echo "GUARD_CODE=E_FFMPEG_FAIL" >&2
+  tail -n 25 /tmp/vis_ff.log >&2
+  exit 28
+fi
+ls -lh /tmp/vis_out
+"""
+
 
 class VisualGuardError(RuntimeError):
     def __init__(self, code: str, message: str, stderr_tail: str = ""):
         super().__init__(message)
         self.code = code
         self.stderr_tail = stderr_tail
+
+
+def build_pod_script(tokens: dict) -> str:
+    txt = POD_SCRIPT_TEMPLATE
+    for k, v in tokens.items():
+        txt = txt.replace(f"__{k}__", str(v))
+    return txt
 
 
 def tail_text(txt: str, max_lines: int = 35) -> str:
@@ -82,6 +250,14 @@ def get_hourly_rate(offer: dict) -> float:
             except (TypeError, ValueError):
                 pass
     return 9999.0
+
+
+def offer_sort_key(o: dict):
+    loc = str(o.get("location") or o.get("region") or o.get("country") or "").lower()
+    is_cn = (loc.endswith(", cn") or "china" in loc or "henan" in loc or "guangdong" in loc or "beijing" in loc)
+    is_fast = any(tok in loc for tok in FAST_REGION_TOKENS)
+    tier = 0 if is_fast else (2 if is_cn else 1)
+    return (tier, get_hourly_rate(o))
 
 
 def fetch_all_templates(api_key: str) -> list[dict]:
@@ -119,7 +295,6 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
             pool.append(o)
 
     if not pool:
-        # Relax price cap slightly only to show what exists if strict cap is empty
         for gname in gpu_chain[:3]:
             try:
                 offers = powerpod_ci.select_eligible_offers(api_key, gname, disk_gb=disk_gb) or []
@@ -132,11 +307,6 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
                 seen.add(oid)
                 pool.append(o)
 
-    def offer_sort_key(o: dict):
-        loc = str(o.get("location") or o.get("region") or o.get("country") or "").lower()
-        is_cn = (loc.endswith(", cn") or "china" in loc or "henan" in loc or "guangdong" in loc or "beijing" in loc)
-        return (1 if is_cn else 0, get_hourly_rate(o))
-
     pool.sort(key=offer_sort_key)
     if not pool:
         raise VisualGuardError("E_NO_OFFERS", f"No eligible GPU offers found across {gpu_chain}")
@@ -147,8 +317,6 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
 def run_free_scan(api_key: str, out_dir: Path, gpu_filter: str, max_hourly: float):
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = ["=== VISUAL-ONLY POWERPOD FREE SCAN (INR 0.00) ==="]
-
-    # 1) Balance / active instances check if endpoint available
     code_b, data_b = powerpod_ci.api_request("GET", "/instances", api_key, timeout=20)
     if 200 <= code_b < 300:
         insts = data_b.get("instances", data_b) if isinstance(data_b, dict) else data_b
@@ -160,32 +328,21 @@ def run_free_scan(api_key: str, out_dir: Path, gpu_filter: str, max_hourly: floa
         for a in active:
             lines.append(f"  - id={a.get('id')} status={a.get('status')} gpu={a.get('gpu')}")
 
-    # 2) Templates list (so we pick the fastest-booting base image!)
     lines.append("\n--- AVAILABLE POWERPOD TEMPLATES ---")
     try:
-        tpls = fetch_all_templates(api_key)
-        for t in tpls:
-            tid = t.get("id")
-            name = t.get("name") or t.get("title") or "?"
-            img = t.get("image") or t.get("docker_image") or ""
-            lines.append(f"  template_id={str(tid):>3s} | {name:34s} | {img}")
+        for t in fetch_all_templates(api_key):
+            lines.append(f"  template_id={str(t.get('id')):>3s} | {str(t.get('name') or '?'):34s}")
     except Exception as exc:
-        lines.append(f"  (template scan warning: {exc})")
+        lines.append(f"  (template scan warn: {exc})")
 
-    # 3) Cheapest eligible GPU offers
-    lines.append(f"\n--- CHEAPEST LIVE GPU OFFERS (target <= {max_hourly}/hr) ---")
+    lines.append(f"\n--- FASTEST & CHEAPEST LIVE GPU OFFERS (<= {max_hourly}/hr) ---")
     try:
-        offers = fetch_cheapest_offers(api_key, gpu_filter, disk_gb=20, max_hourly=max_hourly, shard_idx=0)
-        for o in offers[:12]:
-            rate = get_hourly_rate(o)
-            loc = o.get("location") or o.get("region") or o.get("country") or ""
-            vram = o.get("vram_gb") or o.get("gpu_ram_gb") or ""
-            lines.append(
-                f"  offer_id={str(o.get('id')):>16s} | {str(o.get('gpu')):14s} | "
-                f"rate={rate:>5.1f}/hr | vram={vram}GB | {loc}"
-            )
+        for o in fetch_cheapest_offers(api_key, gpu_filter, disk_gb=20, max_hourly=max_hourly)[:12]:
+            loc = o.get("location") or o.get("region") or ""
+            gname = o.get("gpu_name") or o.get("gpu_model") or o.get("gpu") or "?"
+            lines.append(f"  offer_id={str(o.get('id')):>16s} | {str(gname):14s} | rate={get_hourly_rate(o):>5.1f}/hr | {loc}")
     except Exception as exc:
-        lines.append(f"  (offer scan warning: {exc})")
+        lines.append(f"  (offer scan warn: {exc})")
 
     txt = "\n".join(lines) + "\n"
     (out_dir / "visual_scan_report.txt").write_text(txt, encoding="utf-8")
@@ -271,6 +428,7 @@ def boot_and_ssh(
         rep["offer_id"] = str(oid)
         rep["gpu"] = str(cand.get("gpu_name") or cand.get("gpu_model") or cand.get("gpu") or rep["gpu"])
         rep["hourly_rate"] = f"{get_hourly_rate(cand):.1f}"
+        loc = cand.get("location") or cand.get("region") or ""
         payload = {
             "offer_id": oid,
             "template_id": template_id,
@@ -278,7 +436,7 @@ def boot_and_ssh(
             "stop_after_minutes": max(10, stop_min),
             "ssh_key_ids": [ssh_key_id],
         }
-        print(f"[VGUARD s{shard_id}] Renting offer={oid} ({rep['gpu']} @ {rep['hourly_rate']}/hr, tpl={template_id}, disk={disk_gb}GB, stop={stop_min}m)", flush=True)
+        print(f"[VGUARD s{shard_id}] Renting offer={oid} ({rep['gpu']} @ {rep['hourly_rate']}/hr, {loc}, tpl={template_id}, stop={stop_min}m)", flush=True)
         code, data = powerpod_ci.api_request("POST", "/instances", api_key, payload=payload, timeout=30)
         if 200 <= code < 300:
             rent_data = data
@@ -364,7 +522,7 @@ def boot_and_ssh(
 def main():
     t0 = time.time()
     mode = os.environ.get("VISUAL_MODE", "scan").strip().lower()
-    gpu_filter = os.environ.get("GPU_FILTER", "RTX 4060 Ti").strip()
+    gpu_filter = os.environ.get("GPU_FILTER", "RTX 3060").strip()
     max_hourly = float(os.environ.get("MAX_HOURLY", "22.0") or "22.0")
     out_dir = Path("visual_out")
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -382,11 +540,11 @@ def main():
     samples = max(1, int(os.environ.get("SAMPLES", "4")))
     width = int(os.environ.get("RES_WIDTH", "1920"))
     height = int(os.environ.get("RES_HEIGHT", "1080"))
-    template_id = int(os.environ.get("TEMPLATE_ID", "1"))
+    template_id = int(os.environ.get("TEMPLATE_ID", "6"))
     offer_override = os.environ.get("OFFER_ID", "").strip()
     disk_gb = max(20, int(os.environ.get("DISK_GB", "20")))
-    stop_min = int(os.environ.get("STOP_AFTER_MINUTES", "15"))
-    boot_cap_min = max(4, min(10, int(os.environ.get("BOOT_CAP_MINUTES", "8"))))
+    stop_min = int(os.environ.get("STOP_AFTER_MINUTES", "12"))
+    boot_cap_min = max(3, min(10, int(os.environ.get("BOOT_CAP_MINUTES", "4"))))
     shotlist_rel = os.environ.get("SHOTLIST_PATH", "").strip()
     repo = os.environ.get("GITHUB_REPOSITORY", "rudrarajkumar/toon-studio")
     blend_url = os.environ.get("BLEND_URL", "").strip() or (
@@ -419,6 +577,37 @@ def main():
     temp_key_path: Path | None = None
 
     try:
+        # Build & validate pod script BEFORE spending a single paisa on renting a GPU!
+        expected_frames = len(range(start_frame, end_frame + 1, frame_step))
+        in_fps = max(1, round(24 / frame_step))
+        shotlist_arg = "--shotlist /tmp/vis_work/shotlist.json" if (shotlist_rel and Path(shotlist_rel).is_file()) else ""
+        pod_script_text = build_pod_script({
+            "SHARD_ID": shard_id,
+            "BLEND_URL": blend_url,
+            "SHOTLIST_ARG": shotlist_arg,
+            "START_FRAME": start_frame,
+            "END_FRAME": end_frame,
+            "FRAME_STEP": frame_step,
+            "SAMPLES": samples,
+            "WIDTH": width,
+            "HEIGHT": height,
+            "EXPECTED_FRAMES": expected_frames,
+            "IN_FPS": in_fps,
+        })
+        pod_sh = Path("/tmp/run_visual_pod.sh")
+        pod_sh.write_text(pod_script_text, encoding="utf-8")
+        chk = subprocess.run(["bash", "-n", str(pod_sh)], capture_output=True, text=True)
+        if chk.returncode != 0:
+            raise VisualGuardError("E_LOCAL_SCRIPT_SYNTAX", "Pod script failed local bash -n check before rent", chk.stderr)
+
+        bundle = Path("/tmp/visual_bundle.tar.gz")
+        with tarfile.open(bundle, "w:gz") as tf:
+            tf.add("v24/visual_render_worker.py", arcname="visual_render_worker.py")
+            tf.add("v24/vis_gpu_probe.py", arcname="vis_gpu_probe.py")
+            tf.add(str(pod_sh), arcname="run_visual_pod.sh")
+            if shotlist_rel and Path(shotlist_rel).is_file():
+                tf.add(shotlist_rel, arcname="shotlist.json")
+
         if shard_idx > 0:
             time.sleep(shard_idx * 6)
 
@@ -469,216 +658,6 @@ def main():
                     print(f"[VGUARD s{shard_id}] Failing over to Host#{host_try + 1}...", flush=True)
                     continue
                 raise
-
-        expected_frames = len(range(start_frame, end_frame + 1, frame_step))
-        in_fps = max(1, round(24 / frame_step))
-        shotlist_arg = "--shotlist /tmp/vis_work/shotlist.json" if (shotlist_rel and Path(shotlist_rel).is_file()) else ""
-
-        pod_sh = Path("/tmp/run_visual_pod.sh")
-        pod_sh.write_text(
-            f"""#!/usr/bin/env bash
-set -uo pipefail
-mkdir -p /tmp/vis_work /tmp/vis_frames /tmp/vis_out
-
-echo "[POD s{shard_id}] 1. NVIDIA Hardware Gate..."
-if ! nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; then
-  echo "GUARD_CODE=E_NO_NVIDIA" >&2
-  exit 21
-fi
-
-echo "[POD s{shard_id}] 2. Parallel install of EGL/Vulkan libs + Blender 4.3.2 LTS + scene.blend..."
-BLENDER_BIN="$(command -v blender || find /opt /usr/local /tmp/blender -maxdepth 3 -name blender -type f 2>/dev/null | head -n 1 || true)"
-
-# Kick off parallel downloads while apt ensures runtime libraries
-(curl -fsSL --retry 2 --max-time 120 -o /tmp/vis_work/scene.blend "{blend_url}" || echo "BLEND_DL_ERR" > /tmp/vis_dl_err) &
-PID_BLEND=$!
-PID_BL=""
-if [ -z "$BLENDER_BIN" ]; then
-  (curl -fsSL --retry 2 --max-time 180 "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz || echo "BLENDER_DL_ERR" > /tmp/vis_dl_err) &
-  PID_BL=$!
-fi
-
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq ffmpeg curl xz-utils libglvnd0 libegl1 libgl1 libgles2 libvulkan1 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null 2>&1 || true
-
-wait "$PID_BLEND" || true
-if [ -n "$PID_BL" ]; then
-  wait "$PID_BL" || true
-fi
-if [ -f /tmp/vis_dl_err ] || [ ! -s /tmp/vis_work/scene.blend ]; then
-  echo "GUARD_CODE=E_BLEND_DOWNLOAD" >&2
-  cat /tmp/vis_dl_err 2>/dev/null >&2 || true
-  exit 24
-fi
-if [ -z "$BLENDER_BIN" ]; then
-  if [ ! -s /tmp/blender.tar.xz ]; then
-    echo "GUARD_CODE=E_NO_BLENDER" >&2
-    exit 22
-  fi
-  mkdir -p /tmp/blender
-  tar -xf /tmp/blender.tar.xz -C /tmp/blender --strip-components=1
-  rm -f /tmp/blender.tar.xz
-  BLENDER_BIN="/tmp/blender/blender"
-fi
-echo "[POD s{shard_id}] Blender: $("$BLENDER_BIN" --version | head -n 1)"
-ls -lh /tmp/vis_work/scene.blend
-
-echo "[POD s{shard_id}] 3. Blender 4.3 Headless NVIDIA EGL/Vulkan Hardware Gate..."
-unset DISPLAY
-if [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
-  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
-  export __GLX_VENDOR_LIBRARY_NAME=nvidia
-fi
-if [ -f /etc/vulkan/icd.d/nvidia_icd.json ]; then
-  export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
-fi
-
-cat <<'PYPROBE' > /tmp/vis_gpu_probe.py
-import time, bpy, gpu
-
-if hasattr(gpu, "init"):
-    try:
-        gpu.init()
-    except Exception:
-        pass
-
-info = {"renderer": "", "vendor": ""}
-def _grab(_sc, *_a):
-    try:
-        r = str(gpu.platform.renderer_get() or "")
-        v = str(gpu.platform.vendor_get() or "")
-        if r and r != "Unknown":
-            info["renderer"] = r
-        if v and v != "Unknown":
-            info["vendor"] = v
-    except Exception as e:
-        info["renderer"] = f"ERR:{e}"
-
-bpy.app.handlers.render_pre.append(_grab)
-bpy.app.handlers.render_post.append(_grab)
-
-sc = bpy.context.scene
-for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
-    try:
-        sc.render.engine = eng
-        break
-    except TypeError:
-        pass
-sc.render.resolution_x = 64
-sc.render.resolution_y = 64
-if hasattr(sc.eevee, "taa_render_samples"):
-    sc.eevee.taa_render_samples = 1
-sc.render.filepath = "/tmp/vis_probe.png"
-t0 = time.time()
-bpy.ops.render.render(write_still=True)
-dt = round(time.time() - t0, 3)
-_grab(sc)
-print(f"GPU_VENDOR={info['vendor']}")
-print(f"GPU_RENDERER={info['renderer']}")
-print(f"PROBE_SEC={dt}")
-PYPROBE
-
-BACKEND_ARGS=""
-PROBE="$("$BLENDER_BIN" -b --factory-startup --debug-gpu --python /tmp/vis_gpu_probe.py 2>&1 || true)"
-echo "$PROBE" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
-if echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE" | grep -qiE "llvmpipe|softpipe|swrast"; then
-  echo "[POD s{shard_id}] Hardware NVIDIA EGL verified cleanly!"
-else
-  echo "[POD s{shard_id}] OpenGL/EGL probe did not confirm NVIDIA; probing Vulkan..."
-  PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --debug-gpu --python /tmp/vis_gpu_probe.py 2>&1 || true)"
-  echo "$PROBE2" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 15
-  if echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE2" | grep -qiE "llvmpipe|softpipe|swrast"; then
-    BACKEND_ARGS="--gpu-backend vulkan"
-    echo "[POD s{shard_id}] Hardware NVIDIA Vulkan verified cleanly!"
-  else
-    echo "[POD s{shard_id}] Full OpenGL probe tail:" >&2
-    echo "$PROBE" | tail -n 20 >&2
-    echo "[POD s{shard_id}] Full Vulkan probe tail:" >&2
-    echo "$PROBE2" | tail -n 20 >&2
-    echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
-    exit 23
-  fi
-fi
-
-echo "[POD s{shard_id}] 5. Rendering {expected_frames} unique frames ({start_frame}..{end_frame}, step={frame_step}, {width}x{height}, samples={samples})..."
-"$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \\
-  --python /tmp/vis_work/visual_render_worker.py -- \\
-  --blend /tmp/vis_work/scene.blend {shotlist_arg} \\
-  --start {start_frame} --end {end_frame} --frame-step {frame_step} \\
-  --samples {samples} --width {width} --height {height} \\
-  --out /tmp/vis_frames/frame_#### \\
-  > /tmp/vis_blender.log 2>&1 &
-BPID=$!
-
-START_TS="$(date +%s)"
-LAST_PROG_TS="$START_TS"
-LAST_COUNT=0
-STALL_CODE=""
-
-while kill -0 "$BPID" 2>/dev/null; do
-  sleep 6
-  NOW="$(date +%s)"
-  CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
-  if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
-    ELAP="$((NOW - START_TS))"
-    echo "[POD s{shard_id}] Progress: $CUR_COUNT / {expected_frames} frames (${{ELAP}}s)"
-    LAST_COUNT="$CUR_COUNT"
-    LAST_PROG_TS="$NOW"
-  else
-    IDLE="$((NOW - LAST_PROG_TS))"
-    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 120 ]; then
-      STALL_CODE="E_STARTUP_STALL"
-      echo "GUARD_CODE=E_STARTUP_STALL (0 frames after ${{IDLE}}s)" >&2
-      kill -9 "$BPID" 2>/dev/null || true
-      break
-    elif [ "$CUR_COUNT" -gt 0 ] && [ "$IDLE" -ge 45 ]; then
-      STALL_CODE="E_FRAME_STALL"
-      echo "GUARD_CODE=E_FRAME_STALL (stalled at frame $CUR_COUNT for ${{IDLE}}s)" >&2
-      kill -9 "$BPID" 2>/dev/null || true
-      break
-    fi
-  fi
-done
-
-wait "$BPID"
-BRC=$?
-if [ -n "$STALL_CODE" ]; then
-  tail -n 35 /tmp/vis_blender.log >&2
-  exit 25
-fi
-if [ "$BRC" -ne 0 ]; then
-  echo "GUARD_CODE=E_BLENDER_CRASH" >&2
-  tail -n 40 /tmp/vis_blender.log >&2
-  exit 26
-fi
-
-FINAL_COUNT="$(find /tmp/vis_frames -maxdepth 1 -name "frame_*.png" 2>/dev/null | wc -l | tr -d "[:space:]")"
-if [ "$FINAL_COUNT" -lt 1 ]; then
-  echo "GUARD_CODE=E_ZERO_FRAMES" >&2
-  tail -n 35 /tmp/vis_blender.log >&2
-  exit 27
-fi
-grep "VISUAL-WORKER" /tmp/vis_blender.log || true
-
-echo "[POD s{shard_id}] 6. Encoding visual_shard_{shard_id}.mp4 ($FINAL_COUNT frames @ {in_fps}->24 FPS)..."
-if ! ffmpeg -y -framerate {in_fps} -pattern_type glob -i '/tmp/vis_frames/frame_*.png' \\
-  -r 24 -c:v libx264 -pix_fmt yuv420p -crf 18 -preset veryfast -movflags +faststart \\
-  "/tmp/vis_out/visual_shard_{shard_id}.mp4" >/tmp/vis_ff.log 2>&1; then
-  echo "GUARD_CODE=E_FFMPEG_FAIL" >&2
-  tail -n 25 /tmp/vis_ff.log >&2
-  exit 28
-fi
-ls -lh /tmp/vis_out
-""",
-            encoding="utf-8",
-        )
-
-        bundle = Path("/tmp/visual_bundle.tar.gz")
-        with tarfile.open(bundle, "w:gz") as tf:
-            tf.add("v24/visual_render_worker.py", arcname="visual_render_worker.py")
-            tf.add(str(pod_sh), arcname="run_visual_pod.sh")
-            if shotlist_rel and Path(shotlist_rel).is_file():
-                tf.add(shotlist_rel, arcname="shotlist.json")
 
         up = subprocess.run(["scp", *scp_opts, str(bundle), f"{target}:/tmp/visual_bundle.tar.gz"], capture_output=True, text=True, timeout=90)
         if up.returncode != 0:
