@@ -1,0 +1,151 @@
+{
+  "fps": 15,
+  "total_frames": 150,
+  "shots": [
+    {
+      "name": "shot1_low34_walk_track",
+      "type": "animated",
+      "start": 1,
+      "end": 42,
+      "lens": 30.0,
+      "loc_start": [
+        -4.8,
+        8.8,
+        -0.07000000000000006
+      ],
+      "loc_end": [
+        -4.8,
+        4.9,
+        -0.1299999999999999
+      ],
+      "tgt_start": [
+        -7.8,
+        14.0,
+        -0.3699999999999999
+      ],
+      "tgt_end": [
+        -7.8,
+        9.9,
+        -0.3699999999999999
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "shot2_side_stop_sky_look",
+      "type": "animated",
+      "start": 43,
+      "end": 72,
+      "lens": 42.0,
+      "loc_start": [
+        -5.0,
+        7.6,
+        -0.09999999999999987
+      ],
+      "loc_end": [
+        -5.4,
+        7.9,
+        -0.16999999999999993
+      ],
+      "tgt_start": [
+        -7.8,
+        9.6,
+        -0.16999999999999993
+      ],
+      "tgt_end": [
+        -7.8,
+        9.6,
+        -0.030000000000000027
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "shot3_dramatic_low_closeup",
+      "type": "animated",
+      "start": 73,
+      "end": 104,
+      "lens": 38.0,
+      "loc_start": [
+        -6.15,
+        7.2,
+        -0.57
+      ],
+      "loc_end": [
+        -6.300000000000001,
+        7.55,
+        -0.61
+      ],
+      "tgt_start": [
+        -7.8,
+        9.6,
+        -0.1299999999999999
+      ],
+      "tgt_end": [
+        -7.8,
+        9.6,
+        -0.08999999999999986
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "shot4_sprint_launch_over_shoulder",
+      "type": "animated",
+      "start": 105,
+      "end": 124,
+      "lens": 28.0,
+      "loc_start": [
+        -5.699999999999999,
+        11.4,
+        0.030000000000000027
+      ],
+      "loc_end": [
+        -5.5,
+        8.6,
+        -0.08999999999999986
+      ],
+      "tgt_start": [
+        -7.8,
+        9.2,
+        -0.32999999999999985
+      ],
+      "tgt_end": [
+        -7.8,
+        5.2,
+        -0.32999999999999985
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    },
+    {
+      "name": "shot5_low_chase_sprint_parallax",
+      "type": "animated",
+      "start": 125,
+      "end": 150,
+      "lens": 26.0,
+      "loc_start": [
+        -5.4,
+        1.8,
+        -0.27
+      ],
+      "loc_end": [
+        -5.1000000000000005,
+        -4.6,
+        -0.32999999999999985
+      ],
+      "tgt_start": [
+        -7.8,
+        5.2,
+        -0.3999999999999999
+      ],
+      "tgt_end": [
+        -7.8,
+        0.0,
+        -0.3999999999999999
+      ],
+      "skip_step": 1,
+      "hide_collections": []
+    }
+  ]
+}
