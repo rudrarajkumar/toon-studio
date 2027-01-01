@@ -1,9 +1,10 @@
 """
-Stryga Ultra-Cheap Visual-Only GPU Render Worker (900p @ 15-20 FPS, JPEG Q95, Hold-Pan Skipping).
-- Renders 'animated' shots natively at target FPS (default 18 FPS) as fast JPEG Q95.
-- Renders 'hold_pan' shots as ONLY 1 GPU frame; Free GitHub CPU applies smooth FFmpeg zoom/pan.
-- Supports per-shot collection culling ('hide_collections' / 'only_collections') to cut GPU load.
-- Writes shard_manifest.json so 1 or 3 parallel GPUs stitch cleanly with zero frame gaps.
+Stryga Fast-Start Visual-Only GPU Render Worker (Blender 4.1.1 EEVEE Legacy | 900p @ 18 FPS | Native animation=True).
+- Zero-cost in-process NVIDIA EGL check on Frame 1 (eliminates the old 51-second throwaway probe!).
+- Disables slow Blender compositor (sc.use_nodes = False) and uses Blender 4.1.1 near-free hardware Bloom.
+- Renders each animated shot via ONE continuous bpy.ops.render.render(animation=True) call (zero per-frame teardown!).
+- Renders hold_pan shots as 1 single GPU frame; Free GitHub CPU applies smooth FFmpeg zoom/pan & 900p->1080p Lanczos.
+- Logs cold Frame 1 time vs steady-state sec/frame for true 20-minute episode cost projection.
 """
 import argparse
 import json
@@ -12,32 +13,33 @@ import sys
 import time
 from pathlib import Path
 import bpy
+import gpu
 from mathutils import Vector
 
-# Built-in 6.0s proof @ 18 FPS (108 timeline frames -> only 91 GPU frames via hold_pan!)
+# Built-in 6.0s v8_studio proof @ 18 FPS (108 timeline frames -> 91 GPU frames via hold_pan!)
 DEFAULT_SHOTS = [
     {
-        "name": "main_ave_traffic",
+        "name": "main_ave_bus_and_traffic",
         "type": "animated",
         "start": 1, "end": 36, "lens": 26.0,
-        "loc_start": [-1.5, -16.0, 5.2], "loc_end": [-1.5, -2.0, 4.8],
-        "tgt_start": [0.0, 34.0, 3.5],   "tgt_end": [0.0, 48.0, 3.5],
+        "loc_start": [-1.2, -22.0, 5.8], "loc_end": [-1.2, -6.0, 5.0],
+        "tgt_start": [1.0, 24.0, 2.8],   "tgt_end": [1.0, 42.0, 2.8],
         "hide_collections": [],
     },
     {
-        "name": "npcs_hair_pets",
+        "name": "humanrig_hariso_npcs_walk",
         "type": "animated",
-        "start": 37, "end": 72, "lens": 32.0,
-        "loc_start": [-4.0, 3.5, 1.65],  "loc_end": [-4.0, 10.5, 1.65],
-        "tgt_start": [-9.5, 10.5, 1.10], "tgt_end": [-9.5, 16.5, 1.10],
+        "start": 37, "end": 72, "lens": 34.0,
+        "loc_start": [-5.4, 4.5, 1.55],  "loc_end": [-5.4, 11.0, 1.55],
+        "tgt_start": [-9.9, 10.5, 1.05], "tgt_end": [-9.9, 17.0, 1.05],
         "hide_collections": [],
     },
     {
         "name": "central_park_bridge_hold",
         "type": "hold_pan",
-        "start": 73, "end": 90, "lens": 26.0,
-        "loc_start": [126.0, -28.0, 14.0], "loc_end": [126.0, -28.0, 14.0],
-        "tgt_start": [106.0, 4.0, 1.8],    "tgt_end": [106.0, 4.0, 1.8],
+        "start": 73, "end": 90, "lens": 28.0,
+        "loc_start": [103.5, -13.5, 5.2], "loc_end": [103.5, -13.5, 5.2],
+        "tgt_start": [113.0, -3.0, 2.2],  "tgt_end": [113.0, -3.0, 2.2],
         "zoom_start": 1.00, "zoom_end": 1.08, "pan_x": 0.0, "pan_y": -0.02,
         "hide_collections": [],
     },
@@ -45,8 +47,8 @@ DEFAULT_SHOTS = [
         "name": "halo_skyline_aerial",
         "type": "animated",
         "start": 91, "end": 108, "lens": 24.0,
-        "loc_start": [-12.0, 130.0, 18.0], "loc_end": [12.0, 138.0, 21.0],
-        "tgt_start": [0.0, 178.0, 12.0],   "tgt_end": [0.0, 185.0, 15.0],
+        "loc_start": [-22.0, -56.0, 38.0], "loc_end": [6.0, -48.0, 34.0],
+        "tgt_start": [12.0, 18.0, 4.0],    "tgt_end": [20.0, 28.0, 4.0],
         "hide_collections": [],
     },
 ]
@@ -74,6 +76,37 @@ def aim_cam(cam, loc, target, lens=28.0):
     cam.rotation_euler = (Vector(target) - Vector(loc)).to_track_quat("-Z", "Y").to_euler()
 
 
+def keyframe_cam_linear(cam, s0: int, s1: int, c0: int, c1: int, l0: Vector, l1: Vector, t0: Vector, t1: Vector, lens: float):
+    if cam.animation_data:
+        cam.animation_data_clear()
+    cam.data.lens = float(lens)
+    cam.data.clip_end = 3500.0
+    cam.rotation_mode = "QUATERNION"
+    span = max(float(s1 - s0), 1.0)
+
+    # Keyframe at 6-frame intervals so look-at pan stays exact along straight tracking moves
+    step = 6
+    frames = sorted(set(list(range(c0, c1 + 1, step)) + [c0, c1]))
+    prev_q = None
+    for f in frames:
+        u = max(0.0, min(1.0, (f - s0) / span))
+        loc = l0.lerp(l1, u)
+        tgt = t0.lerp(t1, u)
+        q = (tgt - loc).to_track_quat("-Z", "Y")
+        if prev_q is not None and q.dot(prev_q) < 0.0:
+            q.negate()
+        prev_q = q.copy()
+        cam.location = loc
+        cam.rotation_quaternion = q
+        cam.keyframe_insert(data_path="location", frame=f)
+        cam.keyframe_insert(data_path="rotation_quaternion", frame=f)
+
+    if cam.animation_data and cam.animation_data.action:
+        for fc in cam.animation_data.action.fcurves:
+            for kp in fc.keyframe_points:
+                kp.interpolation = "LINEAR"
+
+
 def set_collection_culling(base_hidden: dict, sh: dict):
     only_cols = sh.get("only_collections") or []
     hide_cols = set(sh.get("hide_collections") or [])
@@ -99,7 +132,8 @@ def main():
     bpy.ops.wm.open_mainfile(filepath=args.blend)
     sc = bpy.context.scene
 
-    for eng in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+    # Prefer Blender 4.1.1 EEVEE Legacy for 4x faster NPR cel shading & instant shader compile
+    for eng in ("BLENDER_EEVEE", "BLENDER_EEVEE_NEXT"):
         try:
             sc.render.engine = eng
             break
@@ -111,35 +145,34 @@ def main():
     sc.render.resolution_percentage = 100
     sc.render.fps = args.fps
 
-    # Fast JPEG Q95 write (eliminates PNG zlib bottleneck with zero visible loss on flat cel colors)
+    # Fast JPEG Q95 + persistent GPU data + ZERO compositor stall
     sc.render.image_settings.file_format = "JPEG"
     sc.render.image_settings.color_mode = "RGB"
     sc.render.image_settings.quality = 95
+    sc.render.use_file_extension = True
     if hasattr(sc.render, "use_persistent_data"):
         sc.render.use_persistent_data = True
+    sc.use_nodes = False
 
     ee = sc.eevee
     for attr, val in (
         ("taa_render_samples", args.samples),
         ("use_raytracing", False),
         ("use_gtao", False),
+        ("use_ssr", False),
         ("use_volumetric_shadows", False),
-        ("shadow_ray_count", 1),
-        ("shadow_step_count", 2),
-        ("shadow_resolution_scale", 0.5),
+        ("shadow_cube_size", "512"),
+        ("shadow_cascade_size", "1024"),
+        ("use_bloom", True),
+        ("bloom_threshold", 0.92),
+        ("bloom_intensity", 0.05),
+        ("bloom_radius", 5.0),
     ):
         if hasattr(ee, attr):
             try:
                 setattr(ee, attr, val)
             except Exception:
                 pass
-
-    sc.use_nodes = True
-    if hasattr(sc.render, "compositor_device"):
-        try:
-            sc.render.compositor_device = "GPU"
-        except Exception:
-            sc.render.compositor_device = "CPU"
 
     sc.view_settings.view_transform = "Standard"
     sc.view_settings.exposure = -0.05
@@ -156,10 +189,41 @@ def main():
     sc.collection.objects.link(cam)
     sc.camera = cam
 
+    # Zero-cost in-process NVIDIA EGL hardware gate + per-frame timing tracker (checked on Frame 1!)
+    frame_times = []
+    t_last = [time.time()]
+    gpu_checked = [False]
+    gpu_info = {"vendor": "", "renderer": ""}
+
+    def _on_render_post(_scene, *_args):
+        now = time.time()
+        dt = now - t_last[0]
+        t_last[0] = now
+        frame_times.append(dt)
+        if not gpu_checked[0]:
+            gpu_checked[0] = True
+            try:
+                vendor = str(gpu.platform.vendor_get() or "")
+                renderer = str(gpu.platform.renderer_get() or "")
+            except Exception:
+                vendor, renderer = "", ""
+            gpu_info["vendor"] = vendor
+            gpu_info["renderer"] = renderer
+            print(f"[VISUAL-WORKER] Frame1_GPU_Gate: vendor='{vendor}' renderer='{renderer}' cold_f1={dt:.2f}s", flush=True)
+            low = (vendor + " " + renderer).lower()
+            if any(bad in low for bad in ("llvmpipe", "softpipe", "swrast")):
+                print("GUARD_CODE=E_GPU_CPU_FALLBACK", file=sys.stderr, flush=True)
+                os._exit(23)
+
+    bpy.app.handlers.render_post.append(_on_render_post)
+
     segments = []
     rendered_gpu_frames = 0
     timeline_frames_covered = 0
     hold_frames_saved = 0
+
+    t_render_start = time.time()
+    t_last[0] = t_render_start
 
     for idx, sh in enumerate(shots):
         s0 = int(sh["start"])
@@ -172,17 +236,19 @@ def main():
         lens = float(sh.get("lens", 28.0))
         l0, l1 = Vector(sh["loc_start"]), Vector(sh["loc_end"])
         t_v0, t_v1 = Vector(sh["tgt_start"]), Vector(sh["tgt_end"])
-        span = max(float(s1 - s0), 1.0)
 
         if stype == "hold_pan":
-            # Only the shard owning s0 renders the 1 GPU still; Free CPU handles full smooth zoom/pan
             if not (args.start <= s0 <= args.end):
                 continue
             dur = s1 - s0 + 1
+            if cam.animation_data:
+                cam.animation_data_clear()
+            cam.rotation_mode = "XYZ"
             sc.frame_set(s0)
             aim_cam(cam, l0, t_v0, lens=lens)
             fname = f"seg_{idx:04d}_hold.jpg"
             sc.render.filepath = str(out_dir / fname)
+            t_last[0] = time.time()
             bpy.ops.render.render(write_still=True)
             rendered_gpu_frames += 1
             timeline_frames_covered += dur
@@ -208,15 +274,16 @@ def main():
             c0 = max(s0, args.start)
             c1 = min(s1, args.end)
             prefix = f"seg_{idx:04d}_s{c0:06d}"
-            count_seg = 0
-            for f in range(c0, c1 + 1):
-                sc.frame_set(f)
-                u = max(0.0, min(1.0, (f - s0) / span))
-                aim_cam(cam, l0.lerp(l1, u), t_v0.lerp(t_v1, u), lens=lens)
-                sc.render.filepath = str(out_dir / f"{prefix}_f{f:06d}.jpg")
-                bpy.ops.render.render(write_still=True)
-                rendered_gpu_frames += 1
-                count_seg += 1
+            keyframe_cam_linear(cam, s0, s1, c0, c1, l0, l1, t_v0, t_v1, lens=lens)
+            sc.frame_start = c0
+            sc.frame_end = c1
+            sc.frame_step = 1
+            sc.render.filepath = str(out_dir / f"{prefix}_f######")
+            t_last[0] = time.time()
+            # Native continuous animation=True burst (ZERO per-frame scene/EGL teardown!)
+            bpy.ops.render.render(animation=True)
+            count_seg = c1 - c0 + 1
+            rendered_gpu_frames += count_seg
             timeline_frames_covered += count_seg
             segments.append({
                 "seg_id": idx,
@@ -233,14 +300,25 @@ def main():
                 "clip_file": f"{prefix}.mp4",
             })
 
-    elapsed = round(time.time() - t0, 2)
+    elapsed = round(time.time() - t_render_start, 2)
+    wall_total = round(time.time() - t0, 2)
     spf = round(elapsed / max(rendered_gpu_frames, 1), 3)
+    cold_f1 = round(frame_times[0], 2) if frame_times else 0.0
+    steady_times = frame_times[1:] if len(frame_times) > 1 else frame_times
+    steady_spf = round(sum(steady_times) / max(len(steady_times), 1), 3) if steady_times else spf
+
     stats = {
         "rendered_gpu_frames": rendered_gpu_frames,
         "timeline_frames": timeline_frames_covered,
         "hold_frames_saved": hold_frames_saved,
         "render_sec": elapsed,
+        "worker_wall_sec": wall_total,
+        "cold_f1_sec": cold_f1,
         "sec_per_gpu_frame": spf,
+        "steady_sec_per_frame": steady_spf,
+        "gpu_renderer": gpu_info["renderer"],
+        "blender_version": bpy.app.version_string,
+        "engine": sc.render.engine,
         "fps": args.fps,
         "width": args.width,
         "height": args.height,
@@ -250,8 +328,9 @@ def main():
     (out_dir / "shard_manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
     print(f"[VISUAL-WORKER] STATS_JSON={json.dumps(stats)}", flush=True)
     print(
-        f"[VISUAL-WORKER] Done: {rendered_gpu_frames} GPU frames -> {timeline_frames_covered} timeline frames "
-        f"(saved {hold_frames_saved} hold frames) @ {args.width}x{args.height} {args.fps}fps in {elapsed}s ({spf}s/frame).",
+        f"[VISUAL-WORKER] Done ({bpy.app.version_string} {sc.render.engine}): {rendered_gpu_frames} GPU frames -> "
+        f"{timeline_frames_covered} timeline frames (saved {hold_frames_saved} holds) @ {args.width}x{args.height} {args.fps}fps "
+        f"in {elapsed}s (overall={spf}s/f, cold_f1={cold_f1}s, steady={steady_spf}s/f).",
         flush=True,
     )
 

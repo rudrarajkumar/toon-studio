@@ -75,7 +75,7 @@ on:
         default: ""
         type: string
       blend_url:
-        description: "Optional direct .blend URL (blank = locked stryga_atp_city_master_v7_fast.blend)"
+        description: "Optional direct .blend URL (blank = locked stryga_atp_city_master_v8_studio.blend)"
         required: false
         default: ""
         type: string

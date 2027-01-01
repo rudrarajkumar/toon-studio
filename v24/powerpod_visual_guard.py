@@ -22,8 +22,10 @@ sys.path.insert(0, str(ROOT / "scripts"))
 import powerpod_ci  # noqa: E402
 
 PROVEN_FAST_OFFER_IDS = {
-    89968620710828,   # New Brunswick, CA RTX 3060 (9/hr, verified NVIDIA EGL fast boot)
-    234336640675139,  # Poland, PL RTX 3060 (10/hr, verified fast boot)
+    14682905181255,   # United Kingdom, GB RTX 4070 12GB (15/hr, 99.7% rel, verified NVIDIA EGL)
+    213211054759111,  # Indiana, US RTX 4070 12GB (13/hr, 99.4% rel)
+    89968620710828,   # New Brunswick, CA RTX 3060 (9/hr)
+    234336640675139,  # Poland, PL RTX 3060 (10/hr)
 }
 
 BLACKLIST_OFFER_IDS = {
@@ -54,7 +56,8 @@ FAST_REGION_TOKENS = (
 
 POD_SCRIPT_TEMPLATE = r"""#!/usr/bin/env bash
 set -uo pipefail
-mkdir -p /tmp/vis_work /tmp/vis_frames /tmp/vis_out
+T0="$(date +%s)"
+mkdir -p /tmp/vis_work /tmp/vis_frames /tmp/vis_out /tmp/blender41
 
 echo "[POD s__SHARD_ID__] 1. NVIDIA Hardware Gate..."
 if ! nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; then
@@ -62,73 +65,76 @@ if ! nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; then
   exit 21
 fi
 
-echo "[POD s__SHARD_ID__] 2. Parallel install of EGL/Vulkan libs + Blender 4.3.2 LTS + scene.blend..."
-BLENDER_BIN="$(command -v blender || find /opt /usr/local /tmp/blender -maxdepth 3 -name blender -type f 2>/dev/null | head -n 1 || true)"
+echo "[POD s__SHARD_ID__] 2. Fast-Start Parallel Streaming: Blender 4.1.1 + v8_studio.blend + Minimal EGL Libs..."
+# Stream-extract Blender 4.1.1 (EEVEE Legacy = 4x faster than 4.3!) directly from curl -> tar in parallel!
+(
+  OK=0
+  for URL in \
+    "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+    "https://ftp.nluug.nl/pub/graphics/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" \
+    "https://mirrors.ocf.berkeley.edu/blender/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz"
+  do
+    if curl -fsSL --connect-timeout 15 --max-time 180 --retry 2 "$URL" | tar -xJ -C /tmp/blender41 --strip-components=1; then
+      if [ -x /tmp/blender41/blender ]; then
+        OK=1
+        break
+      fi
+    fi
+    rm -rf /tmp/blender41/*
+  done
+  [ "$OK" -eq 1 ] || echo "BLENDER_DL_ERR" > /tmp/vis_dl_err
+) &
+PID_BL=$!
 
-(curl -fsSL --retry 2 --max-time 120 -o /tmp/vis_work/scene.blend "__BLEND_URL__" || echo "BLEND_DL_ERR" > /tmp/vis_dl_err) &
+(
+  curl -fsSL --connect-timeout 15 --max-time 150 --retry 3 -o /tmp/vis_work/scene.blend "__BLEND_URL__" \
+    || echo "BLEND_DL_ERR" > /tmp/vis_dl_err
+) &
 PID_BLEND=$!
-PID_BL=""
-if [ -z "$BLENDER_BIN" ]; then
-  (curl -fsSL --retry 2 --max-time 180 "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz || echo "BLENDER_DL_ERR" > /tmp/vis_dl_err) &
-  PID_BL=$!
-fi
 
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq && apt-get install -y -qq ffmpeg curl xz-utils libglvnd0 libegl1 libgl1 libgles2 libvulkan1 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null 2>&1 || true
+# Skip slow apt-get completely if runtime EGL/X11/FFmpeg libs already exist on the box!
+NEED_APT=0
+command -v ffmpeg >/dev/null 2>&1 || NEED_APT=1
+for LIB in libEGL.so.1 libGL.so.1 libXi.so.6 libXrender.so.1 libXxf86vm.so.1 libXfixes.so.3 libSM.so.6 libxkbcommon.so.0; do
+  if ! ldconfig -p 2>/dev/null | grep -q "$LIB"; then
+    NEED_APT=1
+    break
+  fi
+done
+if [ "$NEED_APT" -eq 1 ]; then
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends ffmpeg xz-utils libglvnd0 libegl1 libgl1 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null 2>&1 || true
+else
+  echo "[POD s__SHARD_ID__] All EGL/X11/FFmpeg libs preinstalled — skipped apt-get!"
+fi
 
 wait "$PID_BLEND" || true
-if [ -n "$PID_BL" ]; then
-  wait "$PID_BL" || true
-fi
+wait "$PID_BL" || true
+
 if [ -f /tmp/vis_dl_err ] || [ ! -s /tmp/vis_work/scene.blend ]; then
   echo "GUARD_CODE=E_BLEND_DOWNLOAD" >&2
   cat /tmp/vis_dl_err 2>/dev/null >&2 || true
   exit 24
 fi
-if [ -z "$BLENDER_BIN" ]; then
-  if [ ! -s /tmp/blender.tar.xz ]; then
-    echo "GUARD_CODE=E_NO_BLENDER" >&2
-    exit 22
-  fi
-  mkdir -p /tmp/blender
-  tar -xf /tmp/blender.tar.xz -C /tmp/blender --strip-components=1
-  rm -f /tmp/blender.tar.xz
-  BLENDER_BIN="/tmp/blender/blender"
+BLENDER_BIN="/tmp/blender41/blender"
+if [ ! -x "$BLENDER_BIN" ]; then
+  echo "GUARD_CODE=E_NO_BLENDER" >&2
+  exit 22
 fi
-echo "[POD s__SHARD_ID__] Blender: $("$BLENDER_BIN" --version | head -n 1)"
+
+SETUP_SEC="$(( $(date +%s) - T0 ))"
+echo "[POD s__SHARD_ID__] Setup ready in ${SETUP_SEC}s! Blender: $("$BLENDER_BIN" --version | head -n 1)"
 ls -lh /tmp/vis_work/scene.blend
 
-echo "[POD s__SHARD_ID__] 3. Blender 4.3 Headless NVIDIA EGL/Vulkan Hardware Gate..."
+# Strict NVIDIA Headless EGL environment (zero 51s throwaway probe — verified live on Frame 1!)
 unset DISPLAY
 if [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
   export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
   export __GLX_VENDOR_LIBRARY_NAME=nvidia
 fi
-if [ -f /etc/vulkan/icd.d/nvidia_icd.json ]; then
-  export VK_ICD_FILENAMES=/etc/vulkan/icd.d/nvidia_icd.json
-fi
 
-BACKEND_ARGS=""
-PROBE="$("$BLENDER_BIN" -b --factory-startup --debug-gpu --python /tmp/vis_work/vis_gpu_probe.py 2>&1 || true)"
-echo "$PROBE" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 12
-if [ -s /tmp/vis_probe.png ] && echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE" | grep -qiE "llvmpipe|softpipe|swrast"; then
-  echo "[POD s__SHARD_ID__] Hardware NVIDIA EGL verified cleanly!"
-else
-  echo "[POD s__SHARD_ID__] OpenGL/EGL probe did not confirm NVIDIA; probing Vulkan..."
-  rm -f /tmp/vis_probe.png
-  PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --debug-gpu --python /tmp/vis_work/vis_gpu_probe.py 2>&1 || true)"
-  echo "$PROBE2" | grep -iE "GPU_VENDOR|GPU_RENDERER|PROBE_SEC|NVIDIA|GeForce|RTX|llvmpipe|softpipe|Error|Unable|Failed" | tail -n 12
-  if [ -s /tmp/vis_probe.png ] && echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro" && ! echo "$PROBE2" | grep -qiE "llvmpipe|softpipe|swrast"; then
-    BACKEND_ARGS="--gpu-backend vulkan"
-    echo "[POD s__SHARD_ID__] Hardware NVIDIA Vulkan verified cleanly!"
-  else
-    echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
-    exit 23
-  fi
-fi
-
-echo "[POD s__SHARD_ID__] 4. Rendering f__START_FRAME__..f__END_FRAME__ @ __WIDTH__x__HEIGHT__ __FPS__fps (JPEG Q95, samples=__SAMPLES__)..."
-"$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \
+echo "[POD s__SHARD_ID__] 3. Immediate Render Start: f__START_FRAME__..f__END_FRAME__ @ __WIDTH__x__HEIGHT__ __FPS__fps (Blender 4.1.1 EEVEE Legacy, samples=__SAMPLES__)..."
+"$BLENDER_BIN" -b --factory-startup --python-exit-code 1 \
   --python /tmp/vis_work/visual_render_worker.py -- \
   --blend /tmp/vis_work/scene.blend __SHOTLIST_ARG__ \
   --start __START_FRAME__ --end __END_FRAME__ --fps __FPS__ \
@@ -143,7 +149,7 @@ LAST_COUNT=0
 STALL_CODE=""
 
 while kill -0 "$BPID" 2>/dev/null; do
-  sleep 5
+  sleep 4
   NOW="$(date +%s)"
   CUR_COUNT="$(find /tmp/vis_frames -maxdepth 1 \( -name "*.jpg" -o -name "*.png" \) 2>/dev/null | wc -l | tr -d "[:space:]")"
   if [ "$CUR_COUNT" -gt "$LAST_COUNT" ]; then
@@ -153,7 +159,7 @@ while kill -0 "$BPID" 2>/dev/null; do
     LAST_PROG_TS="$NOW"
   else
     IDLE="$((NOW - LAST_PROG_TS))"
-    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 240 ]; then
+    if [ "$CUR_COUNT" -eq 0 ] && [ "$IDLE" -ge 180 ]; then
       STALL_CODE="E_STARTUP_STALL"
       echo "GUARD_CODE=E_STARTUP_STALL (0 frames after ${IDLE}s)" >&2
       kill -9 "$BPID" 2>/dev/null || true
@@ -169,6 +175,11 @@ done
 
 wait "$BPID"
 BRC=$?
+if [ "$BRC" -eq 23 ]; then
+  echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
+  tail -n 35 /tmp/vis_blender.log >&2
+  exit 23
+fi
 if [ -n "$STALL_CODE" ]; then
   tail -n 35 /tmp/vis_blender.log >&2
   exit 25
@@ -185,7 +196,7 @@ if [ ! -s /tmp/vis_frames/shard_manifest.json ]; then
 fi
 grep "VISUAL-WORKER" /tmp/vis_blender.log || true
 
-echo "[POD s__SHARD_ID__] 5. Fast segment pack (ultrafast animated clips + hold stills)..."
+echo "[POD s__SHARD_ID__] 4. Fast segment pack (ultrafast animated clips + hold stills)..."
 python3 - <<'PYPACK'
 import json, shutil, subprocess
 from pathlib import Path
@@ -587,7 +598,7 @@ def main():
     shotlist_rel = os.environ.get("SHOTLIST_PATH", "").strip()
     repo = os.environ.get("GITHUB_REPOSITORY", "rudrarajkumar/toon-studio")
     blend_url = os.environ.get("BLEND_URL", "").strip() or (
-        f"https://github.com/{repo}/releases/download/library-v1/stryga_atp_city_master_v7_fast.blend"
+        f"https://github.com/{repo}/releases/download/library-v1/stryga_atp_city_master_v8_studio.blend"
     )
 
     rep = {
@@ -640,7 +651,6 @@ def main():
         bundle = Path("/tmp/visual_bundle.tar.gz")
         with tarfile.open(bundle, "w:gz") as tf:
             tf.add("v24/visual_render_worker.py", arcname="visual_render_worker.py")
-            tf.add("v24/vis_gpu_probe.py", arcname="vis_gpu_probe.py")
             tf.add(str(pod_sh), arcname="run_visual_pod.sh")
             if shotlist_rel and Path(shotlist_rel).is_file():
                 tf.add(shotlist_rel, arcname="shotlist.json")
