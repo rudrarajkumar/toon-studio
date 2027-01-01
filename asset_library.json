@@ -553,5 +553,36 @@
       "outfits_zip": "https://github.com/rudrarajkumar/toon-studio/releases/download/library-v1/stryga_outfit_engine_v5_lookdev_glbs.zip"
     },
     "outline_spike_fix": "baked_slot_detection_and_clamped_solidify"
+  },
+  "stryga_v8_studio_lock": {
+    "status": "LOCKED_APPROVED",
+    "blender_version": "4.1.1",
+    "render_engine": "BLENDER_EEVEE",
+    "resolution": "1600x900",
+    "upscale_target": "1920x1080",
+    "fps": 18,
+    "samples": 4,
+    "locked_gpu": "RTX 4070",
+    "locked_gpu_vram_gb": 12,
+    "max_hourly_inr": 18,
+    "skeleton_standard": "53_bone_humanoid_ual_v6",
+    "wardrobe_standard": "hariso_seamless_2d_anime_v7",
+    "release_tag": "library-v1",
+    "assets": {
+      "master_city_blend": "stryga_atp_city_master_v8_studio.blend",
+      "hero_main_blend": "hero_main_v6_humanrig.blend",
+      "hero_main_glb": "hero_main_v6_humanrig.glb",
+      "hero_palette": {
+        "hoodie_hex": "#12522C",
+        "pants_hex": "#14161A",
+        "back_decal": "Hero_KeiLogo_BackDecal"
+      },
+      "male_base_blend": "male_base_v6_humanrig.blend",
+      "male_base_glb": "male_base_v6_humanrig.glb",
+      "female_base_blend": "female_base_v6_humanrig.blend",
+      "female_base_glb": "female_base_v6_humanrig.glb",
+      "outfit_engine_zip": "stryga_outfit_engine_v6_humanrig_glbs.zip",
+      "human_ual_anims_18fps": "stryga_human_ual_anims_18fps.blend"
+    }
   }
 }
