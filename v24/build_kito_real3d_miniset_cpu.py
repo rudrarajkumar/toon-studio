@@ -492,24 +492,28 @@ def bind_hero_ual_mocap_15fps(sc, hero_arm, hero_meshes: list, anim_lib: str, he
     base_rot_z = 0.0 if face_dir_y < 0.0 else math.pi
     hero_arm.rotation_euler = (0.0, 0.0, base_rot_z)
 
-    # NLA Track 1: Real UAL Mocap Body Performance (15/18 = 0.83333 real-time speed!)
-    t_body = hero_arm.animation_data.nla_tracks.new()
-    t_body.name = "UAL_Body_Mocap_15fps"
+    # Stacked NLA Tracks: 1 track per cross-fading UAL mocap beat (Blender forbids overlapping strips on 1 track!)
     rt_scale = FPS / 18.0
 
     def add_nla_segment(act_key: str, f_start: int, f_end: int, blend_in: int = 4):
         act = loaded.get(act_key) or loaded.get("idle") or next(iter(loaded.values()), None)
         if not act:
             return
+        trk = hero_arm.animation_data.nla_tracks.new()
+        trk.name = f"UAL_{act_key}_{f_start}_{f_end}"
         a0, a1 = act.frame_range
-        alen = max(1.0, (a1 - a0) * rt_scale)
+        act_span = max(1.0, a1 - a0)
+        one_rep = act_span * rt_scale
         dur = float(f_end - f_start + 1)
-        st = t_body.strips.new(f"{act_key}_{f_start}_{f_end}", f_start, act)
-        st.action_frame_start = a0
-        st.action_frame_end = a1
+        st = trk.strips.new(f"{act_key}_{f_start}_{f_end}", f_start, act)
         st.scale = rt_scale
-        st.repeat = max(1.0, dur / alen)
-        st.frame_end = float(f_end)
+        st.action_frame_start = a0
+        if dur >= one_rep:
+            st.action_frame_end = a1
+            st.repeat = dur / one_rep
+        else:
+            st.repeat = 1.0
+            st.action_frame_end = a0 + max(1.0, dur / rt_scale)
         st.blend_type = "REPLACE"
         st.blend_in = float(blend_in)
         st.extrapolation = "NOTHING"
@@ -760,12 +764,14 @@ def main():
     p1 = hero_arm.matrix_world.translation.copy()
     foot_err_f1, _ = measure_hero_foot_offset_and_facing(sc, hero_arm, hero_meshes)
     shoe_z_f1 = p1.z + foot_err_f1
+    ok_g1, gz_f1, _ = raycast_z(sc, hero_x, p1.y, z_top=2.2, exclude_prefixes=("LiveCar_",))
+    target_z_f1 = gz_f1 if ok_g1 else sidewalk_z
     sc.frame_set(145)
     bpy.context.view_layer.update()
     p145 = hero_arm.matrix_world.translation.copy()
     hero_travel = abs(p1.y - p145.y)
     assert hero_travel >= 10.0, f"MOTION GATE FAILED: Hero travel only {hero_travel:.2f}m"
-    assert abs(shoe_z_f1 - sidewalk_z) <= 0.12, f"GROUND GATE FAILED: shoe_z={shoe_z_f1:.3f} vs sidewalk_z={sidewalk_z:.3f}"
+    assert abs(shoe_z_f1 - target_z_f1) <= 0.12, f"GROUND GATE FAILED: shoe_z={shoe_z_f1:.3f} vs ground_z={target_z_f1:.3f}"
 
     # 7) Write 5-shot KITO 15 FPS shotlist anchored to scanned sidewalk lane
     shotlist = build_kito_5shot_15fps_list(hero_x, sidewalk_z)
