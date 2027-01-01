@@ -481,17 +481,118 @@ def raycast_walkable_z(sc, dg, x: float, y: float, z_hint: float, prefer_bridge:
     return None
 
 
+def measure_npc_foot_offset(root) -> float:
+    """Returns (lowest_mesh_world_z - root_world_z) so placing root at (ground_z - foot_offset) puts shoes ON the surface."""
+    desc = []
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        for ch in cur.children:
+            stack.append(ch)
+            if ch.type == "MESH" and ch.data and not ch.name.endswith("_Ink") and not ch.hide_render:
+                desc.append(ch)
+    if not desc:
+        return 0.0
+    min_z = min(world_bbox(m)[4] for m in desc)
+    return float(min_z - root.matrix_world.translation.z)
+
+
+def query_bridge_deck_top_z(deck_objs: list, x: float, y: float) -> float | None:
+    """Directly raycasts downward against actual wooden bridge deck meshes (impossible to hit pond water or _Ink)."""
+    best_z = None
+    w_orig = Vector((x, y, 12.0))
+    w_end = Vector((x, y, -2.0))
+    for obj in deck_objs:
+        inv = obj.matrix_world.inverted()
+        l_orig = inv @ w_orig
+        l_end = inv @ w_end
+        l_dir = l_end - l_orig
+        dist = l_dir.length
+        if dist < 1e-6:
+            continue
+        hit, loc, _norm, _idx = obj.ray_cast(l_orig, l_dir.normalized(), distance=dist)
+        if hit:
+            wz = (obj.matrix_world @ loc).z
+            if best_z is None or wz > best_z:
+                best_z = float(wz)
+    return best_z
+
+
+def build_bridge_walk_path(deck_objs: list) -> list[tuple[float, float, float]]:
+    """Extracts the exact centerline (x, y, top_z) along the arched wooden bridge planks."""
+    if not deck_objs:
+        return []
+    centers = []
+    for o in deck_objs:
+        b = world_bbox(o)
+        cx = 0.5 * (b[0] + b[1])
+        cy = 0.5 * (b[2] + b[3])
+        cz = b[5]
+        centers.append((cx, cy, cz))
+    # Sort planks along the bridge's dominant horizontal axis (principal direction)
+    xs = [c[0] for c in centers]
+    ys = [c[1] for c in centers]
+    mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+    # Principal 2D eigenvector via covariance
+    cxx = sum((x - mx) ** 2 for x in xs)
+    cyy = sum((y - my) ** 2 for y in ys)
+    cxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+    ang = 0.5 * math.atan2(2.0 * cxy, cxx - cyy)
+    dx, dy = math.cos(ang), math.sin(ang)
+
+    proj = sorted(centers, key=lambda c: (c[0] - mx) * dx + (c[1] - my) * dy)
+    p0 = Vector((proj[0][0], proj[0][1]))
+    p1 = Vector((proj[-1][0], proj[-1][1]))
+    # Keep 8% inset from bridge ends so NPC stays cleanly on the planks
+    a = p0.lerp(p1, 0.08)
+    b = p0.lerp(p1, 0.92)
+
+    pts = []
+    for i in range(25):
+        u = i / 24.0
+        pt = a.lerp(b, u)
+        z_top = query_bridge_deck_top_z(deck_objs, pt.x, pt.y)
+        if z_top is None:
+            # Nearest plank top Z fallback
+            nearest = min(centers, key=lambda c: (c[0] - pt.x) ** 2 + (c[1] - pt.y) ** 2)
+            z_top = nearest[2]
+        pts.append((float(pt.x), float(pt.y), float(z_top)))
+    return pts
+
+
 def fix_npcs_and_bridge_grounding(sc) -> list[str]:
-    notes = ["\n=== 2. NPC BRIDGE GROUNDING & SIDEWALK COLLISION FIXES ==="]
-    # Hide non-static collections during surface raycast so rays only hit real ground/bridge decks
-    temp_hidden = []
-    for cname in ("ATP_V7_LivingNPCs", "ATP_V7_LivingCrowds", "ATP_V7_LivingTraffic", "ATP_V7_SunraysAndGlow"):
-        c = bpy.data.collections.get(cname)
-        if c:
-            temp_hidden.append((c, c.hide_viewport))
-            c.hide_viewport = True
+    notes = ["\n=== 2. NPC BRIDGE GROUNDING, POND AUDIT & SIDEWALK COLLISION FIXES ==="]
+    sc.frame_set(1)
     bpy.context.view_layer.update()
-    dg = bpy.context.evaluated_depsgraph_get()
+
+    # Audit every non-_Ink mesh sitting inside the Central Park pond box (catches any stray/sunken prop)
+    pond_hits = []
+    for o in bpy.data.objects:
+        if o.type != "MESH" or o.name.endswith("_Ink") or o.hide_render:
+            continue
+        b = world_bbox(o)
+        cx, cy = 0.5 * (b[0] + b[1]), 0.5 * (b[2] + b[3])
+        if 86.0 <= cx <= 130.0 and -26.0 <= cy <= 16.0 and b[5] <= 3.0 and (b[1] - b[0]) < 15.0:
+            pond_hits.append(f"{o.name}@({cx:.1f},{cy:.1f},Z={b[4]:.2f}..{b[5]:.2f})")
+    notes.append(f"  [POND AUDIT] Small meshes in Central Park pond ({len(pond_hits)}): {pond_hits[:18]}")
+
+    # Locate real wooden bridge deck meshes (exclude _Ink, rails, posts, lamps)
+    deck_objs = [
+        o for o in bpy.data.objects
+        if o.type == "MESH" and not o.name.endswith("_Ink") and not o.hide_render
+        and ("archbr" in o.name.lower() or "bridge" in o.name.lower())
+        and "deck" in o.name.lower()
+        and not any(bad in o.name.lower() for bad in ("rail", "post", "lamp", "globe", "npc", "overpass"))
+    ]
+    if not deck_objs:
+        deck_objs = [
+            o for o in bpy.data.objects
+            if o.type == "MESH" and not o.name.endswith("_Ink") and not o.hide_render
+            and ("archbr" in o.name.lower())
+            and not any(bad in o.name.lower() for bad in ("rail", "post", "lamp", "globe", "npc"))
+        ]
+    bridge_path = build_bridge_walk_path(deck_objs)
+    notes.append(f"  [BRIDGE DECKS] Found {len(deck_objs)} wooden deck meshes -> centerline Z=[{min(p[2] for p in bridge_path):.2f}..{max(p[2] for p in bridge_path):.2f}]m" if bridge_path else "  [BRIDGE DECKS] WARN: no deck meshes found!")
 
     col_npcs = bpy.data.collections.get("ATP_V7_LivingNPCs")
     col_crowds = bpy.data.collections.get("ATP_V7_LivingCrowds")
@@ -499,6 +600,24 @@ def fix_npcs_and_bridge_grounding(sc) -> list[str]:
         o for c in (col_npcs, col_crowds) if c
         for o in c.objects if o.type == "EMPTY" and o.parent is None
     ]
+
+    # Measure each NPC's true shoe-bottom offset BEFORE hiding collections
+    foot_offsets = {r.name: measure_npc_foot_offset(r) for r in roots}
+
+    # Hide ALL dynamic collections AND ALL _Ink shells so ground raycasts NEVER jump past thin surfaces!
+    temp_hidden_cols = []
+    for cname in ("ATP_V7_LivingNPCs", "ATP_V7_LivingCrowds", "ATP_V7_LivingTraffic", "ATP_V7_SunraysAndGlow"):
+        c = bpy.data.collections.get(cname)
+        if c:
+            temp_hidden_cols.append((c, c.hide_viewport))
+            c.hide_viewport = True
+    temp_hidden_inks = []
+    for o in bpy.data.objects:
+        if o.type == "MESH" and o.name.endswith("_Ink") and not o.hide_viewport:
+            temp_hidden_inks.append(o)
+            o.hide_viewport = True
+    bpy.context.view_layer.update()
+    dg = bpy.context.evaluated_depsgraph_get()
 
     fixed_static = 0
     fixed_animated = 0
@@ -508,17 +627,52 @@ def fix_npcs_and_bridge_grounding(sc) -> list[str]:
         nm = root.name
         low = nm.lower()
         is_bridge = ("bridge" in low)
+        f_off = foot_offsets.get(nm, 0.0)
 
-        # Nudge Main Avenue sidewalk walkers into clear inner sidewalk lane (away from trees/hydrants/bikes at X=±9.4)
+        # Special Exact Arch-Bridge Walk Fix: walk smoothly back-and-forth ON TOP of the wooden planks!
+        if is_bridge and bridge_path:
+            act = bpy.data.actions.new(name=f"BridgeArchWalk_{nm}")
+            if not root.animation_data:
+                root.animation_data_create()
+            root.animation_data.action = act
+            root.rotation_mode = "XYZ"
+
+            # Outbound (0 -> 24) then Inbound (24 -> 0) over 180 frames (10s @ 18fps), seamless CYCLIC loop!
+            half_dur = 90
+            full_pts = bridge_path + list(reversed(bridge_path[1:-1]))
+            total_steps = len(full_pts)
+            z_vals = []
+            for idx_p, (px, py, pz_deck) in enumerate(full_pts + [full_pts[0]]):
+                fr = 1 + int(round((idx_p / float(total_steps)) * (half_dur * 2)))
+                nx, ny, _ = full_pts[(idx_p + 1) % total_steps]
+                vx, vy = nx - px, ny - py
+                if math.hypot(vx, vy) > 1e-4:
+                    yaw = math.atan2(vy, vx) - math.pi * 0.5
+                else:
+                    yaw = 0.0
+                target_z = pz_deck - f_off + 0.03
+                root.location = Vector((px, py, target_z))
+                root.rotation_euler = Euler((0.0, 0.0, yaw), "XYZ")
+                root.keyframe_insert(data_path="location", frame=fr)
+                root.keyframe_insert(data_path="rotation_euler", frame=fr)
+                z_vals.append(target_z)
+            make_fcurves_cyclic(act)
+            fixed_animated += 1
+            notes.append(
+                f"  [BRIDGE FIXED] {nm}: foot_offset={f_off:+.2f}m | locked ON TOP of {len(deck_objs)} planks "
+                f"-> root Z=[{min(z_vals):.2f}..{max(z_vals):.2f}]m over {total_steps} arch samples!"
+            )
+            continue
+
+        # Nudge Main Avenue sidewalk walkers into clear inner walkway away from trees/bikes/hydrants
         x_nudge = 0.0
         if "mainw_walk" in low or "mainw_jog" in low:
-            x_nudge = -1.6  # shift from -9.4 -> -11.0 (clear inner walkway!)
+            x_nudge = -1.8
             nudged_sidewalk += 1
         elif "maine_walk" in low or "maine_jog" in low:
-            x_nudge = +1.6  # shift from +9.4 -> +11.0 (clear inner walkway!)
+            x_nudge = +1.8
             nudged_sidewalk += 1
         elif "cparkfnt_1" in low:
-            # Push cleanly outside fountain rim onto park plaza
             root.location.x += 2.2
             root.location.y += 1.6
             nudged_sidewalk += 1
@@ -527,54 +681,43 @@ def fix_npcs_and_bridge_grounding(sc) -> list[str]:
             act = root.animation_data.action
             fcs_loc = {fc.array_index: fc for fc in act.fcurves if fc.data_path == "location"}
             if 0 in fcs_loc and 1 in fcs_loc:
-                # Apply sidewalk X nudge across all keyframes
                 if abs(x_nudge) > 1e-4:
                     for kp in fcs_loc[0].keyframe_points:
                         kp.co.y += x_nudge
                         kp.handle_left.y += x_nudge
                         kp.handle_right.y += x_nudge
 
-                # Resample Z cleanly across the path (dense 24 samples on bridge so NPC follows arch curve!)
-                f_min = int(round(act.frame_range[0]))
-                f_max = int(round(act.frame_range[1]))
+                sample_frames = sorted(set(int(round(kp.co.x)) for kp in fcs_loc[0].keyframe_points))
                 if 2 in fcs_loc:
                     act.fcurves.remove(fcs_loc[2])
                 fc_z = act.fcurves.new(data_path="location", index=2)
-                sample_frames = (
-                    sorted(set([f_min, f_max] + [int(round(f_min + (f_max - f_min) * k / 24.0)) for k in range(25)]))
-                    if is_bridge
-                    else sorted(set(int(round(kp.co.x)) for kp in fcs_loc[0].keyframe_points))
-                )
                 last_z = float(root.location.z)
-                z_samples = []
                 for fr in sample_frames:
                     x = float(fcs_loc[0].evaluate(fr))
                     y = float(fcs_loc[1].evaluate(fr))
-                    gz = raycast_walkable_z(sc, dg, x, y, last_z, prefer_bridge=is_bridge)
+                    gz = raycast_walkable_z(sc, dg, x, y, last_z, prefer_bridge=False)
                     if gz is not None:
-                        last_z = gz + (0.03 if is_bridge else 0.01)
+                        last_z = gz - f_off + 0.015
                     fc_z.keyframe_points.insert(fr, last_z)
-                    z_samples.append(round(last_z, 2))
                 fc_z.update()
                 make_fcurves_cyclic(act)
                 fixed_animated += 1
-                if is_bridge:
-                    notes.append(f"  [BRIDGE FIX] {nm}: snapped {len(sample_frames)} arch keyframes -> Z range [{min(z_samples):.2f}..{max(z_samples):.2f}]m")
             continue
 
-        # Static / idle NPC root
         root.location.x += x_nudge
-        gz = raycast_walkable_z(sc, dg, root.location.x, root.location.y, root.location.z, prefer_bridge=is_bridge)
+        gz = raycast_walkable_z(sc, dg, root.location.x, root.location.y, root.location.z, prefer_bridge=False)
         if gz is not None:
             old_z = root.location.z
-            root.location.z = gz + 0.01
+            root.location.z = gz - f_off + 0.015
             if abs(root.location.z - old_z) > 0.03:
                 fixed_static += 1
 
-    for c, hv in temp_hidden:
+    for o in temp_hidden_inks:
+        o.hide_viewport = False
+    for c, hv in temp_hidden_cols:
         c.hide_viewport = hv
     bpy.context.view_layer.update()
-    notes.append(f"  Grounded {fixed_animated} moving NPCs & {fixed_static} idle/crowd NPCs; nudged {nudged_sidewalk} walkers clear of trees/bikes/fountain.")
+    notes.append(f"  Grounded {fixed_animated} moving NPCs & {fixed_static} idle/crowd NPCs (shoe-bottom compensated); nudged {nudged_sidewalk} walkers clear of obstacles.")
     return notes
 
 
@@ -1133,21 +1276,26 @@ def optimize_shading_and_merge_static(sc) -> list[str]:
             return True
         return len(o.constraints) > 0
 
+    dyn_col_names = {"ATP_V7_LivingNPCs", "ATP_V7_LivingCrowds", "ATP_V7_LivingTraffic"}
+    dyn_prefixes = ("npc_", "crowd_", "pet_", "hero_", "living_", "loopcar_", "realveh_", "v6veh_")
+
+    def is_dyn_name(nm: str) -> bool:
+        low = (nm or "").lower()
+        return low.startswith(dyn_prefixes)
+
     def is_static_ok(o):
         if o.type != "MESH" or not o.data or o.hide_render or o.hide_viewport:
             return False
-        if o.data.shape_keys is not None or has_anim(o):
-            return False
-        if any(t in o.name.lower() for t in DYNAMIC_MERGE_TOKENS):
+        if o.data.shape_keys is not None or has_anim(o) or is_dyn_name(o.name):
             return False
         for c in o.users_collection:
-            if c.hide_render or any(t in c.name.lower() for t in DYNAMIC_MERGE_TOKENS):
+            if c.hide_render or c.name in dyn_col_names:
                 return False
         if any(m.type in ("ARMATURE", "HOOK", "CLOTH", "SOFT_BODY") for m in o.modifiers):
             return False
         p = o.parent
         while p:
-            if p.type == "ARMATURE" or has_anim(p) or any(t in p.name.lower() for t in DYNAMIC_MERGE_TOKENS):
+            if p.type == "ARMATURE" or has_anim(p) or is_dyn_name(p.name):
                 return False
             p = p.parent
         if o.matrix_world.determinant() <= 1e-6 or max(o.dimensions) > 500.0:
@@ -1252,17 +1400,19 @@ def render_4_qa_panels(sc, qa_dir: str):
     sc.camera = cam
     cam.data.clip_end = 3500.0
 
-    # Find exact Arch Bridge NPC world position at frame 18 so Panel 3 zooms right onto the bridge deck!
-    sc.frame_set(18)
-    bpy.context.view_layer.update()
     br_obj = bpy.data.objects.get("NPC_CPark_Bridge")
-    br_pos = br_obj.matrix_world.translation.copy() if br_obj else Vector((110.0, -8.0, 2.0))
+    sc.frame_set(12)
+    bpy.context.view_layer.update()
+    br_start = br_obj.matrix_world.translation.copy() if br_obj else Vector((110.0, -12.0, 2.0))
+    sc.frame_set(46)
+    bpy.context.view_layer.update()
+    br_peak = br_obj.matrix_world.translation.copy() if br_obj else Vector((107.0, -5.0, 2.3))
 
     panels = [
-        ("p1_bus_traffic.jpg", 12, 26.0, Vector((-1.0, -24.0, 6.2)), Vector((1.5, 22.0, 2.5))),
-        ("p2_ual_npcs.jpg",    16, 36.0, Vector((-6.2, 5.0, 1.75)),  Vector((-11.2, 13.5, 1.15))),
-        ("p3_arch_bridge.jpg", 18, 32.0, br_pos + Vector((10.0, -10.5, 3.8)), br_pos + Vector((0.0, 0.0, 0.8))),
-        ("p4_aerial_roads.jpg", 24, 24.0, Vector((-36.0, -76.0, 48.0)), Vector((18.0, 12.0, 2.0))),
+        ("p1_bus_traffic.jpg",  12, 26.0, Vector((-1.0, -24.0, 6.2)),          Vector((1.5, 22.0, 2.5))),
+        ("p2_ual_npcs.jpg",     12, 34.0, br_start + Vector((8.5, -8.5, 3.2)), br_start + Vector((0.0, 0.0, 0.9))),
+        ("p3_arch_bridge.jpg",  46, 34.0, br_peak + Vector((9.0, -9.0, 3.4)),  br_peak + Vector((0.0, 0.0, 0.9))),
+        ("p4_aerial_roads.jpg", 24, 24.0, Vector((-36.0, -76.0, 48.0)),        Vector((18.0, 12.0, 2.0))),
     ]
     for fn, fr, lens, loc, tgt in panels:
         sc.frame_set(fr)
