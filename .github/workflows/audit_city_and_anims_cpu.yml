@@ -1,0 +1,100 @@
+name: Milestone 1 (Free CPU) - GitHub Animation Scan, Living City Bug Audit & Blender 4.1 vs 4.3 Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  m1-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inventory GitHub Releases & Repo Animation Files (INR 0.00)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/m1_out /tmp/m1_in /tmp/m1_anims /tmp/b43 /tmp/b41
+          {
+            echo "=== 0. GITHUB RELEASES & REPO ANIMATION INVENTORY ==="
+            echo "--- Release assets-v1 ---"
+            gh release view assets-v1 -R "${GITHUB_REPOSITORY}" --json assets -q '.assets[] | "  " + .name + " (" + ((.size/1048576)|floor|tostring) + " MB)"' || true
+            echo "--- Release library-v1 ---"
+            gh release view library-v1 -R "${GITHUB_REPOSITORY}" --json assets -q '.assets[] | "  " + .name + " (" + ((.size/1048576)|floor|tostring) + " MB)"' || true
+            echo "--- Repo animation/rig files ---"
+            find . -maxdepth 4 \( -iname "*anim*" -o -iname "*ual*" -o -iname "*walk*" -o -iname "*mixamo*" -o -iname "*.fbx" -o -iname "*.glb" \) -not -path "./.git/*" | sort || true
+          } > /tmp/m1_out/rep_00_inventory.txt
+          cat /tmp/m1_out/rep_00_inventory.txt
+
+      - name: Install Blender 4.3.2 & 4.1.1 (EEVEE Legacy) + Download v7_living & Animation Packs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+
+          curl -fsSL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/b43.tar.xz &
+          P1=$!
+          curl -fsSL "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz &
+          P2=$!
+          gh release download library-v1 -R "${GITHUB_REPOSITORY}" -p "stryga_atp_city_master_v7_living.blend" -D /tmp/m1_in --clobber &
+          P3=$!
+          (gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "*ual*" -p "*anim*" -D /tmp/m1_anims --clobber || true) &
+          P4=$!
+
+          wait "$P1" "$P2" "$P3"
+          wait "$P4" || true
+
+          tar -xf /tmp/b43.tar.xz -C /tmp/b43 --strip-components=1 && rm -f /tmp/b43.tar.xz
+          tar -xf /tmp/b41.tar.xz -C /tmp/b41 --strip-components=1 && rm -f /tmp/b41.tar.xz
+
+          for z in /tmp/m1_anims/*.zip; do
+            [ -f "$z" ] && unzip -qo "$z" -d "/tmp/m1_anims/$(basename "$z" .zip)" || true
+          done
+          ls -lh /tmp/m1_in /tmp/m1_anims
+
+      - name: Run Full Bug Audit + Animation Inspection + Blender 4.3.2 Light-Cel Benchmark
+        run: |
+          set -euo pipefail
+          xvfb-run -a /tmp/b43/blender -b --factory-startup --python-exit-code 1 \
+            --python v24/audit_city_and_anims_cpu.py -- \
+            --mode full_audit \
+            --in-blend /tmp/m1_in/stryga_atp_city_master_v7_living.blend \
+            --anim-dir /tmp/m1_anims \
+            --out-qa /tmp/m1_out/qa_lightcel_43.jpg \
+            --out-report /tmp/m1_out/rep_01_43.txt \
+            --label "Blender4.3_EEVEE_Next"
+
+      - name: Run Head-to-Head Blender 4.1.1 (EEVEE Legacy) Light-Cel Benchmark
+        run: |
+          set +e
+          xvfb-run -a /tmp/b41/blender -b --factory-startup --python-exit-code 1 \
+            --python v24/audit_city_and_anims_cpu.py -- \
+            --mode bench_41 \
+            --in-blend /tmp/m1_in/stryga_atp_city_master_v7_living.blend \
+            --out-qa /tmp/m1_out/qa_lightcel_41.jpg \
+            --out-report /tmp/m1_out/rep_02_41.txt \
+            --label "Blender4.1_EEVEE_Legacy" > /tmp/m1_out/b41_run.log 2>&1
+          RC=$?
+          if [ "$RC" -ne 0 ]; then
+            echo "=== BLENDER 4.1.1 FAILED (rc=$RC) ===" > /tmp/m1_out/rep_02_41.txt
+            tail -n 30 /tmp/m1_out/b41_run.log >> /tmp/m1_out/rep_02_41.txt
+          fi
+          cat /tmp/m1_out/rep_00_inventory.txt /tmp/m1_out/rep_01_43.txt /tmp/m1_out/rep_02_41.txt > /tmp/m1_out/m1_master_audit.txt
+          cat /tmp/m1_out/m1_master_audit.txt
+          exit 0
+
+      - name: Upload Milestone 1 Audit Report & Light-Cel QA Images
+        uses: actions/upload-artifact@v4
+        with:
+          name: m1-city-anim-speed-audit
+          path: |
+            /tmp/m1_out/m1_master_audit.txt
+            /tmp/m1_out/qa_lightcel_43.jpg
+            /tmp/m1_out/qa_lightcel_41.jpg
+          retention-days: 5
