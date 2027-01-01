@@ -131,7 +131,12 @@ def fetch_cheapest_offers(api_key: str, gpu_filter: str, disk_gb: int, max_hourl
                 seen.add(oid)
                 pool.append(o)
 
-    pool.sort(key=get_hourly_rate)
+    def offer_sort_key(o: dict):
+        loc = str(o.get("location") or o.get("region") or o.get("country") or "").lower()
+        is_cn = (loc.endswith(", cn") or "china" in loc or "henan" in loc or "guangdong" in loc or "beijing" in loc)
+        return (1 if is_cn else 0, get_hourly_rate(o))
+
+    pool.sort(key=offer_sort_key)
     if not pool:
         raise VisualGuardError("E_NO_OFFERS", f"No eligible GPU offers found across {gpu_chain}")
     shift = shard_idx % len(pool)
@@ -263,7 +268,7 @@ def boot_and_ssh(
             continue
         tried.add(oid)
         rep["offer_id"] = str(oid)
-        rep["gpu"] = str(cand.get("gpu") or rep["gpu"])
+        rep["gpu"] = str(cand.get("gpu_name") or cand.get("gpu_model") or cand.get("gpu") or rep["gpu"])
         rep["hourly_rate"] = f"{get_hourly_rate(cand):.1f}"
         payload = {
             "offer_id": oid,
@@ -480,50 +485,63 @@ if ! nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; then
   exit 21
 fi
 
-echo "[POD s{shard_id}] 2. Ensuring lightweight EGL libs, FFmpeg & Blender 4.3 LTS..."
-NEED_APT=0
-for cmd in ffmpeg curl xz; do
-  command -v "$cmd" >/dev/null 2>&1 || NEED_APT=1
-done
-ldconfig -p 2>/dev/null | grep -q libEGL.so.1 || NEED_APT=1
-ldconfig -p 2>/dev/null | grep -q libXi.so.6 || NEED_APT=1
-if [ "$NEED_APT" -eq 1 ]; then
-  export DEBIAN_FRONTEND=noninteractive
-  apt-get update -qq && apt-get install -y -qq ffmpeg curl xz-utils libegl1 libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null 2>&1 || true
+echo "[POD s{shard_id}] 2. Parallel install of EGL/Vulkan libs + Blender 4.3.2 LTS + scene.blend..."
+BLENDER_BIN="$(command -v blender || find /opt /usr/local /tmp/blender -maxdepth 3 -name blender -type f 2>/dev/null | head -n 1 || true)"
+
+# Kick off parallel downloads while apt ensures runtime libraries
+(curl -fsSL --retry 2 --max-time 120 -o /tmp/vis_work/scene.blend "{blend_url}" || echo "BLEND_DL_ERR" > /tmp/vis_dl_err) &
+PID_BLEND=$!
+PID_BL=""
+if [ -z "$BLENDER_BIN" ]; then
+  (curl -fsSL --retry 2 --max-time 180 "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz || echo "BLENDER_DL_ERR" > /tmp/vis_dl_err) &
+  PID_BL=$!
 fi
 
-BLENDER_BIN="$(command -v blender || find /opt /usr/local /tmp/blender -maxdepth 3 -name blender -type f 2>/dev/null | head -n 1 || true)"
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq && apt-get install -y -qq ffmpeg curl xz-utils libglvnd0 libegl1 libgl1 libgles2 libvulkan1 libx11-6 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa >/dev/null 2>&1 || true
+
+wait "$PID_BLEND" || true
+if [ -n "$PID_BL" ]; then
+  wait "$PID_BL" || true
+fi
+if [ -f /tmp/vis_dl_err ] || [ ! -s /tmp/vis_work/scene.blend ]; then
+  echo "GUARD_CODE=E_BLEND_DOWNLOAD" >&2
+  cat /tmp/vis_dl_err 2>/dev/null >&2 || true
+  exit 24
+fi
 if [ -z "$BLENDER_BIN" ]; then
-  echo "[POD s{shard_id}] Downloading exact Blender 4.3.2 LTS (~330MB)..."
-  curl -fsSL --retry 2 --max-time 180 "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+  if [ ! -s /tmp/blender.tar.xz ]; then
+    echo "GUARD_CODE=E_NO_BLENDER" >&2
+    exit 22
+  fi
   mkdir -p /tmp/blender
   tar -xf /tmp/blender.tar.xz -C /tmp/blender --strip-components=1
   rm -f /tmp/blender.tar.xz
   BLENDER_BIN="/tmp/blender/blender"
 fi
 echo "[POD s{shard_id}] Blender: $("$BLENDER_BIN" --version | head -n 1)"
+ls -lh /tmp/vis_work/scene.blend
 
-echo "[POD s{shard_id}] 3. GPU Backend Hardware Verification (blocking llvmpipe CPU fallback)..."
+echo "[POD s{shard_id}] 3. GPU Hardware EGL/Vulkan Gate..."
+if [ -f /usr/share/glvnd/egl_vendor.d/10_nvidia.json ]; then
+  export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/10_nvidia.json
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+fi
 BACKEND_ARGS=""
 PROBE="$("$BLENDER_BIN" -b --factory-startup --python-expr "import gpu; gpu.init(); print('GPU_RENDERER=' + gpu.platform.renderer_get())" 2>&1 || true)"
-echo "$PROBE" | grep -E "GPU_RENDERER|ERROR|EGL" | tail -n 8
-if echo "$PROBE" | grep -qiE "llvmpipe|softpipe|swrast|mesa.*software"; then
-  echo "[POD s{shard_id}] OpenGL hit software renderer; probing Vulkan..."
+echo "$PROBE" | grep -E "GPU_RENDERER|ERROR|EGL" | tail -n 10
+if ! echo "$PROBE" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro"; then
+  echo "[POD s{shard_id}] OpenGL did not bind NVIDIA; probing Vulkan..."
   PROBE2="$("$BLENDER_BIN" -b --factory-startup --gpu-backend vulkan --python-expr "import gpu; gpu.init(); print('GPU_RENDERER=' + gpu.platform.renderer_get())" 2>&1 || true)"
-  echo "$PROBE2" | grep -E "GPU_RENDERER|ERROR" | tail -n 8
-  if echo "$PROBE2" | grep -qiE "llvmpipe|softpipe|swrast|unavailable"; then
+  echo "$PROBE2" | grep -E "GPU_RENDERER|ERROR|Vulkan" | tail -n 10
+  if ! echo "$PROBE2" | grep -qiE "NVIDIA|GeForce|RTX|Tesla|Quadro"; then
+    echo "[POD s{shard_id}] Vendor ICDs:" >&2
+    ls -la /usr/share/glvnd/egl_vendor.d/ /etc/vulkan/icd.d/ 2>&1 >&2 || true
     echo "GUARD_CODE=E_GPU_CPU_FALLBACK" >&2
     exit 23
   fi
   BACKEND_ARGS="--gpu-backend vulkan"
 fi
-
-echo "[POD s{shard_id}] 4. Downloading living city blend (~55MB)..."
-if ! curl -fsSL --retry 2 --max-time 120 -o /tmp/vis_work/scene.blend "{blend_url}"; then
-  echo "GUARD_CODE=E_BLEND_DOWNLOAD" >&2
-  exit 24
-fi
-ls -lh /tmp/vis_work/scene.blend
 
 echo "[POD s{shard_id}] 5. Rendering {expected_frames} unique frames ({start_frame}..{end_frame}, step={frame_step}, {width}x{height}, samples={samples})..."
 "$BLENDER_BIN" -b --factory-startup $BACKEND_ARGS --python-exit-code 1 \\
