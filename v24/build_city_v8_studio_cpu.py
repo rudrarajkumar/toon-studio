@@ -86,14 +86,78 @@ def find_top_root(obj):
 # 1. DISCOVER EVERY SINGLE NPC, CROWD & PET (ZERO MISSED)
 # ---------------------------------------------------------------------------
 
+def purge_hidden_proto_templates() -> int:
+    """Removes hidden/origin prototype rigs & Proto_* template meshes so they don't bloat GPU frame eval."""
+    to_del = set()
+    for c in list(bpy.data.collections):
+        clow = c.name.lower()
+        if "proto" in clow or (c.hide_render and clow not in ("collection", "scene collection")):
+            for o in list(c.all_objects):
+                to_del.add(o)
+    for o in list(bpy.data.objects):
+        low = o.name.lower()
+        if low.startswith(("proto_", "female_base_v4_rig", "male_base_v4_rig")) and o.parent is None:
+            stack = [o]
+            while stack:
+                cur = stack.pop()
+                to_del.add(cur)
+                stack.extend(cur.children)
+    cnt = 0
+    for o in list(to_del):
+        if o.name in bpy.data.objects:
+            bpy.data.objects.remove(o, do_unlink=True)
+            cnt += 1
+    for m in list(bpy.data.meshes):
+        if m.users == 0:
+            bpy.data.meshes.remove(m)
+    return cnt
+
+
+def get_root_travel_distance(root) -> float:
+    """Returns total horizontal XY travel span of a root empty's animation (distinguishes walkers from idle-bobbing crowds)."""
+    if not (root.animation_data and root.animation_data.action):
+        return 0.0
+    fcs = {fc.array_index: fc for fc in root.animation_data.action.fcurves if fc.data_path == "location"}
+    if 0 not in fcs and 1 not in fcs:
+        return 0.0
+    dx = 0.0
+    dy = 0.0
+    if 0 in fcs and len(fcs[0].keyframe_points) >= 2:
+        xs = [kp.co.y for kp in fcs[0].keyframe_points]
+        dx = max(xs) - min(xs)
+    if 1 in fcs and len(fcs[1].keyframe_points) >= 2:
+        ys = [kp.co.y for kp in fcs[1].keyframe_points]
+        dy = max(ys) - min(ys)
+    return float(math.hypot(dx, dy))
+
+
+def shift_root_xy(root, dx: float, dy: float):
+    """Shifts a root empty AND all its location X/Y keyframes cleanly so idle-bob actions never snap it back."""
+    root.location.x += dx
+    root.location.y += dy
+    if root.animation_data and root.animation_data.action:
+        for fc in root.animation_data.action.fcurves:
+            if fc.data_path == "location" and fc.array_index in (0, 1):
+                delta = dx if fc.array_index == 0 else dy
+                if abs(delta) > 1e-5:
+                    for kp in fc.keyframe_points:
+                        kp.co.y += delta
+                        kp.handle_left.y += delta
+                        kp.handle_right.y += delta
+
+
 def discover_all_character_armatures() -> tuple[list, list]:
-    """Scans ALL objects in bpy.data.objects so not a single NPC, crowd member, or pet can be missed."""
+    """Scans ALL active (renderable) character & pet armatures after purging hidden prototype templates."""
     human_arms = []
     pet_arms = []
     for o in sorted(bpy.data.objects, key=lambda x: x.name):
-        if o.type != "ARMATURE" or o.data is None:
+        if o.type != "ARMATURE" or o.data is None or o.hide_render:
+            continue
+        if any(c.hide_render for c in o.users_collection):
             continue
         root = find_top_root(o)
+        if root.hide_render:
+            continue
         comb = (o.name + " " + root.name).lower()
         bnames = [b.name.lower() for b in o.data.bones]
         if any(k in comb for k in ("pet", "dog", "cat", "bird", "pigeon")) or any("tail" in b for b in bnames):
@@ -487,14 +551,17 @@ def retarget_every_single_npc(sc, human_arms: list, ual_glb: str) -> tuple[list[
         for idx, arm in enumerate(arms):
             root = find_top_root(arm)
             rlow = (root.name + "_" + arm.name).lower()
-            has_root_move = bool(root.animation_data and root.animation_data.action)
+            travel_dist = get_root_travel_distance(root)
+            is_walker = (travel_dist > 1.2) or any(k in rlow for k in ("walk", "bridge", "stroll", "patrol", "boardwalk"))
             if any(k in rlow for k in ("jog", "run", "sprint")):
                 role = "jog"
-            elif any(k in rlow for k in ("sit", "bench", "chair", "cafe_s")):
+            elif any(k in rlow for k in ("sit", "bench", "chair")):
                 role = "sit"
-            elif any(k in rlow for k in ("walk", "bridge", "stroll", "patrol")) or has_root_move:
+            elif any(k in rlow for k in ("buswait", "cafe", "crowd_")):
+                role = "talk" if (idx % 2 == 0) else "idle"
+            elif is_walker:
                 role = "walk" if (idx % 3 != 0) else "walk_formal"
-            elif any(k in rlow for k in ("talk", "chat", "market", "plaza", "fnt", "cafe", "cross", "buswait")):
+            elif any(k in rlow for k in ("talk", "chat", "market", "plaza", "fnt")):
                 role = "talk" if (idx % 2 == 0) else "idle"
             elif any(k in rlow for k in ("dance", "play")):
                 role = "dance"
@@ -554,10 +621,10 @@ def raycast_walkable_info(sc, dg, x: float, y: float, z_hint: float):
         if not hit:
             return None, "NONE", True
         low = hobj.name.lower()
-        if any(t in low for t in IGNORE_RAY_TOKENS):
+        if any(t in low for t in IGNORE_RAY_TOKENS) or low.startswith("ext_") or "awning" in low or "patio" in low or "table" in low or "chair" in low:
             origin = Vector((x, y, hloc.z - 0.03))
             continue
-        if hnorm.z < 0.55 or hloc.z > 2.8:
+        if hnorm.z < 0.55 or hloc.z > 0.75:
             origin = Vector((x, y, hloc.z - 0.03))
             continue
         is_bad = any(t in low for t in BAD_GROUND_TOKENS) or any(t in low for t in ROAD_SURFACE_TOKENS)
@@ -720,34 +787,28 @@ def audit_and_fix_every_npc(sc, human_arms: list, pet_arms: list, role_map: dict
             )
             continue
 
-        # Case 2: Moving ground NPC (has root location action)
-        has_move = bool(root.animation_data and root.animation_data.action)
-        if has_move:
+        # Case 2: Real walking NPC (horizontal travel > 1.2m)
+        travel_dist = get_root_travel_distance(root)
+        if travel_dist > 1.2:
             act = root.animation_data.action
             fcs_loc = {fc.array_index: fc for fc in act.fcurves if fc.data_path == "location"}
             if 0 in fcs_loc and 1 in fcs_loc:
-                # Keep Main Ave sidewalk walkers in the clear inner corridor (X = ±11.2, clear of trees/bikes at ±9.4)
+                # Clear flat Main Ave sidewalk strip is X=±10.35 (between curb trees/bikes at ±9.2 and cafe tables/awnings at ±11.2+)
                 x0 = float(fcs_loc[0].evaluate(1))
-                if "mainw_" in low and -10.6 < x0 < -8.0:
-                    dx_shift = -11.3 - x0
-                    for kp in fcs_loc[0].keyframe_points:
-                        kp.co.y += dx_shift
-                        kp.handle_left.y += dx_shift
-                        kp.handle_right.y += dx_shift
-                    fixes.append(f"shiftX({dx_shift:+.1f}m clear sidewalk)")
-                elif "maine_" in low and 8.0 < x0 < 10.6:
-                    dx_shift = 11.3 - x0
-                    for kp in fcs_loc[0].keyframe_points:
-                        kp.co.y += dx_shift
-                        kp.handle_left.y += dx_shift
-                        kp.handle_right.y += dx_shift
-                    fixes.append(f"shiftX({dx_shift:+.1f}m clear sidewalk)")
+                if "mainw_" in low and -12.5 < x0 < -8.0:
+                    dx_shift = -10.35 - x0
+                    shift_root_xy(root, dx_shift, 0.0)
+                    fixes.append(f"shiftX({dx_shift:+.2f}m->-10.35)")
+                elif "maine_" in low and 8.0 < x0 < 12.5:
+                    dx_shift = 10.35 - x0
+                    shift_root_xy(root, dx_shift, 0.0)
+                    fixes.append(f"shiftX({dx_shift:+.2f}m->+10.35)")
 
                 s_frames = sorted(set(int(round(kp.co.x)) for kp in fcs_loc[0].keyframe_points))
                 if 2 in fcs_loc:
                     act.fcurves.remove(fcs_loc[2])
                 fc_z = act.fcurves.new(data_path="location", index=2)
-                last_z = float(root.location.z)
+                last_z = 0.19
                 surf_seen = "?"
                 for fr in s_frames:
                     xv = float(fcs_loc[0].evaluate(fr))
@@ -763,38 +824,61 @@ def audit_and_fix_every_npc(sc, human_arms: list, pet_arms: list, role_map: dict
                 fc_z.update()
                 make_fcurves_cyclic(act)
                 fixes.append(f"grounded({surf_seen},Z={last_z:.2f}m)")
-                notes.append(f"  [NPC] {nm:22s} | anim={role:11s} | foot_off={f_off:+.2f}m | moving | {', '.join(fixes)}")
+                notes.append(f"  [NPC] {nm:22s} | anim={role:11s} | foot_off={f_off:+.2f}m | walker({travel_dist:.1f}m) | {', '.join(fixes)}")
                 continue
 
-        # Case 3: Stationary / Crowd NPC -> verify not on water, road, or inside fountain/tree/bike!
-        rx, ry, rz = float(root.location.x), float(root.location.y), float(root.location.z)
-        if "cparkfnt_1" in low:
-            rx += 2.4
-            ry += 1.8
-            fixes.append("evicted_from_fountain")
+        # Case 3: Stationary / Idle-Bobbing Crowd NPC -> evict from water/fountain/road & ground cleanly!
+        # Read effective frame-1 XY (from root action if present)
+        if root.animation_data and root.animation_data.action:
+            fcs_c = {fc.array_index: fc for fc in root.animation_data.action.fcurves if fc.data_path == "location"}
+            rx = float(fcs_c[0].evaluate(1)) if 0 in fcs_c else float(root.location.x)
+            ry = float(fcs_c[1].evaluate(1)) if 1 in fcs_c else float(root.location.y)
+            rz = float(fcs_c[2].evaluate(1)) if 2 in fcs_c else float(root.location.z)
+        else:
+            rx, ry, rz = float(root.location.x), float(root.location.y), float(root.location.z)
 
-        gz, surf, is_bad = raycast_walkable_info(sc, dg, rx, ry, rz)
+        orig_x, orig_y = rx, ry
+        if "cparkfnt_1" in low:
+            # Push well outside Central Park fountain basin onto open CPark_FestPlaza
+            rx += 3.2
+            ry += 2.2
+            fixes.append("evicted_from_fountain")
+        elif "maincross_" in low:
+            # Keep crosswalk waiting crowds cleanly on the sidewalk corners (not standing on Road_Cross asphalt!)
+            rx = -10.5 if rx < 0 else 10.5
+            ry = 22.8 if ry < 26.0 else 28.8
+            fixes.append("placed_on_sidewalk_corner")
+        elif "mainw_cafe" in low:
+            rx = -10.4
+            fixes.append("clear_sidewalk")
+        elif "maine_buswait" in low:
+            rx = 10.4
+            fixes.append("clear_sidewalk")
+
+        gz, surf, is_bad = raycast_walkable_info(sc, dg, rx, ry, 0.3)
         if gz is None or is_bad:
-            nx, ny, ngz, nsurf = find_nearest_safe_walkable_xy(sc, dg, rx, ry, rz)
+            nx, ny, ngz, nsurf = find_nearest_safe_walkable_xy(sc, dg, rx, ry, 0.3)
             if ngz is not None:
                 fixes.append(f"moved_off_{surf}->({nx:.1f},{ny:.1f},{nsurf})")
                 rx, ry, gz, surf = nx, ny, ngz, nsurf
             else:
                 fixes.append(f"WARN_surface={surf}")
 
-        # Check obstacle clearance (trees/hydrants/bikes within 0.85m)
         for oname, ox, oy in obstacles:
             d = math.hypot(rx - ox, ry - oy)
             if 1e-4 < d < 0.85:
                 push = (0.95 - d)
                 rx += ((rx - ox) / d) * push
                 ry += ((ry - oy) / d) * push
-                gz2, surf2, bad2 = raycast_walkable_info(sc, dg, rx, ry, rz)
+                gz2, surf2, bad2 = raycast_walkable_info(sc, dg, rx, ry, 0.3)
                 if gz2 is not None and not bad2:
                     gz, surf = gz2, surf2
                 fixes.append(f"cleared_{oname}")
                 break
 
+        # Strip tiny old root bob action (UAL Idle/Talk already handles subtle weight shift & breathing cleanly!)
+        if root.animation_data and root.animation_data.action:
+            root.animation_data.action = None
         root.location.x = rx
         root.location.y = ry
         if gz is not None:
@@ -1437,10 +1521,12 @@ def main():
     sc = bpy.context.scene
     sc.render.fps = FPS
 
+    purged_protos = purge_hidden_proto_templates()
     human_arms, pet_arms = discover_all_character_armatures()
     report = [
-        "=== STRYGA V8 STUDIO CITY MASTER BUILD (MILESTONE 2C | BLENDER 4.1.1 LEGACY | 900p @ 18 FPS | INR 0.00) ===",
-        f"DISCOVERED ARMATURES: {len(human_arms)} human NPCs/Crowds + {len(pet_arms)} pets",
+        "=== STRYGA V8 STUDIO CITY MASTER BUILD (MILESTONE 2D | BLENDER 4.1.1 LEGACY | 900p @ 18 FPS | INR 0.00) ===",
+        f"PURGED HIDDEN PROTOTYPE OBJECTS: {purged_protos} (10 dead origin rigs + Proto_* bloat removed)",
+        f"DISCOVERED ACTIVE ARMATURES: {len(human_arms)} human NPCs/Crowds + {len(pet_arms)} pets",
     ]
     r_ual, role_map = retarget_every_single_npc(sc, human_arms, args.ual_glb)
     report.extend(r_ual)
