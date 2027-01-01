@@ -1,0 +1,74 @@
+name: Milestone 2 (Free CPU) - Build & Lock Stryga v8 Studio City (Blender 4.1 Legacy | 900p @ 18fps)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-v8-studio:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blender 4.1.1 (EEVEE Legacy), FFmpeg & Download v7_living + Quaternius UAL
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq unzip ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p /tmp/b41 /tmp/v8_in /tmp/v8_ual /tmp/v8_out /tmp/v8_qa
+
+          curl -fsSL "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz &
+          P1=$!
+          gh release download library-v1 -R "${GITHUB_REPOSITORY}" -p "stryga_atp_city_master_v7_living.blend" -D /tmp/v8_in --clobber &
+          P2=$!
+          gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "quaternius_ual_core_v1.zip" -D /tmp/v8_ual --clobber &
+          P3=$!
+          wait "$P1" "$P2" "$P3"
+
+          tar -xf /tmp/b41.tar.xz -C /tmp/b41 --strip-components=1 && rm -f /tmp/b41.tar.xz
+          unzip -qo /tmp/v8_ual/quaternius_ual_core_v1.zip -d /tmp/v8_ual/extracted
+          UAL_GLB="$(find /tmp/v8_ual/extracted -name "UAL1_Standard.glb" | head -n 1)"
+          echo "UAL_GLB=$UAL_GLB" >> "$GITHUB_ENV"
+          ls -lh /tmp/v8_in "$UAL_GLB"
+
+      - name: Build stryga_atp_city_master_v8_studio.blend + 4 QA Panels (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a /tmp/b41/blender -b --factory-startup --python-exit-code 1 \
+            --python v24/build_city_v8_studio_cpu.py -- \
+            --in-blend /tmp/v8_in/stryga_atp_city_master_v7_living.blend \
+            --ual-glb "${UAL_GLB}" \
+            --out-blend /tmp/v8_out/stryga_atp_city_master_v8_studio.blend \
+            --qa-dir /tmp/v8_qa \
+            --out-report /tmp/v8_out/v8_build_report.txt
+
+          ffmpeg -y \
+            -i /tmp/v8_qa/p1_bus_traffic.jpg \
+            -i /tmp/v8_qa/p2_ual_npcs.jpg \
+            -i /tmp/v8_qa/p3_arch_bridge.jpg \
+            -i /tmp/v8_qa/p4_aerial_roads.jpg \
+            -filter_complex "[0:v][1:v]hstack=inputs=2[top];[2:v][3:v]hstack=inputs=2[bot];[top][bot]vstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/v8_out/atp_v8_studio_4panel_qa.jpg
+          ls -lh /tmp/v8_out
+
+      - name: Store stryga_atp_city_master_v8_studio.blend in GitHub Release library-v1
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release upload library-v1 /tmp/v8_out/stryga_atp_city_master_v8_studio.blend \
+            -R "${GITHUB_REPOSITORY}" --clobber
+
+      - name: Upload 4-Panel QA Sheet & Build Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: city-v8-studio-qa
+          path: |
+            /tmp/v8_out/atp_v8_studio_4panel_qa.jpg
+            /tmp/v8_out/v8_build_report.txt
+          retention-days: 7
