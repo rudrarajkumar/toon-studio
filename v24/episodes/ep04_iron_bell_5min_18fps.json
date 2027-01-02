@@ -1,0 +1,48 @@
+{
+  "episode_id": "ep04_iron_bell_5min_18fps",
+  "title": "The Iron Bell Mistake (4 Brand-New Locations + Boxing Arena Test)",
+  "fps": 18,
+  "res_width": 1280,
+  "res_height": 720,
+  "samples": 2,
+  "out_name": "stryga_ep04_iron_bell_5min_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_live_central_park",
+      "order": 1,
+      "kind": "ep04_live_central_park",
+      "frames": 1260,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 1 (0:00-1:10): Direct Live-City Central Park & Fountain Plaza — Hero realizes he entered the tournament & Nina starts footwork drills"
+    },
+    {
+      "set_id": "set_02_live_waterfront_pier",
+      "order": 2,
+      "kind": "ep04_live_waterfront_pier",
+      "frames": 1260,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 2 (1:10-2:20): Direct Live-City Ocean Waterfront Promenade & Bay Bridge — Pre-fight standoff with Viktor & Referee Elena + 2 forward cars"
+    },
+    {
+      "set_id": "set_03_live_uptown_towers",
+      "order": 3,
+      "kind": "ep04_live_uptown_towers",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 3 (2:20-3:35): Direct Live-City Uptown Skyscraper Canyon — Nerves, breakthrough strategy & heroic walk + 3 forward cars"
+    },
+    {
+      "set_id": "set_04_live_boxing_arena",
+      "order": 4,
+      "kind": "ep04_live_boxing_arena",
+      "frames": 1530,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "assets_v1": ["cartoon_boxing_ring.zip", "boxing_glove.glb"],
+      "desc": "Act 4 (3:35-5:00): Open-Air Live-City Championship Boxing Ring — Full gloved boxing bout between Hero & Viktor with Nina & Elena ringside"
+    }
+  ]
+}

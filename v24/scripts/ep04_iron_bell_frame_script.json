@@ -1,0 +1,19 @@
+{
+  "episode_id": "ep04_iron_bell_5min_18fps",
+  "title": "The Iron Bell Mistake",
+  "fps": 18,
+  "total_frames": 5400,
+  "runtime_sec": 300.0,
+  "cast": {
+    "Hero": {"source": "hero", "gender": "male", "hair": "hero_white_cowlick_locked", "gloves_set4": "crimson"},
+    "Nina": {"source": "f_07_rose_knit_jeans_v6_humanrig.glb", "gender": "female", "hair": "hair_ponytail", "glasses": "glasses_round"},
+    "Viktor": {"source": "m_02_grey_allstar_v6_humanrig.glb", "gender": "male", "hair": "hair_spiky", "glasses": "glasses_sunglasses", "gloves_set4": "cobalt"},
+    "Elena": {"source": "f_04_camel_trench_v6_humanrig.glb", "gender": "female", "hair": "hair_bun", "glasses": "glasses_rect"}
+  },
+  "acts": [
+    {"set_id": "set_01_live_central_park", "frames": 1260, "shots": 11, "location": "Live-City Central Park & Fountain Plaza"},
+    {"set_id": "set_02_live_waterfront_pier", "frames": 1260, "shots": 11, "location": "Live-City Ocean Waterfront Promenade & Bay Bridge"},
+    {"set_id": "set_03_live_uptown_towers", "frames": 1350, "shots": 11, "location": "Live-City Uptown Financial Skyscraper Canyon"},
+    {"set_id": "set_04_live_boxing_arena", "frames": 1530, "shots": 12, "location": "Open-Air Live-City Championship Boxing Ring (cartoon_boxing_ring + boxing_glove)"}
+  ]
+}
