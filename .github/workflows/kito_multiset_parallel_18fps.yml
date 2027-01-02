@@ -6,7 +6,7 @@ on:
       episode_json:
         description: "Episode blueprint JSON path in repo"
         required: true
-        default: "v24/episodes/ep00_gravity_remote_5min.json"
+        default: "v24/episodes/ep01_realassets_5min_18fps.json"
 
 jobs:
   plan_episode:
@@ -93,16 +93,25 @@ jobs:
           fi
 
           BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1"
+          AST_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/assets-v1"
           FILES="hero_main_v6_humanrig.blend female_base_v6_humanrig.blend male_base_v6_humanrig.blend stryga_human_ual_anims_18fps.blend stryga_outfit_engine_v6_humanrig_glbs.zip"
-          if [ "${{ matrix.kind }}" = "mainave" ]; then
+          if [ "${{ matrix.kind }}" = "apt_bedroom" ]; then
+            FILES="$FILES hero_apartment_p2_closeup.glb"
+          elif [ "${{ matrix.kind }}" = "house_yard" ]; then
+            FILES="$FILES hero_house_v2.glb"
+          elif [ "${{ matrix.kind }}" = "mainave_city" ]; then
             FILES="$FILES stryga_atp_city_master_v8_studio.blend"
-          elif [ "${{ matrix.kind }}" = "school_plaza" ]; then
+          elif [ "${{ matrix.kind }}" = "school_front" ]; then
             FILES="$FILES school_playground_v1.glb"
           fi
           for F in $FILES; do
             curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
               -H "Authorization: Bearer ${GH_TOKEN}" "${BASE_URL}/${F}" -o "/tmp/ms_assets/${F}"
           done
+          if [ "${{ matrix.kind }}" = "mainave_city" ] || [ "${{ matrix.kind }}" = "school_front" ]; then
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              -H "Authorization: Bearer ${GH_TOKEN}" "${AST_URL}/luck0_story_props_v1.zip" -o "/tmp/ms_assets/luck0_story_props_v1.zip"
+          fi
 
       - name: Build ${{ matrix.set_id }} & 4-Panel Set QA (INR 0.00)
         run: |
@@ -112,6 +121,7 @@ jobs:
             --episode "${{ inputs.episode_json }}" \
             --set-id "${{ matrix.set_id }}" \
             --assets-dir /tmp/ms_assets \
+            --repo-dir "$PWD" \
             --out-blend "/tmp/ms_out/${{ matrix.set_id }}.blend" \
             --out-shotlist "/tmp/ms_out/${{ matrix.set_id }}_shotlist.json" \
             --out-qa "/tmp/ms_out/${{ matrix.set_id }}_qa.jpg" \
@@ -297,7 +307,7 @@ jobs:
                   "-i", str(qa_imgs[2]), "-i", str(qa_imgs[3]),
                   "-filter_complex",
                   "[0:v]scale=960:540[a];[1:v]scale=960:540[b];[2:v]scale=960:540[c];[3:v]scale=960:540[d];[a][b]hstack=inputs=2[t];[c][d]hstack=inputs=2[bt];[t][bt]vstack=inputs=2[out]",
-                  "-map", "[out]", "-q:v", "3", str(fdir / "kito_5min_4sets_qa.jpg"),
+                  "-map", "[out]", "-q:v", "3", str(fdir / "kito_5min_realassets_4sets_qa.jpg"),
               ], check=True)
 
           stats = [json.loads(p.read_text(encoding="utf-8")) for p in stats_files]
@@ -336,6 +346,6 @@ jobs:
           name: kito-5min-episode-bundle
           path: |
             /tmp/ep_final/${{ needs.plan_episode.outputs.out_name }}
-            /tmp/ep_final/kito_5min_4sets_qa.jpg
+            /tmp/ep_final/kito_5min_realassets_4sets_qa.jpg
             /tmp/ep_final/episode_master_report.txt
           retention-days: 3

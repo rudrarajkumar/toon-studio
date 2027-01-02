@@ -1,0 +1,43 @@
+{
+  "episode_id": "ep01_realassets_5min_18fps",
+  "title": "The Citywide Speed Glitch (100% Real GitHub Assets)",
+  "fps": 18,
+  "res_width": 1600,
+  "res_height": 900,
+  "samples": 2,
+  "out_name": "stryga_kito_5min_realassets_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_apt_bedroom",
+      "order": 1,
+      "kind": "apt_bedroom",
+      "frames": 1260,
+      "shards": 5,
+      "desc": "Act 1 (0:00-1:10): Real hero_apartment_p2_closeup.glb bedroom interior — Hero & Maya react to alert"
+    },
+    {
+      "set_id": "set_02_house_yard",
+      "order": 2,
+      "kind": "house_yard",
+      "frames": 1170,
+      "shards": 4,
+      "desc": "Act 2 (1:10-2:15): Real full-roofed hero_house_v2.glb front yard — Hero, Maya & Leo plan sprint downtown"
+    },
+    {
+      "set_id": "set_03_mainave_city",
+      "order": 3,
+      "kind": "mainave_city",
+      "frames": 1620,
+      "shards": 6,
+      "desc": "Act 3 (2:15-3:45): Real full-roofed Main Ave live city — sidewalk stride-locked walk/jog + 4 forward cars + real props"
+    },
+    {
+      "set_id": "set_04_school_front",
+      "order": 4,
+      "kind": "school_front",
+      "frames": 1350,
+      "shards": 5,
+      "desc": "Act 4 (3:45-5:00): Real full-roofed school_playground_v1.glb clocktower courtyard — confrontation with Principal & finale"
+    }
+  ]
+}

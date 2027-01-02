@@ -392,7 +392,8 @@ def attach_sculpted_hair_16(
     scale_f = ((h_mx.x - h_mn.x) * 1.07) / max(p_mx.x - p_mn.x, 0.28)
     # Anchor using group root origin (which sits at head center in character_rig.js!)
     g_origin = Vector((p_ctr.x, p_ctr.y, p_mx.z))
-    target_top_z = h_mx.z + 0.045
+    target_top_z = h_mx.z + 0.068
+    rot_front_180 = Matrix.Rotation(math.pi, 4, "Z")
 
     attached = []
     for idx_m, o in enumerate(keep_meshes):
@@ -411,7 +412,7 @@ def attach_sculpted_hair_16(
 
         for v in o.data.vertices:
             wp = mw @ v.co
-            rel = (wp - g_origin) * scale_f
+            rel = rot_front_180 @ ((wp - g_origin) * scale_f)
             pos = Vector((h_ctr.x + rel.x, h_ctr.y + rel.y, target_top_z + rel.z))
             # Gentle radial ellipsoid anti-clip push (guarantees zero skull polka-dots!)
             dv = pos - h_ctr
@@ -510,7 +511,7 @@ def attach_locked_glasses(
     # Align glasses front frames just proud of Base_Head front face (h_mn.y - 0.025) at eye height (h_ctr.z + 0.01)!
     # In hair_and_props_v2.glb, frames sit at front (-Y) and temple arms extend backward (+Y)
     target_front_y = h_mn.y - 0.022
-    target_eye_z = h_ctr.z + 0.012
+    target_eye_z = h_ctr.z - 0.014
     src_front_y = p_mn.y
 
     for idx_m, o in enumerate(keep_meshes):
@@ -568,7 +569,7 @@ def _vertical_alpha_com(img) -> float:
 
 
 def bind_locked_face_engine(
-    char_meshes: list, face_glb: Path, gender: str, expr_keys: list[tuple[int, str]]
+    char_meshes: list, face_glb: Path, gender: str, expr_keys: list[tuple[int, str]], role_tag: str = ""
 ) -> list[str]:
     """
     Replaces fake NumPy faces with REAL locked 1024x1024 expression textures extracted directly from
@@ -584,7 +585,7 @@ def bind_locked_face_engine(
     # Make a unique material copy per character so Hero, Maya, and Director express independently!
     orig_mat = face_obj.data.materials[0]
     mat = orig_mat.copy()
-    mat.name = f"LockedFace_{gender}_{face_obj.name[:16]}"
+    mat.name = f"LockedFace_{role_tag or gender}_{face_obj.name[:14]}"
     face_obj.data.materials[0] = mat
 
     # Measure reference orientation from character's original locked normal face
@@ -664,7 +665,7 @@ def bind_locked_face_engine(
         w, h, arr = expr_imgs[key]
         if need_vflip:
             arr = arr[::-1, :, :].copy()
-        im = bpy.data.images.new(f"LockedExpr_{gender}_{key}", width=w, height=h, alpha=True)
+        im = bpy.data.images.new(f"LockedExpr_{role_tag or gender}_{key}", width=w, height=h, alpha=True)
         im.colorspace_settings.name = "sRGB"
         im.pixels.foreach_set(arr.ravel())
         im.pack()
