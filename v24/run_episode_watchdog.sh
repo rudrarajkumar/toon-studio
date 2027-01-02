@@ -103,14 +103,21 @@ PYEOF
   case "$STATE" in
     completed:success) break ;;
     completed:*)
-      if [ "$HEALS" -lt "$MAX_HEALS" ] && [ "$FAIL" -gt 0 ] && [ "$DONE" -gt 0 ]; then
+      FAIL_LOG="$(gh run view "$RUN_ID" -R "$REPO_SLUG" --log-failed </dev/null 2>&1 || true)"
+      if echo "$FAIL_LOG" | grep -Eq "Traceback \(most recent call last\)|KeyError:|AttributeError:|NameError:|SyntaxError:|TypeError:|ValueError:|AssertionError:|FileNotFoundError:|ModuleNotFoundError:|Error: script failed"; then
+        log "[STOP] Deterministic code error detected — NOT retrying (0 wasted reruns)."
+        echo "$FAIL_LOG" | tail -n 60 | tee -a "$REPORT_FILE"
+        copy_report
+        exit 1
+      fi
+      if [ "$HEALS" -lt "$MAX_HEALS" ] && [ "$FAIL" -gt 0 ] && [ "$FAIL" -le 2 ] && [ "$DONE" -gt 0 ]; then
         HEALS=$((HEALS + 1))
-        log "[AUTO-HEAL $HEALS/$MAX_HEALS] Transient job failure ($FAIL failed) — rerunning failed jobs only!"
+        log "[AUTO-HEAL $HEALS/$MAX_HEALS] Transient runner failure ($FAIL failed, no code traceback) — rerunning failed jobs only!"
         gh run rerun "$RUN_ID" -R "$REPO_SLUG" --failed </dev/null
         sleep 10
         continue
       fi
-      gh run view "$RUN_ID" -R "$REPO_SLUG" --log-failed </dev/null | tail -n 60 | tee -a "$REPORT_FILE"
+      echo "$FAIL_LOG" | tail -n 60 | tee -a "$REPORT_FILE"
       copy_report
       exit 1
       ;;

@@ -934,27 +934,85 @@ def build_set_ep03_school_courts(assets_dir: Path, repo_dir: Path, total_frames:
 # DISTRICT LOCATORS, BOXING RING & GLOVE ENGINE, AND 18 FPS BOXING CHOREOGRAPHY
 # ==============================================================================
 
+def _ep04_world_aabb(obj):
+    pts = [obj.matrix_world @ Vector(c) for c in obj.bound_box]
+    mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+    mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+    return mn, mx
+
+
+def _ep04_get_ink_mat():
+    mat = bpy.data.materials.get("Stryga_InkOutline")
+    if mat is None:
+        mat = bpy.data.materials.new("Stryga_InkOutline")
+        mat.use_nodes = True
+        nt = mat.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        emi = nt.nodes.new("ShaderNodeEmission")
+        emi.inputs["Color"].default_value = (0.025, 0.008, 0.072, 1.0)
+        emi.inputs["Strength"].default_value = 1.0
+        nt.links.new(emi.outputs["Emission"], out.inputs["Surface"])
+    mat.use_backface_culling = True
+    return mat
+
+
+def _ep04_set_arm_space_rot(pb, rx: float = 0.0, ry: float = 0.0, rz: float = 0.0):
+    from mathutils import Euler
+    pb.rotation_mode = "QUATERNION"
+    r_arm = Euler((rx, ry, rz), "XYZ").to_matrix()
+    b_mat = pb.bone.matrix_local.to_3x3()
+    r_loc = b_mat.transposed() @ r_arm @ b_mat
+    pb.rotation_quaternion = r_loc.to_quaternion()
+
+
+def _ep04_detect_signs(arm):
+    saved_q = {pb.name: (pb.rotation_mode, pb.rotation_quaternion.copy()) for pb in arm.pose.bones}
+    for pb in arm.pose.bones:
+        pb.rotation_mode = "QUATERNION"
+        pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+    bpy.context.view_layer.update()
+
+    fwd_arm_sign = +1.0
+    uarm_r = arm.pose.bones.get("upperarm_r")
+    if uarm_r:
+        _ep04_set_arm_space_rot(uarm_r, rx=+0.55)
+        bpy.context.view_layer.update()
+        yp = (arm.matrix_world @ uarm_r.tail).y
+        _ep04_set_arm_space_rot(uarm_r, rx=-0.55)
+        bpy.context.view_layer.update()
+        yn = (arm.matrix_world @ uarm_r.tail).y
+        fwd_arm_sign = +1.0 if yp < yn else -1.0
+
+    up_sign = +1.0
+    sp2 = arm.pose.bones.get("spine_02")
+    if sp2:
+        _ep04_set_arm_space_rot(sp2, rx=+0.35)
+        bpy.context.view_layer.update()
+        yp = (arm.matrix_world @ sp2.tail).y
+        _ep04_set_arm_space_rot(sp2, rx=-0.35)
+        bpy.context.view_layer.update()
+        yn = (arm.matrix_world @ sp2.tail).y
+        up_sign = +1.0 if yp > yn else -1.0
+
+    for bname, (rm, q) in saved_q.items():
+        pb = arm.pose.bones[bname]
+        pb.rotation_mode = rm
+        pb.rotation_quaternion = q
+    bpy.context.view_layer.update()
+    return up_sign, fwd_arm_sign
+
+
 def enforce_cast_head_clearance(sc, shots: list, cast_arms: list) -> int:
-    """
-    Guarantees ZERO non-target character heads ever photobomb a close-up or medium shot!
-    Samples start/mid/end frames of every shot; if any non-subject character comes within
-    0.92m of the camera lens or 0.62m of the camera->target ray, swings camera cleanly aside.
-    """
     fixes = 0
     for sh in shots:
         s0, s1 = int(sh["start"]), int(sh["end"])
-        mid = (s0 + s1) // 2
         for kl, kt, sample_fr in (("loc_start", "tgt_start", s0), ("loc_end", "tgt_end", s1)):
             loc = Vector(sh[kl])
             tgt = Vector(sh[kt])
             sc.frame_set(sample_fr)
             bpy.context.view_layer.update()
-            # Collect all character head centers at this frame
-            heads = []
-            for arm in cast_arms:
-                hp = arm.matrix_world.translation + Vector((0.0, 0.0, 1.48))
-                heads.append(hp)
-            # Identify subject (closest head to tgt if within 1.1m)
+            heads = [arm.matrix_world.translation + Vector((0.0, 0.0, 1.48)) for arm in cast_arms]
             for _attempt in range(8):
                 vec = tgt - loc
                 dist = vec.length
@@ -964,7 +1022,7 @@ def enforce_cast_head_clearance(sc, shots: list, cast_arms: list) -> int:
                 blocker = None
                 for hp in heads:
                     if (hp - tgt).length < 0.95:
-                        continue  # this is the framed subject!
+                        continue
                     d_cam = (hp - loc).length
                     t_proj = (hp - loc).dot(vdir)
                     perp_d = (hp - (loc + vdir * max(0.0, min(dist, t_proj)))).length
@@ -973,7 +1031,6 @@ def enforce_cast_head_clearance(sc, shots: list, cast_arms: list) -> int:
                         break
                 if blocker is None:
                     break
-                # Swing camera sideways away from blocker + slightly higher
                 side = vdir.cross(Vector((0.0, 0.0, 1.0)))
                 if side.length < 1e-4:
                     side = Vector((1.0, 0.0, 0.0))
@@ -989,22 +1046,16 @@ def enforce_cast_head_clearance(sc, shots: list, cast_arms: list) -> int:
 
 def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_cars_count: int = 0) -> dict:
     """
-    Opens stryga_atp_city_master_v8_studio.blend ONCE, geometrically probes the exact
-    coordinates of the requested brand-new district (Central Park, Waterfront Pier,
-    Uptown Skyscraper Canyon, or Open-Air Harbor Plaza), and then prunes tiles outside
-    skyline_radius=185m while preserving full island, ocean bay, hills & sky bowl!
+    Probes the exact open-plaza coordinates of the requested Live-City district
+    (park / waterfront / uptown / boxing_plaza), then delegates clean tile/car/sky extraction
+    directly to proven core.extract_live_city_neighborhood(...).
     """
     bpy.ops.wm.open_mainfile(filepath=str(city_blend))
     sc = bpy.context.scene
     deps = bpy.context.evaluated_depsgraph_get()
 
-    live_cars, car_log = ([], [])
-    if keep_cars_count > 0:
-        live_cars, car_log = core.extract_and_validate_forward_cars(sc, count=keep_cars_count)
-
-    # Temporarily hide dynamic crowds/NPCs/cars so static geometry probes are 100% clean
     drop_cols = ("ATP_V7_LivingAnimals", "ATP_V7_LivingNPCs", "ATP_V7_LivingCrowds", "ATP_V7_LivingTraffic")
-    dyn_hide = list(live_cars)
+    dyn_hide = []
     for dc in drop_cols:
         col = bpy.data.collections.get(dc)
         if col:
@@ -1013,10 +1064,8 @@ def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_car
 
     st_col = bpy.data.collections.get("STRYGA_V8_STATIC_TILES")
     static_tiles = [o for o in (st_col.all_objects if st_col else []) if o.type == "MESH" and o.data and o.bound_box]
-
-    # Measure full island static bounding box
     if static_tiles:
-        aabbs = [(o, *core.world_aabb(o)) for o in static_tiles]
+        aabbs = [(o, *_ep04_world_aabb(o)) for o in static_tiles]
         ix_min = min(mn.x for _, mn, _ in aabbs)
         ix_max = max(mx.x for _, _, mx in aabbs)
         iy_min = min(mn.y for _, mn, _ in aabbs)
@@ -1025,11 +1074,10 @@ def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_car
         aabbs = []
         ix_min, ix_max, iy_min, iy_max = -80.0, 80.0, -80.0, 80.0
 
-    def eval_clear_spot(cx: float, cy: float, clear_r: float = 3.2, z_lo: float = 0.04, z_hi: float = 0.55) -> tuple[bool, float, float]:
-        ok, gz, oname = core.raycast_static_z(sc, cx, cy, z_top=2.2)
+    def eval_clear_spot(cx: float, cy: float, clear_r: float = 3.2, z_lo: float = 0.04, z_hi: float = 0.55):
+        ok, gz, _ = core.raycast_static_z(sc, cx, cy, z_top=2.2)
         if not ok or gz < z_lo or gz > z_hi:
             return False, 0.0, -1e6
-        # Check flat surrounding pad
         hits = 0
         for ang_deg in range(0, 360, 45):
             rad = math.radians(ang_deg)
@@ -1058,21 +1106,17 @@ def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_car
 
     stage_info = {}
     if district_kind == "park":
-        # Find park/pond/grass tiles in East/Northeast quadrant (visible in 1000327710.png!)
         park_pts = []
         for o, mn, mx in aabbs:
             cx, cy = 0.5 * (mn.x + mx.x), 0.5 * (mn.y + mx.y)
-            # Exclude school zone (x in 12..56, y in -45..-10) and apartment zone (x < 0, y < 0)
             if cx > 18.0 and cy > 2.0 and (mx.z - mn.z) < 16.0:
                 park_pts.append((cx, cy))
         seed_x = sum(p[0] for p in park_pts) / len(park_pts) if park_pts else 44.0
         seed_y = sum(p[1] for p in park_pts) / len(park_pts) if park_pts else 34.0
         sx, sy, sz, scv = scan_grid(seed_x, seed_y, span=26.0, step=2.5, clear_r=3.6, z_lo=0.05, z_hi=0.50)
-        stage_info = {"cx": sx, "cy": sy, "cz": sz, "score": scv, "look_dir": (0.0, 1.0), "seed": (round(seed_x,1), round(seed_y,1))}
+        stage_info = {"cx": sx, "cy": sy, "cz": sz, "score": scv, "look_dir": (0.0, 1.0)}
 
     elif district_kind == "waterfront":
-        # Find wide-open perimeter seawall overlooking blue ocean bay + hills + bay bridge!
-        # Probe South edge (y ~ iy_min + 2), East edge (x ~ ix_max - 2), West edge (x ~ ix_min + 2)
         cands = []
         for edge_name, ex, ey, out_dx, out_dy in (
             ("south_bay",  0.0,          iy_min + 2.5,  0.0, -1.0),
@@ -1084,7 +1128,6 @@ def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_car
                 px = ex + (offset if out_dx == 0.0 else 0.0)
                 py = ey + (offset if out_dy == 0.0 else 0.0)
                 _ok, gz, scv = eval_clear_spot(px, py, clear_r=3.4, z_lo=0.04, z_hi=0.55)
-                # Prefer clear line of sight outward toward ocean water (no buildings blocking outward ray!)
                 h_out, *_ = sc.ray_cast(deps, Vector((px, py, gz + 1.5)), Vector((out_dx, out_dy, 0.0)), distance=35.0)
                 if not h_out:
                     scv += 18.0
@@ -1094,19 +1137,16 @@ def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_car
         stage_info = {"cx": best[2], "cy": best[3], "cz": best[4], "score": round(best[0], 1), "edge": best[1], "out_dir": best[5]}
 
     elif district_kind == "uptown":
-        # Find the tallest glass skyscrapers cluster (top 6 highest tiles!) & clear boulevard facing them!
         tall = sorted(aabbs, key=lambda t: t[2].z, reverse=True)[:6]
         tx = sum(0.5 * (mn.x + mx.x) for _, mn, mx in tall) / max(len(tall), 1)
         ty = sum(0.5 * (mn.y + mx.y) for _, mn, mx in tall) / max(len(tall), 1)
-        # Scan open avenue/plaza around the skyscraper district
         sx, sy, sz, scv = scan_grid(tx, ty - 18.0, span=26.0, step=2.5, clear_r=3.6, z_lo=0.04, z_hi=0.45)
         vec = Vector((tx - sx, ty - sy))
         ld = (vec.normalized().x, vec.normalized().y) if vec.length > 0.5 else (0.0, 1.0)
         stage_info = {"cx": sx, "cy": sy, "cz": sz, "score": scv, "tower_xy": (round(tx, 1), round(ty, 1)), "look_dir": ld}
 
-    else:  # "boxing_plaza" -> widest open flat plaza overlooking BOTH ocean bay AND tall city skyline!
+    else:
         cands = []
-        # Test wide open plazas in park, east/south waterfront & central avenue intersections
         seeds = [
             (46.0, 34.0), (54.0, 22.0), (ix_max - 6.0, 12.0),
             (0.0, iy_min + 6.0), (ix_min + 6.0, 16.0), (0.0, 56.0),
@@ -1120,56 +1160,23 @@ def _open_city_and_probe_district(city_blend: Path, district_kind: str, keep_car
 
     core.restore_objs(saved_h)
 
-    # Prune distant city tiles & heavy crowds around discovered (cx, cy) while keeping full island/bay/sky!
-    fx, fy = stage_info["cx"], stage_info["cy"]
-    keep_names = {c.name for c in live_cars}
-    for cname in ("ATP_CleanSkyBowl", "ATP_IslandBayHillsRoads"):
-        col = bpy.data.collections.get(cname)
-        if col:
-            for o in col.all_objects:
-                keep_names.add(o.name)
-    for o in bpy.data.objects:
-        if o.type == "LIGHT":
-            keep_names.add(o.name)
-
-    kept_active, kept_sky = 0, 0
-    for o, mn, mx in aabbs:
-        cx, cy = 0.5 * (mn.x + mx.x), 0.5 * (mn.y + mx.y)
-        d = math.hypot(cx - fx, cy - fy)
-        in_act = (mn.x <= fx + 85.0 and mx.x >= fx - 85.0 and mn.y <= fy + 85.0 and mx.y >= fy - 85.0)
-        if in_act:
-            keep_names.add(o.name)
-            kept_active += 1
-        elif d <= 190.0:
-            keep_names.add(o.name)
-            kept_sky += 1
-
-    for o in list(bpy.data.objects):
-        if o.name not in keep_names:
-            bpy.data.objects.remove(o, do_unlink=True)
-    for _ in range(4):
-        bpy.ops.outliner.orphans_purge(do_local_ids=True, do_linked_ids=True, do_recursive=True)
-
-    # Lock crisp golden daylight sun
-    suns = [o for o in bpy.data.objects if o.type == "LIGHT" and o.data.type == "SUN"]
-    if not suns:
-        ld = bpy.data.lights.new("Stryga_DaySun", type="SUN")
-        lo = bpy.data.objects.new("Stryga_DaySun", ld)
-        sc.collection.objects.link(lo)
-        suns = [lo]
-    sun = suns[0]
-    sun.rotation_euler = (math.radians(46), math.radians(16), math.radians(36))
-    sun.data.color = (1.0, 0.95, 0.86)
-    sun.data.energy = 2.75
-    if hasattr(sun.data, "use_shadow"):
-        sun.data.use_shadow = True
-
-    stage_info.update({"active_tiles": kept_active, "skyline_tiles": kept_sky, "cars": live_cars, "car_log": car_log, "island_bounds": (round(ix_min,1), round(ix_max,1), round(iy_min,1), round(iy_max,1))})
+    nbhd = core.extract_live_city_neighborhood(
+        city_blend,
+        focus_xy=(stage_info["cx"], stage_info["cy"]),
+        active_radius=85.0,
+        skyline_radius=190.0,
+        keep_cars_count=keep_cars_count,
+    )
+    stage_info.update({
+        "active_tiles": nbhd["active_tiles"],
+        "skyline_tiles": nbhd["skyline_tiles"],
+        "cars": nbhd["cars"],
+        "car_log": nbhd["car_log"],
+    })
     return stage_info
 
 
 def spawn_ep04_cast(sc, assets_dir: Path, repo_dir: Path, roles: list[str]) -> dict:
-    """100% fresh supporting cast for EP04 ('The Iron Bell Mistake')."""
     cast = {}
     if "Hero" in roles:
         cast["Hero"] = core.load_assembled_character(sc, assets_dir, repo_dir, "Hero", "hero", "male")
@@ -1192,7 +1199,6 @@ def spawn_ep04_cast(sc, assets_dir: Path, repo_dir: Path, roles: list[str]) -> d
 
 
 def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza_z: float) -> tuple[list, float]:
-    """Extracts & imports locked assets-v1/cartoon_boxing_ring.zip, scales to 6.4m x 6.4m at (cx,cy,plaza_z), returns (meshes, mat_z)."""
     import zipfile
     from mathutils import Matrix
 
@@ -1234,7 +1240,6 @@ def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza
             bpy.data.objects.remove(o, do_unlink=True)
     assert meshes, f"No meshes imported from {model_file.name}!"
 
-    # Bake transforms cleanly into mesh vertices & normalize to 6.4m horizontal footprint centered at (cx, cy, plaza_z)
     pts = [o.matrix_world @ Vector(c) for o in meshes if o.bound_box for c in o.bound_box]
     mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
@@ -1250,6 +1255,7 @@ def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza
         mw = o.matrix_world.copy()
         o.parent = None
         o.matrix_world = Matrix.Identity(4)
+        o.data = o.data.copy()
         for v in o.data.vertices:
             wp = mw @ v.co
             v.co = Vector((
@@ -1267,18 +1273,13 @@ def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza
             bpy.data.objects.remove(o, do_unlink=True)
 
     bpy.context.view_layer.update()
-    # Probe exact boxing mat height at center (cx, cy) by raycasting down on ring meshes
     deps = bpy.context.evaluated_depsgraph_get()
-    hit, loc, _n, _i, obj, _m = sc.ray_cast(deps, Vector((cx, cy, plaza_z + 2.6)), Vector((0.0, 0.0, -1.0)), distance=3.0)
-    if hit and plaza_z + 0.10 <= loc.z <= plaza_z + 1.55:
-        mat_z = float(loc.z)
-    else:
-        mat_z = plaza_z + 0.88
+    hit, loc, _n, _i, _obj, _m = sc.ray_cast(deps, Vector((cx, cy, plaza_z + 2.6)), Vector((0.0, 0.0, -1.0)), distance=3.0)
+    mat_z = float(loc.z) if (hit and plaza_z + 0.10 <= loc.z <= plaza_z + 1.55) else (plaza_z + 0.88)
     return meshes, round(mat_z, 4)
 
 
 def _attach_boxing_gloves(sc, char_info: dict, glove_glb: Path, color_rgb: tuple, tag: str) -> str:
-    """Attaches locked assets-v1/boxing_glove.glb to hand_l & hand_r bones with crisp cel color + #2B164A outline."""
     from mathutils import Matrix
     if not glove_glb.exists():
         return "none"
@@ -1295,7 +1296,6 @@ def _attach_boxing_gloves(sc, char_info: dict, glove_glb: Path, color_rgb: tuple
     if not gmeshes:
         return "empty_glove"
 
-    # Join imported glove meshes into one clean mesh centered at origin & scaled to 0.25m
     bpy.ops.object.select_all(action="DESELECT")
     for gm in gmeshes:
         mw = gm.matrix_world.copy()
@@ -1320,7 +1320,6 @@ def _attach_boxing_gloves(sc, char_info: dict, glove_glb: Path, color_rgb: tuple
         v.co = (v.co - ctr) * sf
     base_g.data.update()
 
-    # Crisp 2-tone cel material + #2B164A comic outline!
     gmat = bpy.data.materials.new(f"BoxingGlove_Cel_{tag}")
     gmat.use_nodes = True
     nt = gmat.node_tree
@@ -1343,12 +1342,12 @@ def _attach_boxing_gloves(sc, char_info: dict, glove_glb: Path, color_rgb: tuple
     nt.links.new(ramp.outputs["Color"], emi.inputs["Color"])
     nt.links.new(emi.outputs["Emission"], out.inputs["Surface"])
 
-    ink_m = core.get_locked_ink_mat()
+    ink_m = _ep04_get_ink_mat()
     base_g.data.materials.clear()
     base_g.data.materials.append(gmat)
     base_g.data.materials.append(ink_m)
 
-    for bname, flip_x in (("hand_r", 1.0), ("hand_l", -1.0)):
+    for bname in ("hand_r", "hand_l"):
         gobj = base_g if bname == "hand_r" else base_g.copy()
         if bname == "hand_l":
             gobj.data = base_g.data.copy()
@@ -1378,13 +1377,8 @@ def _attach_boxing_gloves(sc, char_info: dict, glove_glb: Path, color_rgb: tuple
 
 
 def apply_boxing_bout_overlay(sc, char_info: dict, windows: list[tuple[int, int, str]], phase_frames: int = 0):
-    """
-    Overlays crisp 18 FPS boxing stances & punches (box_guard, box_jab, box_hook, box_stagger, box_victory)
-    strictly on top of animate_character_natural_18fps using physically verified forward-arm sign!
-    """
     arm = char_info["arm"]
-    meshes = char_info["meshes"]
-    up_sign, fwd_arm_sign = core._detect_head_pitch_and_arm_signs(sc, arm, meshes)
+    up_sign, fwd_arm_sign = _ep04_detect_signs(arm)
 
     uarm_l = arm.pose.bones.get("upperarm_l")
     farm_l = arm.pose.bones.get("lowerarm_l")
@@ -1400,65 +1394,57 @@ def apply_boxing_bout_overlay(sc, char_info: dict, windows: list[tuple[int, int,
             continue
         act = bpy.data.actions.new(f"{arm.name}_Box_{idx}_{style}")
         arm.animation_data.action = act
-        step = 6  # snappy 3-beats-per-second boxing rhythm @ 18 FPS!
-        frames_w = sorted(set(list(range(f0, f1 + 1, step)) + [f0, f1]))
-        for k, fr in enumerate(frames_w):
+        frames_w = sorted(set(list(range(f0, f1 + 1, 6)) + [f0, f1]))
+        for fr in frames_w:
             t = (fr + phase_frames * 2) / 18.0
             bob = math.sin(t * 5.2)
             punch = max(0.0, math.sin(t * 4.5))
 
             if style == "box_guard":
                 if spine2:
-                    core.set_arm_space_rot(spine2, rx=0.04 * bob * up_sign, rz=0.14 + 0.05 * bob)
+                    _ep04_set_arm_space_rot(spine2, rx=0.04 * bob * up_sign, rz=0.14 + 0.05 * bob)
                 if spine3:
-                    core.set_arm_space_rot(spine3, rx=0.03 * bob * up_sign, ry=0.05 * bob)
-                core.set_arm_space_rot(uarm_l, rx=(0.48 + 0.08 * bob) * fwd_arm_sign, ry=0.14)
-                core.set_arm_space_rot(farm_l, rx=(0.88 + 0.08 * bob) * fwd_arm_sign)
-                core.set_arm_space_rot(uarm_r, rx=(0.42 - 0.06 * bob) * fwd_arm_sign, ry=-0.14)
-                core.set_arm_space_rot(farm_r, rx=(0.95 - 0.06 * bob) * fwd_arm_sign)
-
+                    _ep04_set_arm_space_rot(spine3, rx=0.03 * bob * up_sign, ry=0.05 * bob)
+                _ep04_set_arm_space_rot(uarm_l, rx=(0.48 + 0.08 * bob) * fwd_arm_sign, ry=0.14)
+                _ep04_set_arm_space_rot(farm_l, rx=(0.88 + 0.08 * bob) * fwd_arm_sign)
+                _ep04_set_arm_space_rot(uarm_r, rx=(0.42 - 0.06 * bob) * fwd_arm_sign, ry=-0.14)
+                _ep04_set_arm_space_rot(farm_r, rx=(0.95 - 0.06 * bob) * fwd_arm_sign)
             elif style == "box_jab":
                 if spine2:
-                    core.set_arm_space_rot(spine2, rx=0.0, rz=-0.26 * punch + 0.12)
+                    _ep04_set_arm_space_rot(spine2, rx=0.0, rz=-0.26 * punch + 0.12)
                 if spine3:
-                    core.set_arm_space_rot(spine3, rx=0.0, rz=-0.18 * punch)
-                # Crisp left jab snaps forward while right glove guards chin!
-                core.set_arm_space_rot(uarm_l, rx=(0.55 + 0.72 * punch) * fwd_arm_sign, ry=0.08)
-                core.set_arm_space_rot(farm_l, rx=(0.85 - 0.72 * punch) * fwd_arm_sign)
-                core.set_arm_space_rot(uarm_r, rx=0.45 * fwd_arm_sign, ry=-0.15)
-                core.set_arm_space_rot(farm_r, rx=0.98 * fwd_arm_sign)
-
+                    _ep04_set_arm_space_rot(spine3, rx=0.0, rz=-0.18 * punch)
+                _ep04_set_arm_space_rot(uarm_l, rx=(0.55 + 0.72 * punch) * fwd_arm_sign, ry=0.08)
+                _ep04_set_arm_space_rot(farm_l, rx=(0.85 - 0.72 * punch) * fwd_arm_sign)
+                _ep04_set_arm_space_rot(uarm_r, rx=0.45 * fwd_arm_sign, ry=-0.15)
+                _ep04_set_arm_space_rot(farm_r, rx=0.98 * fwd_arm_sign)
             elif style == "box_hook":
                 if spine2:
-                    core.set_arm_space_rot(spine2, rx=0.0, rz=0.34 * punch - 0.10)
+                    _ep04_set_arm_space_rot(spine2, rx=0.0, rz=0.34 * punch - 0.10)
                 if spine3:
-                    core.set_arm_space_rot(spine3, rx=0.0, rz=0.22 * punch)
-                # Heavy right cross/hook follow-through while left glove stays up!
-                core.set_arm_space_rot(uarm_l, rx=0.45 * fwd_arm_sign, ry=0.15)
-                core.set_arm_space_rot(farm_l, rx=0.95 * fwd_arm_sign)
-                core.set_arm_space_rot(uarm_r, rx=(0.52 + 0.78 * punch) * fwd_arm_sign, ry=-0.10, rz=0.22 * punch)
-                core.set_arm_space_rot(farm_r, rx=(0.88 - 0.65 * punch) * fwd_arm_sign)
-
+                    _ep04_set_arm_space_rot(spine3, rx=0.0, rz=0.22 * punch)
+                _ep04_set_arm_space_rot(uarm_l, rx=0.45 * fwd_arm_sign, ry=0.15)
+                _ep04_set_arm_space_rot(farm_l, rx=0.95 * fwd_arm_sign)
+                _ep04_set_arm_space_rot(uarm_r, rx=(0.52 + 0.78 * punch) * fwd_arm_sign, ry=-0.10, rz=0.22 * punch)
+                _ep04_set_arm_space_rot(farm_r, rx=(0.88 - 0.65 * punch) * fwd_arm_sign)
             elif style == "box_stagger":
                 if spine2:
-                    core.set_arm_space_rot(spine2, rx=-0.20 * up_sign, rz=-0.14 * bob)
+                    _ep04_set_arm_space_rot(spine2, rx=-0.20 * up_sign, rz=-0.14 * bob)
                 if spine3:
-                    core.set_arm_space_rot(spine3, rx=-0.14 * up_sign, ry=0.08 * bob)
-                core.set_arm_space_rot(uarm_l, rx=0.25 * fwd_arm_sign, ry=0.28)
-                core.set_arm_space_rot(farm_l, rx=0.45 * fwd_arm_sign)
-                core.set_arm_space_rot(uarm_r, rx=0.22 * fwd_arm_sign, ry=-0.28)
-                core.set_arm_space_rot(farm_r, rx=0.42 * fwd_arm_sign)
-
+                    _ep04_set_arm_space_rot(spine3, rx=-0.14 * up_sign, ry=0.08 * bob)
+                _ep04_set_arm_space_rot(uarm_l, rx=0.25 * fwd_arm_sign, ry=0.28)
+                _ep04_set_arm_space_rot(farm_l, rx=0.45 * fwd_arm_sign)
+                _ep04_set_arm_space_rot(uarm_r, rx=0.22 * fwd_arm_sign, ry=-0.28)
+                _ep04_set_arm_space_rot(farm_r, rx=0.42 * fwd_arm_sign)
             elif style == "box_victory":
                 if spine2:
-                    core.set_arm_space_rot(spine2, rx=0.06 * up_sign, rz=0.06 * bob)
+                    _ep04_set_arm_space_rot(spine2, rx=0.06 * up_sign, rz=0.06 * bob)
                 if spine3:
-                    core.set_arm_space_rot(spine3, rx=0.05 * up_sign)
-                # Both gloved fists thrust triumphantly overhead!
-                core.set_arm_space_rot(uarm_l, rx=(2.25 + 0.14 * bob) * fwd_arm_sign, ry=0.22)
-                core.set_arm_space_rot(farm_l, rx=0.15 * fwd_arm_sign)
-                core.set_arm_space_rot(uarm_r, rx=(2.25 - 0.14 * bob) * fwd_arm_sign, ry=-0.22)
-                core.set_arm_space_rot(farm_r, rx=0.15 * fwd_arm_sign)
+                    _ep04_set_arm_space_rot(spine3, rx=0.05 * up_sign)
+                _ep04_set_arm_space_rot(uarm_l, rx=(2.25 + 0.14 * bob) * fwd_arm_sign, ry=0.22)
+                _ep04_set_arm_space_rot(farm_l, rx=0.15 * fwd_arm_sign)
+                _ep04_set_arm_space_rot(uarm_r, rx=(2.25 - 0.14 * bob) * fwd_arm_sign, ry=-0.22)
+                _ep04_set_arm_space_rot(farm_r, rx=0.15 * fwd_arm_sign)
 
             for pb in (uarm_l, farm_l, uarm_r, farm_r, spine2, spine3):
                 if pb is not None:
@@ -1496,7 +1482,6 @@ def build_set_ep04_live_central_park(assets_dir: Path, repo_dir: Path, total_fra
         (1, "skeptical"), (355, "smug"), (705, "laugh"), (930, "sparkle_joy"),
     ], role_tag="Nina")
 
-    # Hero stands on park plaza -> warm-up footwork drill -> shadow-box -> exits park with Nina
     h0 = (cx - 1.2, cy, z)
     h1 = (cx + 2.4, cy + 0.5, z)
     h2 = (cx + 5.0, cy + 0.8, z)
@@ -1506,19 +1491,19 @@ def build_set_ep04_live_central_park(assets_dir: Path, repo_dir: Path, total_fra
     n3 = (cx + 6.2, cy - 0.8, z)
 
     core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
-        {"f0": 1,    "f1": 459,  "p0": h0, "p1": h0, "mode": "react_shock",  "yaw_override": -math.pi * 0.5},
+        {"f0": 1,    "f1": 459,  "p0": h0, "p1": h0, "mode": "react_shock",    "yaw_override": -math.pi * 0.5},
         {"f0": 460,  "f1": 580,  "p0": h0, "p1": h1, "mode": "walk"},
         {"f0": 581,  "f1": 1049, "p0": h1, "p1": h1, "mode": "listen_engaged", "yaw_override": -math.pi * 0.5},
         {"f0": 1050, "f1": 1155, "p0": h1, "p1": h2, "mode": "walk"},
-        {"f0": 1156, "f1": 1260, "p0": h2, "p1": h2, "mode": "idle_relaxed", "yaw_override": -math.pi * 0.4},
+        {"f0": 1156, "f1": 1260, "p0": h2, "p1": h2, "mode": "idle_relaxed",   "yaw_override": -math.pi * 0.4},
     ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.02, 0.0), (140, 0.10, -0.08), (250, 0.08, -0.14), (820, 0.05, 0.0), (1260, 0.04, 0.0)])
     apply_boxing_bout_overlay(sc, hero, [(588, 695, "box_guard")], phase_frames=0)
 
     core.animate_character_natural_18fps(sc, nina, ual, total_frames, [
         {"f0": 1,    "f1": 84,   "p0": n0, "p1": n1, "mode": "walk"},
-        {"f0": 85,   "f1": 465,  "p0": n1, "p1": n1, "mode": "talk_casual", "yaw_override": math.pi * 0.5},
+        {"f0": 85,   "f1": 465,  "p0": n1, "p1": n1, "mode": "talk_casual",  "yaw_override": math.pi * 0.5},
         {"f0": 466,  "f1": 586,  "p0": n1, "p1": n2, "mode": "walk"},
-        {"f0": 587,  "f1": 1055, "p0": n2, "p1": n2, "mode": "talk_casual", "yaw_override": math.pi * 0.35},
+        {"f0": 587,  "f1": 1055, "p0": n2, "p1": n2, "mode": "talk_casual",  "yaw_override": math.pi * 0.35},
         {"f0": 1056, "f1": 1162, "p0": n2, "p1": n3, "mode": "walk"},
         {"f0": 1163, "f1": 1260, "p0": n3, "p1": n3, "mode": "idle_relaxed", "yaw_override": -math.pi * 0.3},
     ], phase_frames=6, cadence_mult=0.94, head_keys=[(1, 0.02, 0.0), (355, 0.08, 0.06), (705, 0.06, -0.06), (1260, 0.04, 0.0)])
@@ -1551,15 +1536,12 @@ def build_set_ep04_live_waterfront_pier(assets_dir: Path, repo_dir: Path, total_
     sc = bpy.context.scene
     cx, cy, z = st["cx"], st["cy"], st["cz"]
     out_dx, out_dy = st["out_dir"]
-    # Tangent vector along seawall promenade
     tan_x, tan_y = -out_dy, out_dx
-    # Camera side is slightly inland/harbor-clear looking toward ocean bay & skyline
     in_x, in_y = -out_dx, -out_dy
 
     def pt_wf(t_along: float, t_in: float = 0.0) -> tuple:
         return (round(cx + tan_x * t_along + in_x * t_in, 3), round(cy + tan_y * t_along + in_y * t_in, 3), z)
 
-    # Animate 2 cruising waterfront cars slightly inland along perimeter road
     cars = st["cars"]
     car_yaw_fwd = math.atan2(-tan_x, tan_y)
     car_yaw_rev = math.atan2(tan_x, -tan_y)
@@ -1620,11 +1602,11 @@ def build_set_ep04_live_waterfront_pier(assets_dir: Path, repo_dir: Path, total_
     ], phase_frames=12, cadence_mult=1.05, head_keys=[(1, 0.02, 0.0), (360, 0.08, 0.12), (935, 0.02, 0.0), (1260, 0.02, 0.0)])
 
     core.animate_character_natural_18fps(sc, elena, ual, total_frames, [
-        {"f0": 1,    "f1": 125,  "p0": pt_wf(10.2, 1.3), "p1": pt_wf(10.2, 1.3), "mode": "idle_relaxed", "yaw_override": yaw_neg},
+        {"f0": 1,    "f1": 125,  "p0": pt_wf(10.2, 1.3), "p1": pt_wf(10.2, 1.3), "mode": "idle_relaxed",   "yaw_override": yaw_neg},
         {"f0": 126,  "f1": 244,  "p0": pt_wf(10.2, 1.3), "p1": pt_wf( 2.8, 1.3), "mode": "walk"},
         {"f0": 245,  "f1": 938,  "p0": pt_wf( 2.8, 1.3), "p1": pt_wf( 2.8, 1.3), "mode": "listen_engaged", "yaw_override": yaw_neg + 0.18},
         {"f0": 939,  "f1": 1068, "p0": pt_wf( 2.8, 1.3), "p1": pt_wf(10.4, 1.3), "mode": "walk"},
-        {"f0": 1069, "f1": 1260, "p0": pt_wf(10.4, 1.3), "p1": pt_wf(10.4, 1.3), "mode": "idle_relaxed", "yaw_override": yaw_pos},
+        {"f0": 1069, "f1": 1260, "p0": pt_wf(10.4, 1.3), "p1": pt_wf(10.4, 1.3), "mode": "idle_relaxed",   "yaw_override": yaw_pos},
     ], phase_frames=4, cadence_mult=0.96, head_keys=[(1, 0.02, 0.0), (585, 0.06, -0.08), (1260, 0.02, 0.0)])
 
     ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
@@ -1632,7 +1614,6 @@ def build_set_ep04_live_waterfront_pier(assets_dir: Path, repo_dir: Path, total_
         p = pt_wf(ta, ti)
         return [p[0], p[1], round(z + dz, 3)]
 
-    # Place cameras inland looking outward so ocean bay & hills frame every shot cleanly!
     shots = [
         {"name": "w01_bay_establish",  "start": 1,    "end": 120,  "lens": 22.0, "loc_start": cam_wf(-8.0, 8.5, 5.2),  "loc_end": cam_wf(-3.5, 5.5, 2.2),  "tgt_start": cam_wf(-4.0, -3.0, 1.4), "tgt_end": cam_wf(-2.0, 0.4, 1.3)},
         {"name": "w02_rival_approach", "start": 121,  "end": 240,  "lens": 28.0, "loc_start": cam_wf( 6.5, 5.2, 1.60), "loc_end": cam_wf( 2.0, 5.0, 1.55), "tgt_start": cam_wf( 7.0, 0.4, 1.32), "tgt_end": cam_wf( 1.8, 0.4, 1.32)},
@@ -1643,7 +1624,7 @@ def build_set_ep04_live_waterfront_pier(assets_dir: Path, repo_dir: Path, total_
         {"name": "w07_nina_coach",     "start": 691,  "end": 805,  "lens": 46.0, "loc_start": cam_wf(-0.9, 3.0, 1.48), "loc_end": cam_wf(-1.1, 2.8, 1.48), "tgt_start": cam_wf(-2.8, 1.3, 1.46), "tgt_end": cam_wf(-2.8, 1.3, 1.46)},
         {"name": "w08_standoff_push",  "start": 806,  "end": 925,  "lens": 28.0, "loc_start": cam_wf( 0.0, 6.2, 1.42), "loc_end": cam_wf( 0.0, 4.4, 1.48), "tgt_start": cam_wf( 0.0, 0.4, 1.36), "tgt_end": cam_wf( 0.0, 0.4, 1.42)},
         {"name": "w09_rivals_exit",    "start": 926,  "end": 1045, "lens": 30.0, "loc_start": cam_wf( 3.0, 5.2, 1.52), "loc_end": cam_wf( 7.8, 5.2, 1.52), "tgt_start": cam_wf( 2.5, 0.5, 1.32), "tgt_end": cam_wf( 8.2, 0.5, 1.32)},
-        {"name": "w10_duo_follow",     "start": 1046, "end": 1155, "lens": 32.0, "loc_start": cam_wf(-0.2, 4.8, 1.48), "loc_end": cam_wf( 3.2, 4.8, 1.48), "tgt_start": cam_wf(-1.8, 0.6, 1.32), "tgt_end": [pt_wf(2.5, 0.6)[0], pt_wf(2.5, 0.6)[1], round(z + 1.32, 3)]},
+        {"name": "w10_duo_follow",     "start": 1046, "end": 1155, "lens": 32.0, "loc_start": cam_wf(-0.2, 4.8, 1.48), "loc_end": cam_wf( 3.2, 4.8, 1.48), "tgt_start": cam_wf(-1.8, 0.6, 1.32), "tgt_end": cam_wf( 2.5, 0.6, 1.32)},
         {"name": "w11_waterfront_out", "start": 1156, "end": 1260, "lens": 22.0, "loc_start": cam_wf( 3.5, 5.5, 3.0),  "loc_end": cam_wf( 2.0, 11.5, 8.2), "tgt_start": cam_wf( 3.8, -4.0, 1.8), "tgt_end": cam_wf( 2.0, -12.0, 2.2)},
     ]
     dyn = hero["meshes"] + [hero["arm"]] + nina["meshes"] + [nina["arm"]] + viktor["meshes"] + [viktor["arm"]] + elena["meshes"] + [elena["arm"]] + cars
@@ -1659,8 +1640,8 @@ def build_set_ep04_live_uptown_towers(assets_dir: Path, repo_dir: Path, total_fr
     st = _open_city_and_probe_district(assets_dir / "stryga_atp_city_master_v8_studio.blend", "uptown", keep_cars_count=3)
     sc = bpy.context.scene
     cx, cy, z = st["cx"], st["cy"], st["cz"]
-    ldx, ldy = st["look_dir"]  # unit vector pointing toward tallest glass skyscrapers!
-    rx, ry = ldy, -ldx         # right-hand perpendicular
+    ldx, ldy = st["look_dir"]
+    rx, ry = ldy, -ldx
 
     def pt_up(t_fwd: float, t_rt: float = 0.0) -> tuple:
         return (round(cx + ldx * t_fwd + rx * t_rt, 3), round(cy + ldy * t_fwd + ry * t_rt, 3), z)
@@ -1767,8 +1748,6 @@ def build_set_ep04_live_boxing_arena(assets_dir: Path, repo_dir: Path, total_fra
         (1, "neutral"), (520, "skeptical"), (840, "shock"), (1165, "sparkle_joy"), (1225, "laugh"),
     ], role_tag="Elena")
 
-    # Hero (West corner -> center) vs Viktor (East corner -> center) squarely on mat_z!
-    # Nina & Elena stand cleanly OUTSIDE the 6.4m ring apron on plaza_z!
     core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
         {"f0": 1,    "f1": 134,  "p0": (cx - 2.1, cy, mat_z), "p1": (cx - 2.1, cy, mat_z), "mode": "idle_relaxed", "yaw_override": -math.pi * 0.5},
         {"f0": 135,  "f1": 195,  "p0": (cx - 2.1, cy, mat_z), "p1": (cx - 0.85, cy, mat_z), "mode": "walk"},
@@ -1777,15 +1756,9 @@ def build_set_ep04_live_boxing_arena(assets_dir: Path, repo_dir: Path, total_fra
         {"f0": 796,  "f1": 1530, "p0": (cx - 0.45, cy, mat_z), "p1": (cx - 0.45, cy, mat_z), "mode": "idle_relaxed", "yaw_override": -math.pi * 0.5},
     ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.04, 0.0), (570, 0.14, 0.18), (765, 0.04, 0.0), (1290, 0.14, 0.0), (1530, 0.10, 0.0)])
     apply_boxing_bout_overlay(sc, hero, [
-        (200, 568, "box_guard"),
-        (569, 635, "box_stagger"),
-        (636, 764, "box_guard"),
-        (765, 835, "box_jab"),
-        (836, 900, "box_hook"),
-        (901, 1029, "box_guard"),
-        (1030, 1120, "box_hook"),
-        (1121, 1289, "box_guard"),
-        (1290, 1530, "box_victory"),
+        (200, 568, "box_guard"), (569, 635, "box_stagger"), (636, 764, "box_guard"),
+        (765, 835, "box_jab"), (836, 900, "box_hook"), (901, 1029, "box_guard"),
+        (1030, 1120, "box_hook"), (1121, 1289, "box_guard"), (1290, 1530, "box_victory"),
     ], phase_frames=0)
 
     core.animate_character_natural_18fps(sc, viktor, ual, total_frames, [
@@ -1796,11 +1769,8 @@ def build_set_ep04_live_boxing_arena(assets_dir: Path, repo_dir: Path, total_fra
         {"f0": 871,  "f1": 1530, "p0": (cx + 1.45, cy, mat_z), "p1": (cx + 1.45, cy, mat_z), "mode": "idle_relaxed", "yaw_override": math.pi * 0.5},
     ], phase_frames=9, cadence_mult=1.04, head_keys=[(1, 0.04, 0.0), (835, 0.16, -0.20), (1130, 0.04, 0.0), (1530, 0.04, 0.0)])
     apply_boxing_bout_overlay(sc, viktor, [
-        (210, 498, "box_guard"),
-        (499, 635, "box_hook"),
-        (636, 829, "box_guard"),
-        (830, 965, "box_stagger"),
-        (966, 1118, "box_guard"),
+        (210, 498, "box_guard"), (499, 635, "box_hook"), (636, 829, "box_guard"),
+        (830, 965, "box_stagger"), (966, 1118, "box_guard"),
     ], phase_frames=9)
 
     core.animate_character_natural_18fps(sc, nina, ual, total_frames, [
@@ -1850,6 +1820,10 @@ def main():
         "ep03_alley_and_street": build_set_ep03_alley_and_street,
         "ep03_downtown_crosswalk": build_set_ep03_downtown_crosswalk,
         "ep03_school_courts": build_set_ep03_school_courts,
+        "ep04_live_central_park": build_set_ep04_live_central_park,
+        "ep04_live_waterfront_pier": build_set_ep04_live_waterfront_pier,
+        "ep04_live_uptown_towers": build_set_ep04_live_uptown_towers,
+        "ep04_live_boxing_arena": build_set_ep04_live_boxing_arena,
     }
     info, shots, qa_pick = builders[set_cfg["kind"]](adir, rdir, total_frames)
     sc = bpy.context.scene
