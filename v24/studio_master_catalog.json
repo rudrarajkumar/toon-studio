@@ -1,0 +1,763 @@
+{
+  "version": "4.0.0-stryga-core-18fps",
+  "blender_version_locked": "4.1.1",
+  "fps_locked": 18,
+  "char_height_m": 1.74,
+  "zero_scratch_creation_policy": true,
+  "lookdev_engine": "v24/stryga_lookdev_v2.py",
+  "core_engine": "v24/stryga_studio_core.py",
+  "ual_18fps_stride_mps": {
+    "StrygaHuman_Walk_18fps": 1.15,
+    "StrygaHuman_Walk_Formal_18fps": 1.15,
+    "StrygaHuman_Jog_18fps": 2.05,
+    "StrygaHuman_Idle_18fps": 0.0,
+    "StrygaHuman_Talk_18fps": 0.0,
+    "StrygaHuman_Interact_18fps": 0.0,
+    "StrygaHuman_Sit_18fps": 0.0,
+    "StrygaHuman_Sit_Talk_18fps": 0.0,
+    "StrygaHuman_Drive_18fps": 0.0,
+    "StrygaHuman_Dance_18fps": 0.0
+  },
+  "face_engine_12fps_expressions": {
+    "male": [
+      "cringe",
+      "laugh",
+      "neutral",
+      "relieved",
+      "sad_quiet",
+      "shock",
+      "skeptical",
+      "smug",
+      "sparkle_joy",
+      "vis_a",
+      "vis_o",
+      "wide_panic"
+    ],
+    "female": [
+      "cringe",
+      "laugh",
+      "neutral",
+      "relieved",
+      "sad_quiet",
+      "shock",
+      "skeptical",
+      "smug",
+      "sparkle_joy",
+      "vis_a",
+      "vis_o",
+      "wide_panic"
+    ],
+    "gaze": [
+      "gaze_down",
+      "gaze_left",
+      "gaze_right",
+      "gaze_up"
+    ]
+  },
+  "hair_and_props_v2_slots": [
+    {
+      "slot": 0,
+      "cx": 4.5,
+      "cy": 0.021,
+      "size": [
+        0.557,
+        0.419,
+        0.355
+      ],
+      "faces": 12672
+    },
+    {
+      "slot": 1,
+      "cx": 0.0,
+      "cy": 0.031,
+      "size": [
+        0.419,
+        0.379,
+        0.265
+      ],
+      "faces": 3488
+    },
+    {
+      "slot": 2,
+      "cx": 0.9,
+      "cy": 0.031,
+      "size": [
+        0.419,
+        0.379,
+        0.265
+      ],
+      "faces": 3488
+    },
+    {
+      "slot": 3,
+      "cx": 1.8,
+      "cy": 0.031,
+      "size": [
+        0.419,
+        0.379,
+        0.265
+      ],
+      "faces": 3488
+    },
+    {
+      "slot": 4,
+      "cx": 5.4,
+      "cy": 0.031,
+      "size": [
+        0.419,
+        0.379,
+        0.265
+      ],
+      "faces": 3488
+    },
+    {
+      "slot": 5,
+      "cx": 6.3,
+      "cy": 0.031,
+      "size": [
+        0.419,
+        0.379,
+        0.265
+      ],
+      "faces": 3488
+    },
+    {
+      "slot": 6,
+      "cx": 7.2,
+      "cy": 0.031,
+      "size": [
+        0.419,
+        0.379,
+        0.265
+      ],
+      "faces": 3488
+    },
+    {
+      "slot": 7,
+      "cx": 2.7,
+      "cy": 0.043,
+      "size": [
+        0.422,
+        0.403,
+        0.337
+      ],
+      "faces": 4208
+    },
+    {
+      "slot": 8,
+      "cx": 3.6,
+      "cy": 0.051,
+      "size": [
+        0.533,
+        0.446,
+        0.604
+      ],
+      "faces": 9768
+    }
+  ],
+  "outfit_engine_v6_catalog": [
+    {
+      "file": "f_01_party_dress_suit_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": false,
+      "needs_leg_graft": true,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_02_cocktail_party_dress_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_03_lavender_hoodie_jeans_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_04_camel_trench_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": false,
+      "needs_leg_graft": true,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_05_denim_sundress_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_06_office_blouse_skirt_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_07_rose_knit_jeans_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "f_08_mint_athleisure_v6_humanrig.glb",
+      "gender": "female",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "hero_main_v6_humanrig.glb",
+      "gender": "hero",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_01_dress_suit_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": false,
+      "needs_leg_graft": true,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_02_grey_allstar_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_03_bomber_chinos_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_04_denim_trucker_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_05_oxford_smart_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_06_knit_winter_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_07_athletic_track_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    },
+    {
+      "file": "m_08_casual_polo_v6_humanrig.glb",
+      "gender": "male",
+      "has_full_legs": true,
+      "needs_leg_graft": false,
+      "has_stray_icosphere_purged_by_core": true
+    }
+  ],
+  "locked_3d_sets": {
+    "stryga_atp_city_master_v8_studio.blend": {
+      "release": "library-v1",
+      "kind": "exterior_city",
+      "main_ave_road_z": 0.06,
+      "west_sidewalk_x": [
+        -10.6,
+        -7.9
+      ],
+      "west_sidewalk_z": 0.18,
+      "east_sidewalk_x": [
+        7.9,
+        10.6
+      ],
+      "east_sidewalk_z": 0.18,
+      "bridge_pillar_avoid_y": [
+        38.0,
+        56.0
+      ]
+    },
+    "hero_apartment_p2_closeup.glb": {
+      "release": "library-v1",
+      "kind": "interior_apartment_and_cafe_alley",
+      "meshes": 355,
+      "has_built_in_ink_outlines": true,
+      "aabb_x": [
+        -31.64,
+        -9.88
+      ],
+      "aabb_y": [
+        -40.25,
+        -15.75
+      ],
+      "aabb_z": [
+        -0.06,
+        11.07
+      ],
+      "landmarks": {
+        "Bed_AlarmClock": {
+          "ctr": [
+            -18.7,
+            -17.85,
+            4.32
+          ],
+          "top_z": 4.52
+        },
+        "Bed_AlarmClock_Ink": {
+          "ctr": [
+            -18.7,
+            -17.85,
+            4.31
+          ],
+          "top_z": 4.53
+        },
+        "Bed_BeltPlate": {
+          "ctr": [
+            -15.3,
+            -24.33,
+            5.48
+          ],
+          "top_z": 5.8
+        },
+        "Bed_BeltPlate_Ink": {
+          "ctr": [
+            -15.3,
+            -24.33,
+            5.47
+          ],
+          "top_z": 5.81
+        },
+        "Bed_BullseyeRug": {
+          "ctr": [
+            -17.5,
+            -20.9,
+            3.68
+          ],
+          "top_z": 3.71
+        },
+        "Bed_BullseyeRug_Ink": {
+          "ctr": [
+            -17.5,
+            -20.9,
+            3.67
+          ],
+          "top_z": 3.72
+        },
+        "Bed_ChairBack": {
+          "ctr": [
+            -15.75,
+            -18.87,
+            4.16
+          ],
+          "top_z": 4.84
+        },
+        "Bed_ChairBack_Ink": {
+          "ctr": [
+            -15.75,
+            -18.87,
+            4.15
+          ],
+          "top_z": 4.85
+        },
+        "Bed_ChairSeat": {
+          "ctr": [
+            -15.75,
+            -18.63,
+            4.11
+          ],
+          "top_z": 4.17
+        },
+        "Bed_ChairSeat_Ink": {
+          "ctr": [
+            -15.75,
+            -18.63,
+            4.1
+          ],
+          "top_z": 4.18
+        },
+        "Bed_ChampBelt": {
+          "ctr": [
+            -15.3,
+            -24.42,
+            5.5
+          ],
+          "top_z": 5.78
+        },
+        "Bed_ChampBelt_Ink": {
+          "ctr": [
+            -15.3,
+            -24.42,
+            5.49
+          ],
+          "top_z": 5.79
+        },
+        "Bed_ChLeg_-2_-2": {
+          "ctr": [
+            -15.97,
+            -18.83,
+            3.68
+          ],
+          "top_z": 4.14
+        },
+        "Bed_ChLeg_-2_2": {
+          "ctr": [
+            -15.97,
+            -18.43,
+            3.68
+          ],
+          "top_z": 4.14
+        },
+        "Bed_ChLeg_2_-2": {
+          "ctr": [
+            -15.53,
+            -18.83,
+            3.68
+          ],
+          "top_z": 4.14
+        },
+        "Bed_ChLeg_2_2": {
+          "ctr": [
+            -15.53,
+            -18.43,
+            3.68
+          ],
+          "top_z": 4.14
+        },
+        "Bed_CornerPlant": {
+          "ctr": [
+            -13.4,
+            -24.1,
+            3.68
+          ],
+          "top_z": 4.98
+        },
+        "Bed_DeskDrawer": {
+          "ctr": [
+            -15.08,
+            -17.95,
+            3.81
+          ],
+          "top_z": 4.39
+        }
+      }
+    },
+    "hero_house_v2.glb": {
+      "release": "library-v1",
+      "kind": "interior_2story_house_and_yard",
+      "meshes": 203,
+      "has_built_in_ink_outlines": false,
+      "aabb_x": [
+        -70.96,
+        -50.0
+      ],
+      "aabb_y": [
+        -54.3,
+        -34.38
+      ],
+      "aabb_z": [
+        -0.06,
+        8.93
+      ],
+      "landmarks": {
+        "HH_Bed_DeskLeg_-6": {
+          "ctr": [
+            -61.79,
+            -40.75,
+            3.37
+          ],
+          "top_z": 4.11
+        },
+        "HH_Bed_DeskLeg_6": {
+          "ctr": [
+            -60.51,
+            -40.75,
+            3.37
+          ],
+          "top_z": 4.11
+        },
+        "HH_Bed_DeskTop": {
+          "ctr": [
+            -61.15,
+            -40.75,
+            4.09
+          ],
+          "top_z": 4.14
+        },
+        "HH_Bed_Keyboard": {
+          "ctr": [
+            -61.15,
+            -40.82,
+            4.14
+          ],
+          "top_z": 4.17
+        },
+        "HH_Bed_PCMonitor": {
+          "ctr": [
+            -61.15,
+            -40.55,
+            4.24
+          ],
+          "top_z": 4.62
+        },
+        "HH_Bed_PCScreen": {
+          "ctr": [
+            -61.15,
+            -40.58,
+            4.26
+          ],
+          "top_z": 4.6
+        },
+        "HH_Bed_PCStand": {
+          "ctr": [
+            -61.15,
+            -40.54,
+            4.14
+          ],
+          "top_z": 4.3
+        },
+        "HH_Couch_L_-634_-455": {
+          "ctr": [
+            -63.4,
+            -45.5,
+            0.2
+          ],
+          "top_z": 1.06
+        },
+        "HH_Fridge_-547_-444": {
+          "ctr": [
+            -54.7,
+            -44.4,
+            0.2
+          ],
+          "top_z": 2.08
+        },
+        "HH_GuestBed_-556_-425": {
+          "ctr": [
+            -55.6,
+            -42.5,
+            3.37
+          ],
+          "top_z": 4.25
+        },
+        "HH_HeroBed_-642_-436": {
+          "ctr": [
+            -64.2,
+            -43.6,
+            3.37
+          ],
+          "top_z": 4.29
+        },
+        "HH_HeroRug_-626_-428": {
+          "ctr": [
+            -62.6,
+            -42.8,
+            3.37
+          ],
+          "top_z": 3.41
+        },
+        "HH_Rug_Liv_-633_-438": {
+          "ctr": [
+            -63.3,
+            -43.8,
+            0.2
+          ],
+          "top_z": 0.24
+        },
+        "HH_StudyCouch_-634_-490": {
+          "ctr": [
+            -63.4,
+            -49.0,
+            3.37
+          ],
+          "top_z": 4.21
+        }
+      }
+    },
+    "school_campus_p3_closeup.glb": {
+      "release": "library-v1",
+      "kind": "school_courtyard_and_classroom",
+      "meshes": 431,
+      "has_built_in_ink_outlines": true,
+      "aabb_x": [
+        12.21,
+        56.54
+      ],
+      "aabb_y": [
+        -40.54,
+        -15.46
+      ],
+      "aabb_z": [
+        -0.04,
+        8.21
+      ],
+      "landmarks": {
+        "Cls_Chalkboard": {
+          "ctr": [
+            40.6,
+            -35.5,
+            1.26
+          ],
+          "top_z": 2.62
+        },
+        "Cls_WallClock": {
+          "ctr": [
+            40.62,
+            -35.5,
+            2.74
+          ],
+          "top_z": 3.42
+        },
+        "Cls_WallClock_Ink": {
+          "ctr": [
+            40.62,
+            -35.5,
+            2.73
+          ],
+          "top_z": 3.43
+        },
+        "Nurse_BedFrame": {
+          "ctr": [
+            16.0,
+            -37.8,
+            0.41
+          ],
+          "top_z": 0.83
+        },
+        "Nurse_BedFrame_Ink": {
+          "ctr": [
+            16.0,
+            -37.8,
+            0.4
+          ],
+          "top_z": 0.84
+        },
+        "Nurse_BedMatt": {
+          "ctr": [
+            16.0,
+            -37.8,
+            0.78
+          ],
+          "top_z": 1.02
+        },
+        "Nurse_BedMatt_Ink": {
+          "ctr": [
+            16.0,
+            -37.8,
+            0.77
+          ],
+          "top_z": 1.03
+        },
+        "Yard_TargetCircle": {
+          "ctr": [
+            27.5,
+            -21.8,
+            0.16
+          ],
+          "top_z": 0.19
+        },
+        "Yard_TargetCircle_Ink": {
+          "ctr": [
+            27.5,
+            -21.8,
+            0.15
+          ],
+          "top_z": 0.2
+        }
+      }
+    },
+    "school_playground_v1.glb": {
+      "release": "library-v1",
+      "kind": "school_playground_exterior",
+      "meshes": 285,
+      "has_built_in_ink_outlines": false,
+      "aabb_x": [
+        64.0,
+        148.0
+      ],
+      "aabb_y": [
+        -67.5,
+        -33.5
+      ],
+      "aabb_z": [
+        -0.03,
+        15.4
+      ],
+      "landmarks": {
+        "Sch_Chalkboard": {
+          "ctr": [
+            67.22,
+            -42.5,
+            1.17
+          ],
+          "top_z": 2.53
+        },
+        "Sch_ClockFace": {
+          "ctr": [
+            84.0,
+            -37.95,
+            12.75
+          ],
+          "top_z": 14.85
+        },
+        "Sch_ClockHandH": {
+          "ctr": [
+            84.0,
+            -37.86,
+            13.78
+          ],
+          "top_z": 14.32
+        },
+        "Sch_ClockHandM": {
+          "ctr": [
+            84.28,
+            -37.86,
+            13.77
+          ],
+          "top_z": 13.84
+        },
+        "Sch_ClockTower": {
+          "ctr": [
+            84.0,
+            -39.8,
+            11.0
+          ],
+          "top_z": 15.4
+        }
+      }
+    }
+  },
+  "assets_v1_packs": [
+    "kaykit_furniture_bits.zip (212 furniture models)",
+    "kenney_furniture_kit.zip (420 furniture models)",
+    "kenney_car_kit.zip",
+    "kenney_food_kit.zip",
+    "kenney_nature_kit.zip",
+    "kenney_city_commercial.zip",
+    "kenney_city_suburban.zip",
+    "kenney_city_industrial.zip",
+    "kenney_city_roads.zip",
+    "luck0_story_props_v1.zip (crane, pigeon, soccer_ball, vehicles, umbrella)",
+    "cartoon_boxing_ring.zip",
+    "polyhaven_skies_v1.zip",
+    "quaternius_ual_core_v1.zip"
+  ]
+}
