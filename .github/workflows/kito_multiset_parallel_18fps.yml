@@ -1,10 +1,6 @@
 name: Free CPU - KITO Multi-Set 18 FPS Studio Pipeline (20 Parallel Runners | INR 0.00)
 
 on:
-  push:
-    branches: ["main"]
-    paths:
-      - "v24/episodes/*.json"
   workflow_dispatch:
     inputs:
       episode_json:
