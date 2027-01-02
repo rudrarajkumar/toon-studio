@@ -354,7 +354,7 @@ def parse_ci_traceback(repo_dir: Path, log_text: str) -> tuple[str | None, int, 
     target_rel, target_line = None, 1
     for raw_f, ln in matches:
         norm = raw_f.replace("\\", "/")
-        for prefix in ("/__w/toon-studio/toon-studio/", str(repo_dir) + "/"):
+        for prefix in ("/__w/toon-studio/toon-studio/", "/home/runner/work/toon-studio/toon-studio/", str(repo_dir) + "/"):
             if norm.startswith(prefix):
                 norm = norm[len(prefix):]
         if (repo_dir / norm).exists():
