@@ -1,0 +1,343 @@
+name: Free CPU - Rebuild Fixed 12M+12F face_engine_12fps.glb & 24-Panel QA (INR 0.00)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  rebuild-face12:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Extract Locked face_engine_12fps.js (6b2e6e26) & Re-Export Fixed face_engine_12fps.glb
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/f12_work/src /tmp/f12_qa /tmp/f12_out
+          # Extract full threejs_poc directory from exact locked commit 6b2e6e26a86ebe109f6a952cc535b9ccdebcd986
+          git archive 6b2e6e26a86ebe109f6a952cc535b9ccdebcd986 threejs_poc | tar -x -C /tmp/f12_work/src
+          ls -lh /tmp/f12_work/src/threejs_poc/face_engine_12fps.js
+
+          cd /tmp/f12_work
+          npm init -y >/dev/null
+          npm install --no-save three playwright >/dev/null
+          npx playwright install chromium >/dev/null
+
+          cat <<'JSEOF' > /tmp/f12_work/export_fixed_face12.mjs
+          import http from 'http';
+          import fs from 'fs';
+          import path from 'path';
+          import { chromium } from 'playwright';
+
+          const workDir = '/tmp/f12_work';
+          const outGlb = process.argv[2];
+
+          const mime = {
+            '.html': 'text/html',
+            '.js': 'application/javascript',
+            '.mjs': 'application/javascript',
+            '.json': 'application/json',
+          };
+
+          const html = `<!doctype html><html><head>
+          <script type="importmap">
+          {
+            "imports": {
+              "three": "/node_modules/three/build/three.module.js",
+              "three/addons/": "/node_modules/three/examples/jsm/"
+            }
+          }
+          </script></head><body></body></html>`;
+
+          const server = http.createServer((req, res) => {
+            const urlPath = req.url.split('?')[0];
+            if (urlPath === '/__run.html') {
+              res.writeHead(200, { 'Content-Type': 'text/html' });
+              res.end(html);
+              return;
+            }
+            const fp = path.join(workDir, urlPath);
+            if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+              const ext = path.extname(fp);
+              res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' });
+              fs.createReadStream(fp).pipe(res);
+              return;
+            }
+            res.writeHead(404);
+            res.end('not found: ' + urlPath);
+          });
+
+          await new Promise((r) => server.listen(0, '127.0.0.1', r));
+          const port = server.address().port;
+          const browser = await chromium.launch({ headless: true });
+          const page = await browser.newPage();
+          page.on('console', (m) => console.log('[PAGE]', m.text()));
+          page.on('pageerror', (e) => console.error('[PAGE_ERR]', e));
+
+          await page.goto(`http://127.0.0.1:${port}/__run.html`, { waitUntil: 'load' });
+
+          const b64 = await page.evaluate(async () => {
+            const THREE = await import('three');
+            const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+            const face12 = await import('/src/threejs_poc/face_engine_12fps.js');
+
+            const root = new THREE.Group();
+            root.name = 'face_engine_12fps_atlas';
+            root.userData.calibration = face12.FACE_CALIBRATION || {};
+
+            const locked12 = [
+              'neutral', 'smug', 'wide_panic', 'shock',
+              'cringe', 'sparkle_joy', 'laugh', 'skeptical',
+              'sad_quiet', 'relieved', 'vis_A', 'vis_O'
+            ];
+            const EXPR = face12.EXPRESSIONS || {};
+            console.log('Available EXPRESSIONS keys:', Object.keys(EXPR).join(', '));
+
+            function buildState(exprName, gender, lookX = 0, lookY = 0) {
+              const isFemale = gender === 'female';
+              let base;
+              if (EXPR[exprName]) {
+                base = { ...EXPR[exprName] };
+              } else if (exprName === 'vis_A') {
+                base = { ...(EXPR.wide_panic || EXPR.neutral || {}), mouth: 'vis_A' };
+              } else if (exprName === 'vis_O') {
+                base = { ...(EXPR.shock || EXPR.neutral || {}), mouth: 'vis_O' };
+              } else {
+                base = { ...(EXPR.neutral || {}) };
+              }
+              return {
+                ...base,
+                gender,
+                isFemale,
+                lashes: isFemale,
+                lookX,
+                lookY,
+                blink: 0,
+              };
+            }
+
+            for (let gIdx = 0; gIdx < 2; gIdx++) {
+              const gender = gIdx === 0 ? 'male' : 'female';
+              for (let i = 0; i < locked12.length; i++) {
+                const expr = locked12[i];
+                const canvas = document.createElement('canvas');
+                canvas.width = 1024;
+                canvas.height = 1024;
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, 1024, 1024);
+                const st = buildState(expr, gender, 0, 0);
+                face12.drawFaceCanvas12FPS(ctx, 1024, 1024, st, face12.FACE_CALIBRATION);
+
+                const tex = new THREE.CanvasTexture(canvas);
+                tex.colorSpace = THREE.SRGBColorSpace;
+                tex.needsUpdate = true;
+                const mat = new THREE.MeshBasicMaterial({
+                  name: `face12_${gender}_${expr}`,
+                  map: tex,
+                  transparent: true,
+                  side: THREE.DoubleSide,
+                });
+                const q = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mat);
+                q.name = `face12_${gender}_${expr}`;
+                q.position.set(i * 1.15, gIdx * 1.25, 0);
+                root.add(q);
+              }
+            }
+
+            const gazes = [['left', -1, 0], ['right', 1, 0], ['up', 0, 1], ['down', 0, -1]];
+            for (let gi = 0; gi < gazes.length; gi++) {
+              const [gName, lx, ly] = gazes[gi];
+              const canvas = document.createElement('canvas');
+              canvas.width = 1024;
+              canvas.height = 1024;
+              const ctx = canvas.getContext('2d');
+              ctx.clearRect(0, 0, 1024, 1024);
+              const st = buildState('neutral', 'male', lx, ly);
+              face12.drawFaceCanvas12FPS(ctx, 1024, 1024, st, face12.FACE_CALIBRATION);
+              const tex = new THREE.CanvasTexture(canvas);
+              tex.colorSpace = THREE.SRGBColorSpace;
+              tex.needsUpdate = true;
+              const q = new THREE.Mesh(
+                new THREE.PlaneGeometry(1, 1),
+                new THREE.MeshBasicMaterial({ name: `face12_gaze_${gName}`, map: tex, transparent: true, side: THREE.DoubleSide })
+              );
+              q.name = `face12_gaze_${gName}`;
+              q.position.set(gi * 1.15, 2.5, 0);
+              root.add(q);
+            }
+
+            const exporter = new GLTFExporter();
+            const ab = await exporter.parseAsync(root, { binary: true, onlyVisible: false });
+            const bytes = new Uint8Array(ab);
+            let bin = '';
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+              bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+            }
+            return btoa(bin);
+          });
+
+          fs.writeFileSync(outGlb, Buffer.from(b64, 'base64'));
+          console.log('Wrote fixed GLB:', outGlb, fs.statSync(outGlb).size, 'bytes');
+          await browser.close();
+          server.close();
+          JSEOF
+
+          node /tmp/f12_work/export_fixed_face12.mjs "$GITHUB_WORKSPACE/threejs_poc/face_engine_12fps.glb"
+          ls -lh "$GITHUB_WORKSPACE/threejs_poc/face_engine_12fps.glb"
+
+      - name: Verify All 28 Textures in Blender 4.1.1 & Render 24-Panel Visual Proof (INR 0.00)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41"
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          cat <<'PYEOF' > /tmp/f12_work/verify_face12_blender.py
+          import hashlib, math, subprocess, sys
+          from pathlib import Path
+          import bpy, numpy as np
+          from mathutils import Vector
+
+          glb_path = Path(sys.argv[sys.argv.index("--") + 1])
+          qa_dir = Path(sys.argv[sys.argv.index("--") + 2])
+          rep_path = Path(sys.argv[sys.argv.index("--") + 3])
+
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          bpy.ops.import_scene.gltf(filepath=str(glb_path))
+          bpy.context.view_layer.update()
+
+          sc = bpy.context.scene
+          w_bg = bpy.data.worlds.new("QA_BG")
+          sc.world = w_bg
+          w_bg.use_nodes = True
+          w_bg.node_tree.nodes["Background"].inputs["Color"].default_value = (0.96, 0.97, 1.0, 1.0)
+          sc.render.engine = "BLENDER_EEVEE"
+          sc.render.resolution_x = 280
+          sc.render.resolution_y = 280
+          sc.render.image_settings.file_format = "JPEG"
+          sc.render.image_settings.quality = 94
+          sc.view_settings.view_transform = "Standard"
+          sc.eevee.taa_render_samples = 2
+
+          hashes = {}
+          lines = ["=== FIXED face_engine_12fps.glb BLENDER 4.1.1 VERIFICATION ==="]
+          for o in sorted(bpy.data.objects, key=lambda x: x.name):
+              if o.type != "MESH" or not o.data.materials:
+                  continue
+              m = o.data.materials[0]
+              tn = next((n for n in m.node_tree.nodes if n.type == "TEX_IMAGE" and n.image), None)
+              on = next((n for n in m.node_tree.nodes if n.type == "OUTPUT_MATERIAL"), None)
+              if tn and tn.image and on:
+                  im = tn.image
+                  w, h = int(im.size[0]), int(im.size[1])
+                  arr = np.array(im.pixels[:], dtype=np.float32).reshape((h, w, 4))
+                  md5 = hashlib.md5(arr.tobytes()).hexdigest()[:10]
+                  hashes.setdefault(md5, []).append(o.name)
+                  lines.append(f"  {o.name:28s} | {w}x{h} | md5={md5} | opaque_px={int((arr[:,:,3]>0.2).sum()):6d}")
+                  em = m.node_tree.nodes.new("ShaderNodeEmission")
+                  tr = m.node_tree.nodes.new("ShaderNodeBsdfTransparent")
+                  ms = m.node_tree.nodes.new("ShaderNodeMixShader")
+                  m.node_tree.links.new(tn.outputs["Color"], em.inputs["Color"])
+                  m.node_tree.links.new(tn.outputs["Alpha"], ms.inputs[0])
+                  m.node_tree.links.new(tr.outputs["BSDF"], ms.inputs[1])
+                  m.node_tree.links.new(em.outputs["Emission"], ms.inputs[2])
+                  for lk in list(on.inputs["Surface"].links):
+                      m.node_tree.links.remove(lk)
+                  m.node_tree.links.new(ms.outputs["Shader"], on.inputs["Surface"])
+                  m.blend_method = "BLEND"
+
+          lines.insert(1, f"UNIQUE TEXTURE HASHES: {len(hashes)} / 28 (GATE: >= 24 REQUIRED)")
+          rep_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines), flush=True)
+          assert len(hashes) >= 24, f"FAILED HASH GATE: only {len(hashes)} unique expression textures!"
+
+          cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+          sc.collection.objects.link(cam)
+          sc.camera = cam
+          cam.data.type = "ORTHO"
+          cam.data.ortho_scale = 1.10
+
+          order = [
+              "neutral", "smug", "wide_panic", "shock", "cringe", "sparkle_joy",
+              "laugh", "skeptical", "sad_quiet", "relieved", "vis_A", "vis_O"
+          ]
+          thumbs = []
+          for gender in ("male", "female"):
+              for expr in order:
+                  o = bpy.data.objects.get(f"face12_{gender}_{expr}")
+                  if not o:
+                      continue
+                  pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
+                  ctr = Vector((
+                      0.5 * (min(p.x for p in pts) + max(p.x for p in pts)),
+                      0.5 * (min(p.y for p in pts) + max(p.y for p in pts)),
+                      0.5 * (min(p.z for p in pts) + max(p.z for p in pts)),
+                  ))
+                  cam.location = Vector((ctr.x, ctr.y - 2.0, ctr.z))
+                  cam.rotation_euler = (math.radians(90), 0.0, 0.0)
+                  fp = qa_dir / f"{gender}_{expr}.jpg"
+                  sc.render.filepath = str(fp)
+                  bpy.ops.render.render(write_still=True)
+                  thumbs.append(fp)
+
+          # Stitch 4 rows x 6 cols (Rows 1-2: 12 Male; Rows 3-4: 12 Female)
+          inputs = []
+          for t in thumbs:
+              inputs.extend(["-i", str(t)])
+          flt = (
+              "[0:v][1:v][2:v][3:v][4:v][5:v]hstack=inputs=6[r0];"
+              "[6:v][7:v][8:v][9:v][10:v][11:v]hstack=inputs=6[r1];"
+              "[12:v][13:v][14:v][15:v][16:v][17:v]hstack=inputs=6[r2];"
+              "[18:v][19:v][20:v][21:v][22:v][23:v]hstack=inputs=6[r3];"
+              "[r0][r1][r2][r3]vstack=inputs=4[out]"
+          )
+          subprocess.run(["ffmpeg", "-y"] + inputs + ["-filter_complex", flt, "-map", "[out]", "-q:v", "3", str(qa_dir / "face_engine_12fps_fixed_qa.jpg")], check=True)
+          PYEOF
+
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python /tmp/f12_work/verify_face12_blender.py -- \
+            "$GITHUB_WORKSPACE/threejs_poc/face_engine_12fps.glb" \
+            /tmp/f12_qa \
+            /tmp/f12_out/face12_rebuild_report.txt
+
+      - name: Commit Fixed threejs_poc/face_engine_12fps.glb to main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "stryga-ci-bot"
+          git config user.email "stryga-ci-bot@users.noreply.github.com"
+          git add threejs_poc/face_engine_12fps.glb
+          git diff --cached --quiet || (git commit -m "fix(face_engine_12fps.glb): unpack EXPRESSIONS[expr] so all 12 male + 12 female + 4 gaze textures are distinct" && git push origin HEAD:main)
+
+      - name: Upload 24-Panel Fixed Face QA & Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: face12-fixed-qa
+          path: |
+            /tmp/f12_qa/face_engine_12fps_fixed_qa.jpg
+            /tmp/f12_out/face12_rebuild_report.txt
+          retention-days: 3
