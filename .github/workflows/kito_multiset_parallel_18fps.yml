@@ -33,6 +33,9 @@ jobs:
       res_width: ${{ steps.plan.outputs.res_width }}
       res_height: ${{ steps.plan.outputs.res_height }}
       samples: ${{ steps.plan.outputs.samples }}
+      audio_hash: ${{ steps.epmeta.outputs.audio_hash }}
+      fenrir_script: ${{ steps.epmeta.outputs.fenrir_script }}
+      cue_sheet: ${{ steps.epmeta.outputs.cue_sheet }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -77,35 +80,29 @@ jobs:
             /tmp/audio_vaults
           key: stryga-fenrir-tools-v1
 
-      - name: Generate Fenrir VO (GEMINI_API_KEY) + faster-whisper + Rhubarb + SFX/BGM Mix (-14 LUFS)
+      - name: Fast Fenrir VO (GEMINI_API_KEY) + faster-whisper Word Sync (Splits BGM/SFX to Parallel CPU!)
         if: steps.epmeta.outputs.audio_hash != 'none' && steps.audiocache.outputs.cache-hit != 'true'
-        timeout-minutes: 10
+        timeout-minutes: 8
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           set -euo pipefail
           command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
           pip install -q faster-whisper soundfile numpy
-          mkdir -p /tmp/rhubarb /tmp/audio_vaults/bgm /tmp/audio_vaults/sfx /tmp/fenrir_raw /tmp/ms_audio
-          if [ ! -f /tmp/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb ]; then
-            curl -fSL -o /tmp/rhubarb.zip https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
-            unzip -qo /tmp/rhubarb.zip -d /tmp/rhubarb
-          fi
-          [ -f /tmp/audio_vaults/bgm_moods_v1.zip ] || gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "bgm_moods_v1.zip" -D /tmp/audio_vaults
-          [ -f /tmp/audio_vaults/sfx_foley_v1.zip ] || gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "sfx_foley_v1.zip" -D /tmp/audio_vaults
-          unzip -qo /tmp/audio_vaults/bgm_moods_v1.zip -d /tmp/audio_vaults/bgm
-          unzip -qo /tmp/audio_vaults/sfx_foley_v1.zip -d /tmp/audio_vaults/sfx
+          mkdir -p /tmp/fenrir_raw /tmp/ms_audio
           FPS="$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("fps",18)))' "${{ steps.epmeta.outputs.episode_json }}")"
           python3 -u v24/generate_fenrir_api.py --script "${{ steps.epmeta.outputs.fenrir_script }}" --out-dir /tmp/fenrir_raw
-          CUES_ARG=""
+          python3 -u v24/sync_and_mix_v24.py \
+            --vo /tmp/fenrir_raw/fenrir_part_*.wav \
+            --fps "$FPS" \
+            --align-only \
+            --out-dir /tmp/ms_audio
           if [ -n "${{ steps.epmeta.outputs.cue_sheet }}" ] && [ -f "${{ steps.epmeta.outputs.cue_sheet }}" ]; then
-            python3 -u v24/build_ep05_sync_map.py --prepare-cues               --cues-in "${{ steps.epmeta.outputs.cue_sheet }}"               --bgm-dir /tmp/audio_vaults/bgm               --sfx-dir /tmp/audio_vaults/sfx               --cues-out /tmp/ms_audio/prepared_cues.json
-            CUES_ARG="--cues /tmp/ms_audio/prepared_cues.json"
-          fi
-          python3 -u v24/sync_and_mix_v24.py             --vo /tmp/fenrir_raw/fenrir_part_*.wav             --bgm-dir /tmp/audio_vaults/bgm             --sfx-dir /tmp/audio_vaults/sfx             $CUES_ARG             --fps "$FPS"             --out-dir /tmp/ms_audio
-          if [ -n "${{ steps.epmeta.outputs.cue_sheet }}" ] && [ -f "${{ steps.epmeta.outputs.cue_sheet }}" ]; then
-            python3 -u v24/build_ep05_sync_map.py --build-sync               --cues-in "${{ steps.epmeta.outputs.cue_sheet }}"               --words-json /tmp/ms_audio/vo_word_timestamps.json               --lipsync-json /tmp/ms_audio/lipsync_24fps.json               --out-sync /tmp/ms_audio/audio_sync_timeline.json
+            python3 -u v24/build_ep05_sync_map.py --build-sync \
+              --cues-in "${{ steps.epmeta.outputs.cue_sheet }}" \
+              --words-json /tmp/ms_audio/vo_word_timestamps.json \
+              --lipsync-json /tmp/ms_audio/none.json \
+              --out-sync /tmp/ms_audio/audio_sync_timeline.json
           fi
 
       - name: Upload Fenrir Master Audio & 0-Drift Word-Sync Bundle
@@ -114,7 +111,7 @@ jobs:
         with:
           name: episode-audio-sync
           path: |
-            /tmp/ms_audio/master_audio_fenrir_en.mp3
+            /tmp/ms_audio/fenrir_vo_clean.wav
             /tmp/ms_audio/audio_sync_timeline.json
             /tmp/ms_audio/vo_word_timestamps.json
             /tmp/ms_audio/audio_sync_summary.json
@@ -196,6 +193,82 @@ jobs:
             stryga_outfit_engine_v6_humanrig_glbs.zip \
             stryga_atp_city_master_v8_studio.blend \
             hero_apartment_p2_closeup.glb
+
+  audio_mix_master:
+    needs: plan_episode
+    if: needs.plan_episode.outputs.audio_hash != 'none'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore Cached Master Audio Mix (2s on Cache Hit!)
+        id: mixcache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ep_master_audio
+          key: stryga-fenrir-mix-v1-${{ needs.plan_episode.outputs.audio_hash }}
+
+      - name: Download Fenrir Clean VO & Word Timestamps
+        if: steps.mixcache.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-audio-sync
+          path: /tmp/ms_audio
+
+      - name: Restore Cached Rhubarb & CC0 Audio Vaults
+        if: steps.mixcache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            /tmp/rhubarb
+            /tmp/audio_vaults
+          key: stryga-fenrir-mix-tools-v1
+
+      - name: Parallel CPU Cinema Mix (Rhubarb + BGM Moods + Loud Foley SFX + -14 LUFS)
+        if: steps.mixcache.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg)
+          pip install -q faster-whisper soundfile numpy
+          mkdir -p /tmp/rhubarb /tmp/audio_vaults/bgm /tmp/audio_vaults/sfx /tmp/ep_master_audio
+          if [ ! -f /tmp/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb ]; then
+            curl -fSL -o /tmp/rhubarb.zip https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
+            unzip -qo /tmp/rhubarb.zip -d /tmp/rhubarb
+          fi
+          [ -f /tmp/audio_vaults/bgm_moods_v1.zip ] || gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "bgm_moods_v1.zip" -D /tmp/audio_vaults
+          [ -f /tmp/audio_vaults/sfx_foley_v1.zip ] || gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "sfx_foley_v1.zip" -D /tmp/audio_vaults
+          unzip -qo /tmp/audio_vaults/bgm_moods_v1.zip -d /tmp/audio_vaults/bgm
+          unzip -qo /tmp/audio_vaults/sfx_foley_v1.zip -d /tmp/audio_vaults/sfx
+          CUES_ARG=""
+          if [ -n "${{ needs.plan_episode.outputs.cue_sheet }}" ] && [ -f "${{ needs.plan_episode.outputs.cue_sheet }}" ]; then
+            python3 -u v24/build_ep05_sync_map.py --prepare-cues \
+              --cues-in "${{ needs.plan_episode.outputs.cue_sheet }}" \
+              --bgm-dir /tmp/audio_vaults/bgm \
+              --sfx-dir /tmp/audio_vaults/sfx \
+              --cues-out /tmp/ep_master_audio/prepared_cues.json
+            CUES_ARG="--cues /tmp/ep_master_audio/prepared_cues.json"
+          fi
+          python3 -u v24/sync_and_mix_v24.py \
+            --vo /tmp/ms_audio/fenrir_vo_clean.wav \
+            --bgm-dir /tmp/audio_vaults/bgm \
+            --sfx-dir /tmp/audio_vaults/sfx \
+            $CUES_ARG \
+            --fps "${{ needs.plan_episode.outputs.fps }}" \
+            --out-dir /tmp/ep_master_audio
+          ls -lh /tmp/ep_master_audio
+
+      - name: Upload Final Master Audio Track (-14 LUFS)
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode-master-audio
+          path: |
+            /tmp/ep_master_audio/master_audio_fenrir_en.mp3
+            /tmp/ep_master_audio/audio_sync_summary.json
+          retention-days: 1
 
   build_sets:
     needs: plan_episode
@@ -418,11 +491,11 @@ jobs:
           path: /tmp/ep_all
           merge-multiple: true
 
-      - name: Download Fenrir Master Audio Track (If Audio Episode)
+      - name: Download Parallel Master Audio Track (If Audio Episode)
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          name: episode-audio-sync
+          name: episode-master-audio
           path: /tmp/ep_audio
 
       - name: Lossless Multi-Set Stitch & Master 4-Set QA Contact Sheet (INR 0.00)

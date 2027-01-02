@@ -298,8 +298,9 @@ def build_sfx_stem(sfx_dir: Path, cue_sheet: dict, words: list[dict], total_dur:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--vo", nargs="+", required=True)
-    ap.add_argument("--bgm-dir", required=True)
-    ap.add_argument("--sfx-dir", required=True)
+    ap.add_argument("--bgm-dir", default="")
+    ap.add_argument("--sfx-dir", default="")
+    ap.add_argument("--align-only", action="store_true", help="Fast CPU branch: trim VO + faster-whisper timestamps only")
     ap.add_argument("--cues", default="")
     ap.add_argument("--rhubarb", default="/tmp/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb")
     ap.add_argument("--fps", type=int, default=24)
@@ -325,6 +326,9 @@ def main():
         encoding="utf-8",
     )
     print(f"[SYNC] Aligned {len(words)} words ({len(words)/(total_dur/60):.1f} WPM).", flush=True)
+    if args.align_only:
+        print("[SYNC] --align-only complete (handing off to parallel audio_mix_master & build_sets!).", flush=True)
+        return
 
     lipsync = run_rhubarb_full(Path(args.rhubarb), vo_clean, args.fps)
     (out_dir / "lipsync_24fps.json").write_text(json.dumps({"narrator": lipsync}, indent=2), encoding="utf-8")

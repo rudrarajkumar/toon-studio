@@ -73,7 +73,7 @@ def check_repo_contracts(repo_dir: Path, episode_json: str | None = None) -> lis
             errors.append({"file": rel, "line": e.lineno or 1, "error": f"SyntaxError: {e.msg} at line {e.lineno}: {e.text}"})
 
     # 2) JSON check across v24/episodes/*.json
-    ep_files = sorted((repo_dir / "v24" / "episodes").glob("*.json"))
+    ep_files = sorted((repo_dir / "v24" / "episodes").glob("*.json")) + sorted((repo_dir / "v24" / "scripts").glob("*.json"))
     if episode_json:
         ep_p = repo_dir / episode_json
         if ep_p.exists() and ep_p not in ep_files:
@@ -163,8 +163,10 @@ def check_repo_contracts(repo_dir: Path, episode_json: str | None = None) -> lis
                     })
 
     # 4) Quoted heredoc shell-var bug check in main workflow
-    wf_p = repo_dir / ".github" / "workflows" / "kito_multiset_parallel_18fps.yml"
-    if wf_p.exists():
+    for wf_rel in (".github/workflows/kito_multiset_parallel_18fps.yml", ".github/workflows/v24_cpu_audio_and_assemble.yml"):
+        wf_p = repo_dir / wf_rel
+        if not wf_p.exists():
+            continue
         wf_txt = wf_p.read_text(encoding="utf-8")
         for m in re.finditer(r"<<'([A-Za-z0-9_]+)'\n(.*?)\n\s*\1\b", wf_txt, flags=re.DOTALL):
             tag, body = m.group(1), m.group(2)
@@ -172,7 +174,7 @@ def check_repo_contracts(repo_dir: Path, episode_json: str | None = None) -> lis
             if bad:
                 ln = wf_txt[:m.start()].count("\n") + 1
                 errors.append({
-                    "file": ".github/workflows/kito_multiset_parallel_18fps.yml",
+                    "file": wf_rel,
                     "line": ln,
                     "error": f"WorkflowError: Unexpanded shell vars {bad} inside single-quoted heredoc <<'{tag}'",
                 })
