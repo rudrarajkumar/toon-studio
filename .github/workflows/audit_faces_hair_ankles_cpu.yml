@@ -1,0 +1,72 @@
+name: Free CPU - Face Engine, 9-Slot Anti-Clip Hair Gallery & Ankle Audit (INR 0.00)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  deep-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Setup Blender 4.1.1, FFmpeg & Download Character Assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41" /tmp/da_assets /tmp/da_qa /tmp/da_out
+
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          LIB_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/library-v1"
+          for F in hero_main_v6_humanrig.blend female_base_v6_humanrig.blend stryga_outfit_engine_v6_humanrig_glbs.zip stryga_human_ual_anims_18fps.blend; do
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              -H "Authorization: Bearer ${GH_TOKEN}" "${LIB_URL}/${F}" -o "/tmp/da_assets/${F}"
+          done
+
+      - name: Run Face/Hair/Ankle Audit & Stitch Contact Sheets (INR 0.00)
+        run: |
+          set -euo pipefail
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python v24/audit_faces_hair_ankles_cpu.py -- \
+            --assets-dir /tmp/da_assets \
+            --repo-dir "$PWD" \
+            --qa-dir /tmp/da_qa \
+            --out-report /tmp/da_out/faces_hair_ankles_report.txt
+
+          ffmpeg -y \
+            -i /tmp/da_qa/face_f0.jpg -i /tmp/da_qa/face_f1.jpg -i /tmp/da_qa/face_f2.jpg \
+            -i /tmp/da_qa/face_f3.jpg -i /tmp/da_qa/face_f4.jpg -i /tmp/da_qa/face_f5.jpg \
+            -filter_complex "[0:v][1:v][2:v]hstack=inputs=3[t];[3:v][4:v][5:v]hstack=inputs=3[b];[t][b]vstack=inputs=2[out]" \
+            -map "[out]" -q:v 3 /tmp/da_out/face_engine_audit_qa.jpg
+
+          ffmpeg -y \
+            -i /tmp/da_qa/hair_s00.jpg -i /tmp/da_qa/hair_s01.jpg -i /tmp/da_qa/hair_s02.jpg \
+            -i /tmp/da_qa/hair_s03.jpg -i /tmp/da_qa/hair_s04.jpg -i /tmp/da_qa/hair_s05.jpg \
+            -i /tmp/da_qa/hair_s06.jpg -i /tmp/da_qa/hair_s07.jpg -i /tmp/da_qa/hair_s08.jpg \
+            -filter_complex "[0:v][1:v][2:v]hstack=inputs=3[r1];[3:v][4:v][5:v]hstack=inputs=3[r2];[6:v][7:v][8:v]hstack=inputs=3[r3];[r1][r2][r3]vstack=inputs=3[out]" \
+            -map "[out]" -q:v 3 /tmp/da_out/hair_v2_9slots_qa.jpg
+
+      - name: Upload Diagnostic Sheets & Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: faces-hair-ankles-audit
+          path: |
+            /tmp/da_out/face_engine_audit_qa.jpg
+            /tmp/da_out/hair_v2_9slots_qa.jpg
+            /tmp/da_out/faces_hair_ankles_report.txt
+          retention-days: 3
