@@ -567,17 +567,34 @@ jobs:
           PY
 
       - name: Mux Synced Fenrir VO + SFX + Ducked BGM Into Final 1080p MP4
+        if: needs.plan_episode.outputs.audio_hash != 'none'
         run: |
           set -euo pipefail
-          if [ -f /tmp/ep_audio/master_audio_fenrir_en.mp3 ]; then
-            OUT_MP4="$(find /tmp/ep_out -maxdepth 2 -name '*.mp4' | head -n 1 || true)"
-            if [ -n "$OUT_MP4" ] && [ -f "$OUT_MP4" ]; then
-              ffmpeg -y -i "$OUT_MP4" -i /tmp/ep_audio/master_audio_fenrir_en.mp3                 -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart -shortest                 "${OUT_MP4}.mux.mp4"
-              mv -f "${OUT_MP4}.mux.mp4" "$OUT_MP4"
-              ls -lh "$OUT_MP4"
-              echo "MUXED_FENRIR_AUDIO_OK: $OUT_MP4"
-            fi
+          AUDIO_MP3="$(find /tmp/ep_audio -type f -name 'master_audio_fenrir_en.mp3' 2>/dev/null | head -n 1 || true)"
+          if [ -z "$AUDIO_MP3" ] || [ ! -f "$AUDIO_MP3" ]; then
+            echo "FATAL: master_audio_fenrir_en.mp3 not found in /tmp/ep_audio!"
+            ls -la /tmp/ep_audio || true
+            exit 1
           fi
+          TARGET_NAME="${{ needs.plan_episode.outputs.out_name }}"
+          OUT_MP4="$(find /tmp "$PWD" -maxdepth 4 -type f -name "$TARGET_NAME" 2>/dev/null | head -n 1 || true)"
+          if [ -z "$OUT_MP4" ] || [ ! -f "$OUT_MP4" ]; then
+            OUT_MP4="$(find /tmp -maxdepth 3 -type f -name '*.mp4' ! -name '*shard*' ! -name '*_part*' 2>/dev/null | head -n 1 || true)"
+          fi
+          if [ -z "$OUT_MP4" ] || [ ! -f "$OUT_MP4" ]; then
+            echo "FATAL: Could not locate stitched MP4 ($TARGET_NAME) to mux audio!"
+            find /tmp -maxdepth 3 -name '*.mp4' || true
+            exit 1
+          fi
+          echo "Muxing $AUDIO_MP3 into $OUT_MP4..."
+          ffmpeg -y -i "$OUT_MP4" -i "$AUDIO_MP3" \
+            -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart -shortest \
+            "${OUT_MP4}.mux.mp4"
+          mv -f "${OUT_MP4}.mux.mp4" "$OUT_MP4"
+          ACODEC="$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$OUT_MP4" || true)"
+          echo "Verified audio stream codec: ${ACODEC:-NONE}"
+          [ -n "$ACODEC" ] || { echo "FATAL: Output MP4 still has NO audio stream!"; exit 1; }
+          ls -lh "$OUT_MP4"
 
       - name: Upload 5-Minute 1080p 18 FPS Episode, 4-Set QA & Report
         uses: actions/upload-artifact@v4
