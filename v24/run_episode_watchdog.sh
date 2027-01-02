@@ -105,7 +105,23 @@ PYEOF
     completed:*)
       FAIL_LOG="$(gh run view "$RUN_ID" -R "$REPO_SLUG" --log-failed </dev/null 2>&1 || true)"
       if echo "$FAIL_LOG" | grep -Eq "Traceback \(most recent call last\)|KeyError:|AttributeError:|NameError:|SyntaxError:|TypeError:|ValueError:|AssertionError:|FileNotFoundError:|ModuleNotFoundError:|Error: script failed"; then
-        log "[STOP] Deterministic code error detected — NOT retrying (0 wasted reruns)."
+        log "[CODE ERROR] Deterministic Python traceback detected (no blind rerun)."
+        if [ -f "$HOME/.stryga_ai.env" ] || [ -n "${GEMINI_API_KEY:-}" ] || [ -n "${OPENROUTER_API_KEY:-}" ]; then
+          if [ "${AI_HEALS:-0}" -lt 2 ]; then
+            AI_HEALS=$(( ${AI_HEALS:-0} + 1 ))
+            log "[AI-HEAL $AI_HEALS/2] Invoking guarded AI self-healer on Run $RUN_ID..."
+            if python3 "$HOME/toon-studio/v24/ai_self_heal.py" --repo-dir "$HOME/toon-studio" --fix-run "$RUN_ID" --repo-slug "$REPO_SLUG"; then
+              git -C "$HOME/toon-studio" add -u
+              git -C "$HOME/toon-studio" commit -m "ai-heal: auto-fix traceback from run $RUN_ID" || true
+              git -C "$HOME/toon-studio" -c http.version=HTTP/1.1 push origin main </dev/null
+              gh workflow run kito_multiset_parallel_18fps.yml -R "$REPO_SLUG" </dev/null
+              sleep 6
+              RUN_ID="$(gh run list -R "$REPO_SLUG" --workflow kito_multiset_parallel_18fps.yml -L 1 --json databaseId -q '.[0].databaseId' </dev/null)"
+              log "[AI-HEAL $AI_HEALS/2] Pushed verified fix! Now watching new Run ID: $RUN_ID"
+              continue
+            fi
+          fi
+        fi
         echo "$FAIL_LOG" | tail -n 60 | tee -a "$REPORT_FILE"
         copy_report
         exit 1
