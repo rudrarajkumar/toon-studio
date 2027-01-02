@@ -503,7 +503,7 @@ def attach_hair_v2(
         o.matrix_world = Matrix.Identity(4)
 
         is_out = any("outline" in m.name.lower() for m in o.data.materials if m)
-        min_ell = 1.055 if is_out else 1.032
+        min_ell = (1.084 if is_out else 1.062) if g_name == "hair_long_wavy" else (1.055 if is_out else 1.036)
 
         for v in o.data.vertices:
             wp = mw @ v.co
@@ -952,19 +952,25 @@ def _detect_head_pitch_and_arm_signs(sc, arm, meshes: list) -> tuple[float, floa
         head_pb.rotation_quaternion = oq
         up_sign = +1.0 if zp >= zn else -1.0
 
-    # Probe right upperarm forward lift (toward -Y face direction!)
+    # Probe right upperarm forward lift in clean rest pose (toward -Y face direction!)
     uarm_r = arm.pose.bones.get("upperarm_r")
     fwd_arm_sign = +1.0
     if uarm_r:
-        oq = uarm_r.rotation_quaternion.copy()
-        set_arm_space_rot(uarm_r, rx=+0.50)
-        sc.frame_set(1); bpy.context.view_layer.update()
+        saved_q = {pb.name: pb.rotation_quaternion.copy() for pb in arm.pose.bones}
+        for pb in arm.pose.bones:
+            pb.rotation_mode = "QUATERNION"
+            pb.rotation_quaternion = (1.0, 0.0, 0.0, 0.0)
+        bpy.context.view_layer.update()
+        set_arm_space_rot(uarm_r, rx=+0.55)
+        bpy.context.view_layer.update()
         yp = (arm.matrix_world @ uarm_r.tail).y
-        set_arm_space_rot(uarm_r, rx=-0.50)
-        sc.frame_set(1); bpy.context.view_layer.update()
+        set_arm_space_rot(uarm_r, rx=-0.55)
+        bpy.context.view_layer.update()
         yn = (arm.matrix_world @ uarm_r.tail).y
-        uarm_r.rotation_quaternion = oq
-        # Rest face points -Y -> forward means smaller Y!
+        for bname, q in saved_q.items():
+            arm.pose.bones[bname].rotation_quaternion = q
+        bpy.context.view_layer.update()
+        # Character face points -Y in rest space -> forward gesture means SMALLER Y!
         fwd_arm_sign = +1.0 if yp < yn else -1.0
     return up_sign, fwd_arm_sign
 
@@ -1107,20 +1113,18 @@ def animate_character_natural_18fps(
                     set_arm_space_rot(farm_l, rx=0.14 * fwd_arm_sign)
                     farm_l.keyframe_insert(data_path="rotation_quaternion", frame=fr)
 
-                # Right arm does unique natural subtle human gesture based on acting style!
+                # Right arm does subtle natural forward conversational gesture (NEVER behind back, NEVER zombie!)
                 if uarm_r and farm_r:
                     if style == "talk_casual":
-                        # Single-hand relaxed conversational emphasis (alternates gently, never two zombie hands!)
-                        lift = 0.22 + 0.16 * max(0.0, nod)
-                        set_arm_space_rot(uarm_r, rx=lift * fwd_arm_sign, ry=-0.06, rz=0.08 * sway)
-                        set_arm_space_rot(farm_r, rx=(0.45 + 0.20 * nod) * fwd_arm_sign)
+                        lift = 0.14 + 0.12 * max(0.0, nod)
+                        set_arm_space_rot(uarm_r, rx=lift * fwd_arm_sign, ry=-0.04, rz=0.05 * sway)
+                        set_arm_space_rot(farm_r, rx=(0.28 + 0.16 * max(0.0, nod)) * fwd_arm_sign)
                     elif style == "react_shock":
-                        set_arm_space_rot(uarm_r, rx=0.32 * fwd_arm_sign, ry=-0.10)
-                        set_arm_space_rot(farm_r, rx=0.58 * fwd_arm_sign)
+                        set_arm_space_rot(uarm_r, rx=0.22 * fwd_arm_sign, ry=-0.06)
+                        set_arm_space_rot(farm_r, rx=0.38 * fwd_arm_sign)
                     else:
-                        # listen_engaged / idle_relaxed: arm hangs comfortably with subtle sway
-                        set_arm_space_rot(uarm_r, rx=0.05 * sway * fwd_arm_sign, ry=-0.03)
-                        set_arm_space_rot(farm_r, rx=0.16 * fwd_arm_sign)
+                        set_arm_space_rot(uarm_r, rx=(0.04 + 0.03 * sway) * fwd_arm_sign, ry=-0.03)
+                        set_arm_space_rot(farm_r, rx=0.12 * fwd_arm_sign)
                     uarm_r.keyframe_insert(data_path="rotation_quaternion", frame=fr)
                     farm_r.keyframe_insert(data_path="rotation_quaternion", frame=fr)
 

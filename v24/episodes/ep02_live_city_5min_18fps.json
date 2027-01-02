@@ -1,0 +1,43 @@
+{
+  "episode_id": "ep02_live_city_5min_18fps",
+  "title": "The Citywide Speed Glitch (Live-City Neighborhoods Edition)",
+  "fps": 18,
+  "res_width": 1280,
+  "res_height": 720,
+  "samples": 2,
+  "out_name": "stryga_kito_5min_livecity_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_apt_bedroom",
+      "order": 1,
+      "kind": "apt_bedroom",
+      "frames": 1260,
+      "shards": 5,
+      "desc": "Act 1 (0:00-1:10): Hero Apartment 2nd-floor bedroom interior (hero_apartment_p2_closeup.glb) — Hero & Maya react"
+    },
+    {
+      "set_id": "set_02_live_apt_street",
+      "order": 2,
+      "kind": "live_apt_street",
+      "frames": 1170,
+      "shards": 4,
+      "desc": "Act 2 (1:10-2:15): Direct Live-City Hero brick apartment, striped awnings, alley & skyline + 2 forward cars"
+    },
+    {
+      "set_id": "set_03_live_mainave",
+      "order": 3,
+      "kind": "live_mainave",
+      "frames": 1620,
+      "shards": 6,
+      "desc": "Act 3 (2:15-3:45): Direct Live-City Downtown Main Ave sidewalk walk/hustle + 4 forward cars + billboards/skyline"
+    },
+    {
+      "set_id": "set_04_live_school_yard",
+      "order": 4,
+      "kind": "live_school_yard",
+      "frames": 1350,
+      "shards": 5,
+      "desc": "Act 4 (3:45-5:00): Direct Live-City yellow-clocktower school target courtyard, courts & skyline — Director standoff & finale"
+    }
+  ]
+}
