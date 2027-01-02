@@ -1,0 +1,47 @@
+{
+  "episode_id": "ep03_missing_key_5min_18fps",
+  "title": "The Missing Exam Key (Zero-Setup Visual Test)",
+  "fps": 18,
+  "res_width": 1280,
+  "res_height": 720,
+  "samples": 2,
+  "out_name": "stryga_ep03_missing_key_5min_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_bedroom_discovery",
+      "order": 1,
+      "kind": "ep03_bedroom_discovery",
+      "frames": 1170,
+      "shards": 4,
+      "library_assets": ["hero_apartment_p2_closeup.glb"],
+      "desc": "Act 1 (0:00-1:05): Wall-clamped bedroom interior — Hero wakes late, discovers missing key, Zoe arrives with lead"
+    },
+    {
+      "set_id": "set_02_alley_and_street",
+      "order": 2,
+      "kind": "ep03_alley_and_street",
+      "frames": 1260,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 2 (1:05-2:15): Direct Live-City brick alley sneak + striped-awning apartment street pursuit + 2 forward cars"
+    },
+    {
+      "set_id": "set_03_downtown_crosswalk",
+      "order": 3,
+      "kind": "ep03_downtown_crosswalk",
+      "frames": 1620,
+      "shards": 6,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 3 (2:15-3:45): Direct Live-City East Sidewalk downtown chase + billboards + 4 forward cars"
+    },
+    {
+      "set_id": "set_04_school_courts",
+      "order": 4,
+      "kind": "ep03_school_courts",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 4 (3:45-5:00): Direct Live-City school basketball court & target courtyard showdown with Coach Marcus + finale"
+    }
+  ]
+}
