@@ -1,0 +1,49 @@
+{
+  "episode_id": "ep05_gravity_cycles_5min_18fps",
+  "title": "What If Every Mistake Doubled Your Gravity? (Fenrir + faster-whisper + SFX/BGM 18 FPS)",
+  "fenrir_script": "v24/scripts/ep05_gravity_cycles_fenrir.txt",
+  "cue_sheet": "v24/scripts/ep05_gravity_cycles_cues.json",
+  "fps": 18,
+  "res_width": 1280,
+  "res_height": 720,
+  "samples": 2,
+  "out_name": "stryga_ep05_gravity_cycles_5min_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_bedroom_gravity",
+      "order": 1,
+      "kind": "ep05_bedroom_gravity",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["hero_apartment_p2_closeup.glb"],
+      "desc": "Act 1: Wall-clamped bedroom — 2G wake-up, literal FALL on Fenrir word, Maya enters, 4G stomp"
+    },
+    {
+      "set_id": "set_02_street_pursuit",
+      "order": 2,
+      "kind": "ep05_street_pursuit",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 2: Verified Live-City brick street — 4G stomps, Leo taunt, literal fall -> 0G sky jump + 2 forward cars"
+    },
+    {
+      "set_id": "set_03_mainave_cycles",
+      "order": 3,
+      "kind": "ep05_mainave_cycles",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 3: Verified Live-City Main Ave — Maya cracks 6-Cycle rule, exact 1/6..6/6 synced montage + 4 forward cars"
+    },
+    {
+      "set_id": "set_04_school_showdown",
+      "order": 4,
+      "kind": "ep05_school_showdown",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 4: Verified Live-City school target courtyard — Coach Rex trial, 3-2-1 JUMP & bullseye LAND finale"
+    }
+  ]
+}

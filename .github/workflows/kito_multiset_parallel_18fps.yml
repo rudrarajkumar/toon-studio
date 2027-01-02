@@ -38,6 +38,88 @@ jobs:
         with:
           fetch-depth: 2
 
+      - name: Resolve Episode & Fenrir Audio Script Hash
+        id: epmeta
+        run: |
+          EP_JSON="${{ inputs.episode_json }}"
+          if [ -z "$EP_JSON" ]; then
+            EP_JSON="$(git diff --name-only HEAD~1 HEAD -- 'v24/episodes/*.json' 2>/dev/null | head -n 1 || true)"
+          fi
+          [ -n "$EP_JSON" ] || EP_JSON="v24/episodes/ep02_live_city_5min_18fps.json"
+          FENRIR_SCRIPT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("fenrir_script",""))' "$EP_JSON")"
+          CUE_SHEET="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("cue_sheet",""))' "$EP_JSON")"
+          AUDIO_HASH="none"
+          if [ -n "$FENRIR_SCRIPT" ] && [ -f "$FENRIR_SCRIPT" ]; then
+            AUDIO_HASH="$(sha256sum "$FENRIR_SCRIPT" "${CUE_SHEET:-$FENRIR_SCRIPT}" v24/voice_studio_lock.json v24/build_ep05_sync_map.py | sha256sum | cut -c1-16)"
+          fi
+          echo "episode_json=$EP_JSON" >> "$GITHUB_OUTPUT"
+          echo "fenrir_script=$FENRIR_SCRIPT" >> "$GITHUB_OUTPUT"
+          echo "cue_sheet=$CUE_SHEET" >> "$GITHUB_OUTPUT"
+          echo "audio_hash=$AUDIO_HASH" >> "$GITHUB_OUTPUT"
+          echo "Episode=$EP_JSON | FenrirScript=${FENRIR_SCRIPT:-none} | Hash=$AUDIO_HASH"
+
+      - name: Restore Cached Fenrir Master Audio & Sync Timeline (0 API Calls on Hit!)
+        if: steps.epmeta.outputs.audio_hash != 'none'
+        id: audiocache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ms_audio
+          key: stryga-fenrir-audio-v1-${{ steps.epmeta.outputs.audio_hash }}
+
+      - name: Restore Cached Whisper/Rhubarb & CC0 Audio Vaults
+        if: steps.epmeta.outputs.audio_hash != 'none' && steps.audiocache.outputs.cache-hit != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/huggingface
+            /tmp/rhubarb
+            /tmp/audio_vaults
+          key: stryga-fenrir-tools-v1
+
+      - name: Generate Fenrir VO (GEMINI_API_KEY) + faster-whisper + Rhubarb + SFX/BGM Mix (-14 LUFS)
+        if: steps.epmeta.outputs.audio_hash != 'none' && steps.audiocache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set -euo pipefail
+          pip install -q faster-whisper soundfile numpy
+          mkdir -p /tmp/rhubarb /tmp/audio_vaults/bgm /tmp/audio_vaults/sfx /tmp/fenrir_raw /tmp/ms_audio
+          if [ ! -f /tmp/rhubarb/Rhubarb-Lip-Sync-1.14.0-Linux/rhubarb ]; then
+            curl -fSL -o /tmp/rhubarb.zip https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip
+            unzip -qo /tmp/rhubarb.zip -d /tmp/rhubarb
+          fi
+          [ -f /tmp/audio_vaults/bgm_moods_v1.zip ] || gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "bgm_moods_v1.zip" -D /tmp/audio_vaults
+          [ -f /tmp/audio_vaults/sfx_foley_v1.zip ] || gh release download assets-v1 -R "${GITHUB_REPOSITORY}" -p "sfx_foley_v1.zip" -D /tmp/audio_vaults
+          unzip -qo /tmp/audio_vaults/bgm_moods_v1.zip -d /tmp/audio_vaults/bgm
+          unzip -qo /tmp/audio_vaults/sfx_foley_v1.zip -d /tmp/audio_vaults/sfx
+          FPS="$(python3 -c 'import json,sys; print(int(json.load(open(sys.argv[1])).get("fps",18)))' "${{ steps.epmeta.outputs.episode_json }}")"
+          python3 -u v24/generate_fenrir_api.py --script "${{ steps.epmeta.outputs.fenrir_script }}" --out-dir /tmp/fenrir_raw
+          CUES_ARG=""
+          if [ -n "${{ steps.epmeta.outputs.cue_sheet }}" ] && [ -f "${{ steps.epmeta.outputs.cue_sheet }}" ]; then
+            python3 -u v24/build_ep05_sync_map.py --prepare-cues               --cues-in "${{ steps.epmeta.outputs.cue_sheet }}"               --bgm-dir /tmp/audio_vaults/bgm               --sfx-dir /tmp/audio_vaults/sfx               --cues-out /tmp/ms_audio/prepared_cues.json
+            CUES_ARG="--cues /tmp/ms_audio/prepared_cues.json"
+          fi
+          python3 -u v24/sync_and_mix_v24.py             --vo /tmp/fenrir_raw/fenrir_part_*.wav             --bgm-dir /tmp/audio_vaults/bgm             --sfx-dir /tmp/audio_vaults/sfx             $CUES_ARG             --fps "$FPS"             --out-dir /tmp/ms_audio
+          if [ -n "${{ steps.epmeta.outputs.cue_sheet }}" ] && [ -f "${{ steps.epmeta.outputs.cue_sheet }}" ]; then
+            python3 -u v24/build_ep05_sync_map.py --build-sync               --cues-in "${{ steps.epmeta.outputs.cue_sheet }}"               --words-json /tmp/ms_audio/vo_word_timestamps.json               --lipsync-json /tmp/ms_audio/lipsync_24fps.json               --out-sync /tmp/ms_audio/audio_sync_timeline.json
+          fi
+
+      - name: Upload Fenrir Master Audio & 0-Drift Word-Sync Bundle
+        if: steps.epmeta.outputs.audio_hash != 'none'
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode-audio-sync
+          path: |
+            /tmp/ms_audio/master_audio_fenrir_en.mp3
+            /tmp/ms_audio/audio_sync_timeline.json
+            /tmp/ms_audio/vo_word_timestamps.json
+            /tmp/ms_audio/audio_sync_summary.json
+          retention-days: 1
+
+
       - id: plan
         run: |
           EP_JSON="${{ inputs.episode_json }}"
@@ -51,6 +133,11 @@ jobs:
           python3 - <<'PY'
           import json, os
           ep = json.load(open(os.environ["EP_JSON"], encoding="utf-8"))
+          if os.path.exists("/tmp/ms_audio/audio_sync_timeline.json"):
+              _sync = json.load(open("/tmp/ms_audio/audio_sync_timeline.json"))
+              for _s in ep["sets"]:
+                  if _s["set_id"] in _sync.get("sets", {}):
+                      _s["frames"] = int(_sync["sets"][_s["set_id"]]["frames"])
           sets_sorted = sorted(ep["sets"], key=lambda s: int(s["order"]))
           sets_inc = [{"set_id": s["set_id"], "kind": s["kind"], "frames": int(s["frames"])} for s in sets_sorted]
 
@@ -172,6 +259,13 @@ jobs:
           for F in $EXTRA_AST; do [ -f "/tmp/ms_assets/$F" ] || MISS_AST="$MISS_AST $F"; done
           [ -n "$MISS_AST" ] && bash v24/ci_setup_blender_and_assets.sh --download-release assets-v1 /tmp/ms_assets $MISS_AST || true
 
+      - name: Download Fenrir Word-Sync Timeline (If Audio Episode)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-audio-sync
+          path: /tmp/ms_audio
+
       - name: Build ${{ matrix.set_id }} & 4-Panel Set QA (INR 0.00)
         if: steps.setcache.outputs.cache-hit != 'true'
         timeout-minutes: 8
@@ -180,6 +274,7 @@ jobs:
           xvfb-run -a "/opt/blender/blender" -b --factory-startup --python-exit-code 1 \
             --python v24/build_kito_multiset_cpu.py -- \
             --episode "${{ needs.plan_episode.outputs.episode_json }}" \
+            --audio-sync "/tmp/ms_audio/audio_sync_timeline.json" \
             --set-id "${{ matrix.set_id }}" \
             --assets-dir /tmp/ms_assets \
             --repo-dir "$PWD" \
@@ -322,6 +417,13 @@ jobs:
           path: /tmp/ep_all
           merge-multiple: true
 
+      - name: Download Fenrir Master Audio Track (If Audio Episode)
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: episode-audio-sync
+          path: /tmp/ep_audio
+
       - name: Lossless Multi-Set Stitch & Master 4-Set QA Contact Sheet (INR 0.00)
         run: |
           set -euo pipefail
@@ -389,6 +491,19 @@ jobs:
           (fdir / "episode_master_report.txt").write_text(rep, encoding="utf-8")
           print(rep, flush=True)
           PY
+
+      - name: Mux Synced Fenrir VO + SFX + Ducked BGM Into Final 1080p MP4
+        run: |
+          set -euo pipefail
+          if [ -f /tmp/ep_audio/master_audio_fenrir_en.mp3 ]; then
+            OUT_MP4="$(find /tmp/ep_out -maxdepth 2 -name '*.mp4' | head -n 1 || true)"
+            if [ -n "$OUT_MP4" ] && [ -f "$OUT_MP4" ]; then
+              ffmpeg -y -i "$OUT_MP4" -i /tmp/ep_audio/master_audio_fenrir_en.mp3                 -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 192k -movflags +faststart -shortest                 "${OUT_MP4}.mux.mp4"
+              mv -f "${OUT_MP4}.mux.mp4" "$OUT_MP4"
+              ls -lh "$OUT_MP4"
+              echo "MUXED_FENRIR_AUDIO_OK: $OUT_MP4"
+            fi
+          fi
 
       - name: Upload 5-Minute 1080p 18 FPS Episode, 4-Set QA & Report
         uses: actions/upload-artifact@v4

@@ -21,6 +21,7 @@ def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
     ap = argparse.ArgumentParser()
     ap.add_argument("--episode", required=True)
+    ap.add_argument("--audio-sync", default="")
     ap.add_argument("--set-id", required=True)
     ap.add_argument("--assets-dir", required=True)
     ap.add_argument("--repo-dir", required=True)
@@ -1826,13 +1827,474 @@ def build_set_ep04_live_boxing_arena(assets_dir: Path, repo_dir: Path, total_fra
     nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.0, -0.7, 0.3)), cast_arms=[hero["arm"], nina["arm"], viktor["arm"], elena["arm"]])
     return {"set": "ep04_live_boxing_arena", "plaza": (cx, cy, pz), "mat_z": mat_z, "gloves": (g_hero, g_vik), "ld": ld, "nudges": nudges}, shots, [(0, 60), (4, 560), (6, 825), (10, 1350)]
 
+
+
+# ==============================================================================
+# EP05 KITO AUDIO-FIRST ENGINE: FLOATING COMIC BADGES, EXACT WORD-SYNCED
+# FALL/JUMP/6-CYCLE PHYSICS & 100% VERIFIED LIVE-CITY SETS
+# ==============================================================================
+
+def _ep05_spawn_cast(sc, assets_dir: Path, repo_dir: Path, roles: list[str]) -> dict:
+    cast = {}
+    if "Hero" in roles:
+        cast["Hero"] = core.load_assembled_character(sc, assets_dir, repo_dir, "Hero", "hero", "male")
+    if "Maya" in roles:
+        cast["Maya"] = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Maya", "f_08_mint_athleisure_v6_humanrig.glb", "female",
+            hair_style="hair_bob", hair_tint_rgb=(0.42, 0.22, 0.14), glasses_type="glasses_round",
+        )
+    if "Leo" in roles:
+        cast["Leo"] = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Leo", "m_03_bomber_chinos_v6_humanrig.glb", "male",
+            hair_style="hair_swept_bangs", hair_tint_rgb=(0.86, 0.68, 0.30),
+        )
+    if "Coach" in roles:
+        cast["Coach"] = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Coach", "m_07_athletic_track_v6_humanrig.glb", "male",
+            hair_style="hair_curly_afro", hair_tint_rgb=(0.14, 0.14, 0.18), glasses_type="glasses_sunglasses",
+        )
+    return cast
+
+
+def _ep05_bind_synced_faces(cast: dict, face_glb: Path, sync_set: dict, defaults: dict):
+    cues = sync_set.get("cues") or []
+    gender_map = {"Hero": "male", "Maya": "female", "Leo": "male", "Coach": "male"}
+    for role, ch in cast.items():
+        base_expr = defaults.get(role, "neutral")
+        by_f = {1: base_expr}
+        for c in cues:
+            if c.get("actor") == role and c.get("expr"):
+                by_f[max(1, int(c["frame"]))] = c["expr"]
+        core.bind_locked_face_engine(ch["meshes"], face_glb, gender_map.get(role, "male"), sorted(by_f.items()), role_tag=role)
+
+
+def _ep05_apply_word_physics_and_badges(sc, cast: dict, sync_set: dict, total_frames: int) -> list:
+    extra_objs = []
+    cues = sync_set.get("cues") or []
+
+    offsets = {}
+    for role, ch in cast.items():
+        arm = ch["arm"]
+        emp = bpy.data.objects.new(f"EP05_PhysOffset_{role}", None)
+        emp.empty_display_size = 0.2
+        emp.location = (0.0, 0.0, 0.0)
+        emp.rotation_mode = "XYZ"
+        emp.rotation_euler = (0.0, 0.0, 0.0)
+        ch["col"].objects.link(emp)
+        arm.parent = emp
+        offsets[role] = emp
+        extra_objs.append(emp)
+        for fr in (1, total_frames):
+            emp.keyframe_insert(data_path="location", frame=fr)
+            emp.keyframe_insert(data_path="rotation_euler", frame=fr)
+
+    for c in cues:
+        act = c.get("action", "")
+        role = c.get("actor", "Hero")
+        f0 = max(3, min(total_frames - 20, int(c.get("frame", 10))))
+        emp = offsets.get(role)
+        if not emp or not act:
+            continue
+        if act == "drop_fall":
+            for fr, dz, rx in ((f0 - 2, 0.0, 0.0), (f0 + 4, -0.52, 0.62), (f0 + 18, -0.52, 0.58), (f0 + 28, 0.0, 0.0)):
+                emp.location = (0.0, 0.0, dz)
+                emp.rotation_euler = (rx, 0.0, 0.0)
+                emp.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+                emp.keyframe_insert(data_path="rotation_euler", frame=min(total_frames, fr))
+        elif act == "jump_burst":
+            peak_z = 2.25 if "0G" in c.get("badge", "") else 1.55
+            for fr, dz, rx in ((f0 - 2, 0.0, 0.0), (f0 + 2, -0.14, 0.10), (f0 + 12, peak_z, -0.12), (f0 + 20, peak_z * 0.88, -0.06), (f0 + 30, 0.0, 0.0)):
+                emp.location = (0.0, 0.0, dz)
+                emp.rotation_euler = (rx, 0.0, 0.0)
+                emp.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+                emp.keyframe_insert(data_path="rotation_euler", frame=min(total_frames, fr))
+        elif act == "heavy_stomp":
+            for fr, dz in ((f0 - 2, 0.0), (f0 + 2, -0.20), (f0 + 7, -0.16), (f0 + 12, 0.0)):
+                emp.location = (0.0, 0.0, dz)
+                emp.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+        elif act == "spin_cycle":
+            for fr, dz, rz in ((f0 - 2, 0.0, 0.0), (f0 + 7, 0.45, math.pi), (f0 + 14, 0.0, 2.0 * math.pi), (f0 + 15, 0.0, 0.0)):
+                emp.location = (0.0, 0.0, dz)
+                emp.rotation_euler = (0.0, 0.0, rz)
+                emp.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+                emp.keyframe_insert(data_path="rotation_euler", frame=min(total_frames, fr))
+
+    for vc in [c for c in cues if c.get("action") == "victory_raise" and c.get("actor") in cast]:
+        apply_boxing_bout_overlay(sc, cast[vc["actor"]], [(max(4, int(vc["frame"])), total_frames, "box_victory")], phase_frames=0)
+
+    hero = cast.get("Hero")
+    badge_events = sorted([(max(1, int(c["frame"])), str(c["badge"])) for c in cues if c.get("badge")], key=lambda x: x[0])
+    if hero and badge_events:
+        unique_labels = list(dict.fromkeys(lbl for _f, lbl in badge_events))
+        bmat = bpy.data.materials.new("KITO_Badge_Fill")
+        bmat.use_nodes = True
+        nt = bmat.node_tree
+        nt.nodes.clear()
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        emi = nt.nodes.new("ShaderNodeEmission")
+        emi.inputs["Color"].default_value = (1.0, 0.84, 0.14, 1.0)
+        emi.inputs["Strength"].default_value = 1.15
+        nt.links.new(emi.outputs["Emission"], out.inputs["Surface"])
+
+        ink_m = _ep04_get_ink_mat()
+        badge_objs = {}
+        for idx_l, lbl in enumerate(unique_labels):
+            cu = bpy.data.curves.new(f"BadgeCurve_{idx_l}", type="FONT")
+            cu.body = lbl
+            cu.align_x = "CENTER"
+            cu.align_y = "BOTTOM"
+            cu.size = 0.34
+            cu.extrude = 0.025
+            cu.bevel_depth = 0.008
+            bo = bpy.data.objects.new(f"KITO_Badge_{idx_l}", cu)
+            bo.data.materials.append(bmat)
+            bo.data.materials.append(ink_m)
+            hero["col"].objects.link(bo)
+            bo.parent = hero["arm"]
+            bo.location = (0.0, 0.0, 2.04)
+            bo.rotation_mode = "XYZ"
+            bo.rotation_euler = (math.pi * 0.5, 0.0, 0.0)
+            bo.hide_render = True
+            bo.hide_viewport = True
+            bo.keyframe_insert(data_path="hide_render", frame=1)
+            bo.keyframe_insert(data_path="hide_viewport", frame=1)
+            badge_objs[lbl] = bo
+            extra_objs.append(bo)
+
+        for bi, (bf, blbl) in enumerate(badge_events):
+            end_f = badge_events[bi + 1][0] - 1 if bi + 1 < len(badge_events) else total_frames
+            for lbl, bo in badge_objs.items():
+                vis = (lbl == blbl)
+                bo.hide_render = (not vis)
+                bo.hide_viewport = (not vis)
+                bo.keyframe_insert(data_path="hide_render", frame=bf)
+                bo.keyframe_insert(data_path="hide_viewport", frame=bf)
+            act_bo = badge_objs[blbl]
+            for sfr, scl in ((bf, 0.55), (min(end_f, bf + 3), 1.18), (min(end_f, bf + 6), 1.00)):
+                act_bo.scale = (scl, scl, scl)
+                act_bo.keyframe_insert(data_path="scale", frame=sfr)
+
+    return extra_objs
+
+
+def _ep05_build_synced_shots(sync_set: dict, total_frames: int, preset_bank: dict) -> list:
+    cues = sorted(sync_set.get("cues") or [], key=lambda x: int(x["frame"]))
+    fallback_key = next(k for k in preset_bank.keys() if not k.startswith("_"))
+    if not cues:
+        keys = [k for k in preset_bank.keys() if not k.startswith("_")]
+        step = max(60, total_frames // max(len(keys), 1))
+        out, f = [], 1
+        for i, k in enumerate(keys):
+            e = total_frames if i == len(keys) - 1 else min(total_frames, f + step - 1)
+            sh = dict(preset_bank[k])
+            sh.update({"name": f"s{i+1:02d}_{k}", "start": f, "end": e})
+            out.append(sh)
+            f = e + 1
+        return out
+
+    # Build clean non-overlapping shot cuts locked directly to faster-whisper cue frames!
+    raw = []
+    cur = 1
+    for idx, c in enumerate(cues):
+        cf = max(cur, int(c["frame"]))
+        if idx == 0:
+            raw.append([1, total_frames, c.get("cam", fallback_key)])
+        elif cf - raw[-1][0] >= 24:
+            raw[-1][1] = cf - 1
+            raw.append([cf, total_frames, c.get("cam", fallback_key)])
+    raw[-1][1] = total_frames
+
+    shots = []
+    for i, (f0, f1, ck) in enumerate(raw):
+        pk = ck if ck in preset_bank else fallback_key
+        sh = dict(preset_bank[pk])
+        sh.update({"name": f"k{i+1:02d}_{pk}", "start": f0, "end": f1})
+        shots.append(sh)
+    return shots
+
+
+def build_set_ep05_bedroom_gravity(assets_dir: Path, repo_dir: Path, total_frames: int):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    setup_bright_sky_and_sun(sc, sun_rot=(50, 20, 32), sun_energy=2.55)
+    bpy.ops.import_scene.gltf(filepath=str(assets_dir / "hero_apartment_p2_closeup.glb"))
+    bpy.context.view_layer.update()
+
+    ad = bpy.data.lights.new("EP05_BedFill", type="AREA")
+    ad.energy = 125.0
+    ad.size = 3.2
+    ad.color = (1.0, 0.96, 0.90)
+    ao = bpy.data.objects.new("EP05_BedFill", ad)
+    ao.location = Vector((-16.0, -21.6, 5.7))
+    sc.collection.objects.link(ao)
+
+    floor_z = probe_floor_z(sc, [], -16.2, -21.6, z_top=4.8, default_z=3.68)
+    room_mn, room_mx = probe_interior_room_bounds(sc, [], (-16.0, -21.8, floor_z + 1.42), pad=0.45)
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep05_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Maya"])
+    hero, maya = cast["Hero"], cast["Maya"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_01_bedroom_gravity", {})
+    _ep05_bind_synced_faces(cast, face_glb, sync_set, {"Hero": "wide_panic", "Maya": "skeptical"})
+
+    maya_cue = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("actor") == "Maya"), int(total_frames * 0.50))
+    f_m = max(60, min(total_frames - 60, maya_cue))
+    h0, h1 = (-16.5, -21.3, floor_z), (-16.2, -21.7, floor_z)
+    m0, m1 = (-14.8, -22.7, floor_z), (-15.3, -22.0, floor_z)
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": f_m - 26, "p0": h0, "p1": h0, "mode": "react_shock", "yaw_override": -math.pi * 0.48},
+        {"f0": f_m - 25, "f1": f_m - 5, "p0": h0, "p1": h1, "mode": "walk"},
+        {"f0": f_m - 4, "f1": total_frames, "p0": h1, "p1": h1, "mode": "talk_casual", "yaw_override": -math.pi * 0.60},
+    ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.06, 0.0), (f_m, 0.04, -0.10), (total_frames, 0.04, 0.0)])
+
+    core.animate_character_natural_18fps(sc, maya, ual, total_frames, [
+        {"f0": 1, "f1": f_m - 26, "p0": m0, "p1": m0, "mode": "idle_relaxed", "yaw_override": 0.95},
+        {"f0": f_m - 25, "f1": f_m - 4, "p0": m0, "p1": m1, "mode": "walk"},
+        {"f0": f_m - 3, "f1": total_frames, "p0": m1, "p1": m1, "mode": "talk_casual", "yaw_override": 1.32},
+    ], phase_frames=7, cadence_mult=0.95, head_keys=[(1, 0.02, 0.0), (f_m + 18, 0.08, 0.08), (total_frames, 0.04, 0.0)])
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    z = floor_z
+    presets = {
+        "wide_to_hero": {"lens": 26.0, "loc_start": [-14.8, -22.9, z + 1.56], "loc_end": [-15.1, -22.6, z + 1.50], "tgt_start": [-16.6, -21.2, z + 1.32], "tgt_end": [-16.5, -21.3, z + 1.38]},
+        "cu_hero":      {"lens": 38.0, "loc_start": [-15.1, -22.4, z + 1.52], "loc_end": [-15.3, -22.2, z + 1.52], "tgt_start": [-16.4, -21.5, z + 1.52], "tgt_end": [-16.4, -21.5, z + 1.54]},
+        "cu_maya":      {"lens": 40.0, "loc_start": [-16.8, -21.4, z + 1.50], "loc_end": [-16.6, -21.5, z + 1.50], "tgt_start": [-15.3, -22.0, z + 1.48], "tgt_end": [-15.3, -22.0, z + 1.48]},
+        "duo_2shot":    {"lens": 26.0, "loc_start": [-17.0, -22.8, z + 1.54], "loc_end": [-16.7, -22.6, z + 1.54], "tgt_start": [-15.8, -21.8, z + 1.44], "tgt_end": [-15.8, -21.8, z + 1.46]},
+        "wide":         {"lens": 26.0, "loc_start": [-14.8, -22.9, z + 1.56], "loc_end": [-15.0, -22.7, z + 1.56], "tgt_start": [-16.2, -21.6, z + 1.38], "tgt_end": [-16.2, -21.6, z + 1.42]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + maya["meshes"] + [maya["arm"]] + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.0, 0.0, 0.0)), clamp_bounds=(room_mn, room_mx), cast_arms=[hero["arm"], maya["arm"]])
+    qa_pick = [(0, min(total_frames, shots[0]["start"] + 20)), (min(len(shots) - 1, 2), min(total_frames, shots[min(len(shots) - 1, 2)]["start"] + 15)), (min(len(shots) - 1, 4), min(total_frames, shots[min(len(shots) - 1, 4)]["start"] + 15)), (len(shots) - 1, max(1, total_frames - 30))]
+    return {"set": "ep05_bedroom_gravity", "frames": total_frames, "ld": ld, "nudges": nudges}, shots, qa_pick
+
+
+def build_set_ep05_street_pursuit(assets_dir: Path, repo_dir: Path, total_frames: int):
+    nbhd = core.extract_live_city_neighborhood(
+        assets_dir / "stryga_atp_city_master_v8_studio.blend",
+        focus_xy=(-18.0, -26.0), active_radius=85.0, skyline_radius=190.0, keep_cars_count=2,
+    )
+    sc = bpy.context.scene
+    cars = nbhd["cars"]
+    road_z = probe_floor_z(sc, cars, -3.0, -26.0, z_top=2.0, default_z=0.06)
+    sw_z = probe_floor_z(sc, cars, -9.5, -25.0, z_top=2.0, default_z=0.18)
+
+    car_cfgs = [
+        (-3.2, math.pi, [(1, 14.0), (450, -68.0), (451, 20.0), (960, -68.0), (961, 18.0), (total_frames, -58.0)]),
+        ( 3.2, 0.0,     [(1, -66.0), (520, 22.0), (521, -66.0), (1080, 22.0), (1081, -62.0), (total_frames, 14.0)]),
+    ]
+    for car, (lx, rz, keys) in zip(cars, car_cfgs):
+        car.rotation_mode = "XYZ"
+        car.rotation_euler = (0.0, 0.0, rz)
+        for fr, yy in keys:
+            car.location = Vector((lx, yy, road_z))
+            car.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+        if car.animation_data and car.animation_data.action:
+            for fc in car.animation_data.action.fcurves:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "LINEAR"
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep05_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Maya", "Leo"])
+    hero, maya, leo = cast["Hero"], cast["Maya"], cast["Leo"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_02_street_pursuit", {})
+    _ep05_bind_synced_faces(cast, face_glb, sync_set, {"Hero": "skeptical", "Maya": "smug", "Leo": "laugh"})
+
+    f_chase = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("cam") == "track_chase"), int(total_frames * 0.72))
+    f_chase = max(140, min(total_frames - 140, f_chase))
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": 95, "p0": (-9.5, -28.0, sw_z), "p1": (-9.5, -24.5, sw_z), "mode": "walk"},
+        {"f0": 96, "f1": f_chase - 1, "p0": (-9.5, -24.5, sw_z), "p1": (-9.5, -24.5, sw_z), "mode": "talk_casual", "yaw_override": -0.15},
+        {"f0": f_chase, "f1": min(total_frames, f_chase + 185), "p0": (-9.5, -24.5, sw_z), "p1": (-9.5, -12.0, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_chase + 186), "f1": total_frames, "p0": (-9.5, -12.0, sw_z), "p1": (-9.5, -12.0, sw_z), "mode": "idle_relaxed", "yaw_override": 0.0},
+    ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.04, 0.0), (f_chase, 0.06, 0.0), (total_frames, 0.04, 0.0)])
+
+    core.animate_character_natural_18fps(sc, maya, ual, total_frames, [
+        {"f0": 1, "f1": 108, "p0": (-10.2, -29.2, sw_z), "p1": (-10.2, -25.8, sw_z), "mode": "walk"},
+        {"f0": 109, "f1": f_chase + 10, "p0": (-10.2, -25.8, sw_z), "p1": (-10.2, -25.8, sw_z), "mode": "listen_engaged", "yaw_override": -0.12},
+        {"f0": f_chase + 11, "f1": min(total_frames, f_chase + 205), "p0": (-10.2, -25.8, sw_z), "p1": (-10.2, -13.4, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_chase + 206), "f1": total_frames, "p0": (-10.2, -13.4, sw_z), "p1": (-10.2, -13.4, sw_z), "mode": "idle_relaxed", "yaw_override": 0.0},
+    ], phase_frames=7, cadence_mult=0.95, head_keys=[(1, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    core.animate_character_natural_18fps(sc, leo, ual, total_frames, [
+        {"f0": 1, "f1": f_chase - 16, "p0": (-9.4, -21.2, sw_z), "p1": (-9.4, -21.2, sw_z), "mode": "talk_casual", "yaw_override": math.pi * 0.92},
+        {"f0": f_chase - 15, "f1": min(total_frames, f_chase + 160), "p0": (-9.4, -21.2, sw_z), "p1": (-9.4, -9.2, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_chase + 161), "f1": total_frames, "p0": (-9.4, -9.2, sw_z), "p1": (-9.4, -9.2, sw_z), "mode": "idle_relaxed", "yaw_override": 0.0},
+    ], phase_frames=12, cadence_mult=1.06, head_keys=[(1, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    z = sw_z
+    presets = {
+        "wide_street": {"lens": 24.0, "loc_start": [2.2, -19.0, z + 4.4],  "loc_end": [-2.2, -22.0, z + 2.2], "tgt_start": [-11.0, -25.5, z + 2.2], "tgt_end": [-9.6, -24.5, z + 1.5]},
+        "cu_leo":      {"lens": 44.0, "loc_start": [-7.4, -23.0, z + 1.50], "loc_end": [-7.6, -22.8, z + 1.50],"tgt_start": [-9.4, -21.2, z + 1.48],  "tgt_end": [-9.4, -21.2, z + 1.48]},
+        "cu_hero":     {"lens": 42.0, "loc_start": [-7.4, -22.9, z + 1.54], "loc_end": [-7.6, -23.1, z + 1.54],"tgt_start": [-9.5, -24.5, z + 1.56],  "tgt_end": [-9.5, -24.5, z + 1.56]},
+        "action_med":  {"lens": 26.0, "loc_start": [-4.6, -22.5, z + 1.75], "loc_end": [-4.4, -23.5, z + 2.15],"tgt_start": [-9.5, -24.0, z + 1.65],  "tgt_end": [-9.5, -24.0, z + 2.10]},
+        "track_chase": {"lens": 28.0, "loc_start": [-4.6, -21.0, z + 1.65], "loc_end": [-4.6, -9.5, z + 1.65], "tgt_start": [-9.6, -23.8, z + 1.45],  "tgt_end": [-9.6, -12.4, z + 1.45]},
+        "wide":        {"lens": 24.0, "loc_start": [-3.0, -17.0, z + 2.8],  "loc_end": [2.2, -12.0, z + 6.4],  "tgt_start": [-10.0, -21.0, z + 2.2],  "tgt_end": [-12.0, -24.0, z + 3.4]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + maya["meshes"] + [maya["arm"]] + leo["meshes"] + [leo["arm"]] + cars + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.7, 0.0, 0.25)), cast_arms=[hero["arm"], maya["arm"], leo["arm"]])
+    qa_pick = [(0, min(total_frames, shots[0]["start"] + 20)), (min(len(shots) - 1, 2), min(total_frames, shots[min(len(shots) - 1, 2)]["start"] + 15)), (min(len(shots) - 1, 5), min(total_frames, shots[min(len(shots) - 1, 5)]["start"] + 15)), (len(shots) - 1, max(1, total_frames - 30))]
+    return {"set": "ep05_street_pursuit", "frames": total_frames, "sw_z": round(sw_z, 3), "ld": ld, "nudges": nudges}, shots, qa_pick
+
+
+def build_set_ep05_mainave_cycles(assets_dir: Path, repo_dir: Path, total_frames: int):
+    nbhd = core.extract_live_city_neighborhood(
+        assets_dir / "stryga_atp_city_master_v8_studio.blend",
+        focus_xy=(0.0, 20.0), active_radius=85.0, skyline_radius=190.0, keep_cars_count=4,
+    )
+    sc = bpy.context.scene
+    live_cars = nbhd["cars"]
+    road_z = probe_floor_z(sc, live_cars, -3.0, 14.0, z_top=1.50, default_z=0.06)
+    sw_x, sw_z = scan_clear_lane_x(sc, live_cars, -10.6, -8.1, 4.0, 34.0, road_z + 0.06, 0.35, prefer_x=-9.2)
+
+    car_cfgs = [
+        (-3.2, math.pi, [(1, 95.0),  (480, -45.0), (481, 98.0),  (1050, -45.0), (1051, 100.0), (total_frames, -30.0)]),
+        ( 3.2, 0.0,     [(1, -32.0), (450, 102.0), (451, -38.0), (1020, 108.0), (1021, -34.0), (total_frames, 106.0)]),
+        (-1.3, math.pi, [(1, 118.0), (660, -42.0), (661, 115.0), (total_frames, 8.0)]),
+        ( 1.3, 0.0,     [(1, -58.0), (620, 108.0), (621, -52.0), (total_frames, 114.0)]),
+    ]
+    for car, (lx, rz, keys) in zip(live_cars, car_cfgs):
+        car.rotation_mode = "XYZ"
+        car.rotation_euler = (0.0, 0.0, rz)
+        for fr, yy in keys:
+            car.location = Vector((lx, yy, road_z))
+            car.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+        if car.animation_data and car.animation_data.action:
+            for fc in car.animation_data.action.fcurves:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "LINEAR"
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep05_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Maya", "Leo"])
+    hero, maya, leo = cast["Hero"], cast["Maya"], cast["Leo"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_03_mainave_cycles", {})
+    _ep05_bind_synced_faces(cast, face_glb, sync_set, {"Hero": "smug", "Maya": "sparkle_joy", "Leo": "wide_panic"})
+
+    f_stop = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("cam") == "cu_maya"), int(total_frames * 0.28))
+    f_go = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("word") == "glide"), int(total_frames * 0.80))
+    f_stop = max(90, min(total_frames - 220, f_stop))
+    f_go = max(f_stop + 90, min(total_frames - 60, f_go))
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": f_stop - 8, "p0": (sw_x, 5.5, sw_z), "p1": (sw_x, 18.5, sw_z), "mode": "walk"},
+        {"f0": f_stop - 7, "f1": f_go - 1, "p0": (sw_x, 18.5, sw_z), "p1": (sw_x, 18.5, sw_z), "mode": "idle_relaxed", "yaw_override": -0.35},
+        {"f0": f_go, "f1": min(total_frames, f_go + 190), "p0": (sw_x, 18.5, sw_z), "p1": (sw_x, 32.0, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_go + 191), "f1": total_frames, "p0": (sw_x, 32.0, sw_z), "p1": (sw_x, 32.0, sw_z), "mode": "idle_relaxed", "yaw_override": 0.0},
+    ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.04, 0.0), (f_stop, 0.06, -0.10), (f_go, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    mx_sw = sw_x - 0.85
+    core.animate_character_natural_18fps(sc, maya, ual, total_frames, [
+        {"f0": 1, "f1": f_stop - 4, "p0": (mx_sw, 4.2, sw_z), "p1": (mx_sw, 17.2, sw_z), "mode": "walk"},
+        {"f0": f_stop - 3, "f1": f_go + 8, "p0": (mx_sw, 17.2, sw_z), "p1": (mx_sw, 17.2, sw_z), "mode": "talk_casual", "yaw_override": -0.45},
+        {"f0": f_go + 9, "f1": min(total_frames, f_go + 205), "p0": (mx_sw, 17.2, sw_z), "p1": (mx_sw, 30.8, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_go + 206), "f1": total_frames, "p0": (mx_sw, 30.8, sw_z), "p1": (mx_sw, 30.8, sw_z), "mode": "idle_relaxed", "yaw_override": 0.0},
+    ], phase_frames=7, cadence_mult=0.95, head_keys=[(1, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    core.animate_character_natural_18fps(sc, leo, ual, total_frames, [
+        {"f0": 1, "f1": f_stop + 18, "p0": (sw_x, 12.0, sw_z), "p1": (sw_x, 26.0, sw_z), "mode": "walk"},
+        {"f0": f_stop + 19, "f1": f_go - 16, "p0": (sw_x, 26.0, sw_z), "p1": (sw_x, 26.0, sw_z), "mode": "idle_relaxed", "yaw_override": math.pi * 0.92},
+        {"f0": f_go - 15, "f1": min(total_frames, f_go + 180), "p0": (sw_x, 26.0, sw_z), "p1": (sw_x, 38.0, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_go + 181), "f1": total_frames, "p0": (sw_x, 38.0, sw_z), "p1": (sw_x, 38.0, sw_z), "mode": "idle_relaxed", "yaw_override": 0.0},
+    ], phase_frames=12, cadence_mult=1.06, head_keys=[(1, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    z = sw_z
+    cx = sw_x + 4.6
+    presets = {
+        "wide_ave":  {"lens": 24.0, "loc_start": [-1.8, -8.5, z + 9.6],   "loc_end": [-2.8, 1.5, z + 3.4],    "tgt_start": [-2.5, 18.0, z + 2.4], "tgt_end": [sw_x, 12.0, z + 1.4]},
+        "cu_maya":   {"lens": 44.0, "loc_start": [mx_sw + 2.2, 18.8, z + 1.50], "loc_end": [mx_sw + 2.0, 18.6, z + 1.50], "tgt_start": [mx_sw, 17.2, z + 1.48], "tgt_end": [mx_sw, 17.2, z + 1.48]},
+        "cu_hero":   {"lens": 42.0, "loc_start": [sw_x + 2.4, 20.1, z + 1.58],  "loc_end": [sw_x + 2.2, 19.9, z + 1.58],  "tgt_start": [sw_x, 18.5, z + 1.62],  "tgt_end": [sw_x, 18.5, z + 1.62]},
+        "cycle_a":   {"lens": 30.0, "loc_start": [cx - 0.8, 20.5, z + 1.65],    "loc_end": [cx - 1.1, 19.5, z + 1.70],    "tgt_start": [sw_x, 18.5, z + 1.60],  "tgt_end": [sw_x, 18.5, z + 1.65]},
+        "cycle_b":   {"lens": 26.0, "loc_start": [cx, 16.5, z + 1.45],          "loc_end": [cx, 17.5, z + 1.95],          "tgt_start": [sw_x, 18.5, z + 1.70],  "tgt_end": [sw_x, 18.5, z + 2.05]},
+        "cycle_c":   {"lens": 34.0, "loc_start": [cx - 1.4, 21.8, z + 1.52],    "loc_end": [cx - 1.2, 21.2, z + 1.58],    "tgt_start": [sw_x, 18.5, z + 1.60],  "tgt_end": [sw_x, 18.5, z + 1.66]},
+        "track_ave": {"lens": 28.0, "loc_start": [cx, 20.5, z + 1.55],          "loc_end": [cx, 35.0, z + 1.65],          "tgt_start": [sw_x, 19.5, z + 1.45],  "tgt_end": [sw_x, 32.0, z + 1.45]},
+        "wide":      {"lens": 22.0, "loc_start": [-2.0, 22.0, z + 3.6],         "loc_end": [-0.8, 13.0, z + 9.2],         "tgt_start": [sw_x + 2.5, 36.0, z + 3.2], "tgt_end": [0.0, 50.0, z + 6.4]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + maya["meshes"] + [maya["arm"]] + leo["meshes"] + [leo["arm"]] + live_cars + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.8, 0.0, 0.25)), cast_arms=[hero["arm"], maya["arm"], leo["arm"]])
+    qa_pick = [(0, min(total_frames, shots[0]["start"] + 20)), (min(len(shots) - 1, 3), min(total_frames, shots[min(len(shots) - 1, 3)]["start"] + 12)), (min(len(shots) - 1, 6), min(total_frames, shots[min(len(shots) - 1, 6)]["start"] + 12)), (len(shots) - 1, max(1, total_frames - 30))]
+    return {"set": "ep05_mainave_cycles", "frames": total_frames, "sw_x": sw_x, "sw_z": sw_z, "ld": ld, "nudges": nudges}, shots, qa_pick
+
+
+def build_set_ep05_school_showdown(assets_dir: Path, repo_dir: Path, total_frames: int):
+    nbhd = core.extract_live_city_neighborhood(
+        assets_dir / "stryga_atp_city_master_v8_studio.blend",
+        focus_xy=(25.0, -23.0), active_radius=85.0, skyline_radius=190.0, keep_cars_count=0,
+    )
+    sc = bpy.context.scene
+    sch_z = probe_floor_z(sc, [], 27.4, -21.4, z_top=2.5, default_z=0.204)
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep05_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Maya", "Leo", "Coach"])
+    hero, maya, leo, coach = cast["Hero"], cast["Maya"], cast["Leo"], cast["Coach"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_04_school_showdown", {})
+    _ep05_bind_synced_faces(cast, face_glb, sync_set, {"Hero": "smug", "Maya": "sparkle_joy", "Leo": "smug", "Coach": "smug"})
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": 90, "p0": (22.0, -21.4, sch_z), "p1": (27.4, -21.4, sch_z), "mode": "walk"},
+        {"f0": 91, "f1": total_frames, "p0": (27.4, -21.4, sch_z), "p1": (27.4, -21.4, sch_z), "mode": "idle_relaxed", "yaw_override": -math.pi * 0.5},
+    ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.04, 0.0), (total_frames, 0.06, 0.0)])
+
+    core.animate_character_natural_18fps(sc, maya, ual, total_frames, [
+        {"f0": 1, "f1": 102, "p0": (20.5, -22.6, sch_z), "p1": (25.2, -22.6, sch_z), "mode": "walk"},
+        {"f0": 103, "f1": total_frames, "p0": (25.2, -22.6, sch_z), "p1": (25.2, -22.6, sch_z), "mode": "talk_casual", "yaw_override": -1.2},
+    ], phase_frames=6, cadence_mult=0.95, head_keys=[(1, 0.04, 0.0), (total_frames, 0.06, 0.0)])
+
+    core.animate_character_natural_18fps(sc, leo, ual, total_frames, [
+        {"f0": 1, "f1": total_frames, "p0": (29.4, -20.2, sch_z), "p1": (29.4, -20.2, sch_z), "mode": "talk_casual", "yaw_override": 1.9},
+    ], phase_frames=11, cadence_mult=1.04, head_keys=[(1, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    core.animate_character_natural_18fps(sc, coach, ual, total_frames, [
+        {"f0": 1, "f1": total_frames, "p0": (29.6, -22.4, sch_z), "p1": (29.6, -22.4, sch_z), "mode": "talk_casual", "yaw_override": 1.25},
+    ], phase_frames=3, cadence_mult=0.97, head_keys=[(1, 0.04, 0.0), (total_frames, 0.04, 0.0)])
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    z = sch_z
+    presets = {
+        "cu_coach":         {"lens": 44.0, "loc_start": [27.4, -20.8, z + 1.50], "loc_end": [27.6, -21.0, z + 1.50], "tgt_start": [29.6, -22.4, z + 1.48], "tgt_end": [29.6, -22.4, z + 1.48]},
+        "action_courtyard": {"lens": 24.0, "loc_start": [26.8, -14.0, z + 2.00], "loc_end": [27.8, -14.6, z + 2.65], "tgt_start": [27.4, -21.4, z + 1.65], "tgt_end": [27.4, -21.4, z + 2.40]},
+        "cu_hero":          {"lens": 40.0, "loc_start": [27.4, -18.8, z + 1.65], "loc_end": [27.2, -18.6, z + 1.75], "tgt_start": [27.4, -21.4, z + 1.70], "tgt_end": [27.4, -21.4, z + 1.75]},
+        "cu_leo":           {"lens": 44.0, "loc_start": [27.6, -18.6, z + 1.50], "loc_end": [27.8, -18.8, z + 1.50], "tgt_start": [29.4, -20.2, z + 1.48], "tgt_end": [29.4, -20.2, z + 1.48]},
+        "crane_finale":     {"lens": 22.0, "loc_start": [26.5, -14.2, z + 2.40], "loc_end": [17.0, -7.5, z + 9.20],  "tgt_start": [27.4, -21.4, z + 1.85], "tgt_end": [27.6, -25.0, z + 4.20]},
+        "wide":             {"lens": 24.0, "loc_start": [22.0, -13.0, z + 3.60], "loc_end": [26.0, -14.8, z + 2.10], "tgt_start": [27.4, -21.4, z + 1.60], "tgt_end": [27.4, -21.4, z + 1.50]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + maya["meshes"] + [maya["arm"]] + leo["meshes"] + [leo["arm"]] + coach["meshes"] + [coach["arm"]] + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.0, 0.8, 0.25)), cast_arms=[hero["arm"], maya["arm"], leo["arm"], coach["arm"]])
+    qa_pick = [(0, min(total_frames, shots[0]["start"] + 20)), (min(len(shots) - 1, 3), min(total_frames, shots[min(len(shots) - 1, 3)]["start"] + 15)), (min(len(shots) - 1, 5), min(total_frames, shots[min(len(shots) - 1, 5)]["start"] + 15)), (len(shots) - 1, max(1, total_frames - 30))]
+    return {"set": "ep05_school_showdown", "frames": total_frames, "sch_z": round(sch_z, 3), "ld": ld, "nudges": nudges}, shots, qa_pick
+
+ACTIVE_AUDIO_SYNC = {}
+
+
 def main():
     t0 = time.time()
     args = parse_args()
     ep = json.loads(Path(args.episode).read_text(encoding="utf-8"))
     set_cfg = next(s for s in ep["sets"] if s["set_id"] == args.set_id)
     fps = int(ep["fps"])
-    total_frames = int(set_cfg["frames"])
+    global ACTIVE_AUDIO_SYNC
+    if args.audio_sync and Path(args.audio_sync).exists():
+        ACTIVE_AUDIO_SYNC = json.loads(Path(args.audio_sync).read_text(encoding="utf-8"))
+    set_sync = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get(args.set_id, {})
+    total_frames = int(set_sync.get("frames") or set_cfg["frames"])
     adir = Path(args.assets_dir)
     rdir = Path(args.repo_dir)
 
@@ -1849,6 +2311,10 @@ def main():
         "ep04_live_waterfront_pier": build_set_ep04_live_waterfront_pier,
         "ep04_live_uptown_towers": build_set_ep04_live_uptown_towers,
         "ep04_live_boxing_arena": build_set_ep04_live_boxing_arena,
+        "ep05_bedroom_gravity": build_set_ep05_bedroom_gravity,
+        "ep05_street_pursuit": build_set_ep05_street_pursuit,
+        "ep05_mainave_cycles": build_set_ep05_mainave_cycles,
+        "ep05_school_showdown": build_set_ep05_school_showdown,
     }
     info, shots, qa_pick = builders[set_cfg["kind"]](adir, rdir, total_frames)
     sc = bpy.context.scene

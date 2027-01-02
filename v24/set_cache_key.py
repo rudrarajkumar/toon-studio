@@ -50,7 +50,12 @@ def main():
                 queue.append(node.id)
 
     h = hashlib.sha256()
-    h.update(b"stryga-set-v1|")
+    h.update(b"stryga-set-v3|")
+    for k in ("fenrir_script", "cue_sheet"):
+        if ep.get(k):
+            fp = repo / ep[k]
+            if fp.exists():
+                h.update(fp.read_bytes())
     h.update(json.dumps(set_cfg, sort_keys=True).encode("utf-8"))
     h.update(f"|fps={ep.get('fps', 18)}|w={ep.get('res_width', 1280)}|h={ep.get('res_height', 720)}|".encode("utf-8"))
 
