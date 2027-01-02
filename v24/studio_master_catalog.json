@@ -54,106 +54,93 @@
       "gaze_up"
     ]
   },
-  "hair_and_props_v2_slots": [
+  "hair_sculpt_16_styles": [
     {
-      "slot": 0,
-      "cx": 4.5,
-      "cy": 0.021,
-      "size": [
-        0.557,
-        0.419,
-        0.355
-      ],
-      "faces": 12672
+      "style": "g_00_hero_slick_tendrils",
+      "meshes": 32,
+      "faces": 13796
     },
     {
-      "slot": 1,
-      "cx": 0.0,
-      "cy": 0.031,
-      "size": [
-        0.419,
-        0.379,
-        0.265
-      ],
-      "faces": 3488
+      "style": "g_01_classic_side_part",
+      "meshes": 26,
+      "faces": 8440
     },
     {
-      "slot": 2,
-      "cx": 0.9,
-      "cy": 0.031,
-      "size": [
-        0.419,
-        0.379,
-        0.265
-      ],
-      "faces": 3488
+      "style": "g_02_layered_fringe",
+      "meshes": 30,
+      "faces": 8960
     },
     {
-      "slot": 3,
-      "cx": 1.8,
-      "cy": 0.031,
-      "size": [
-        0.419,
-        0.379,
-        0.265
-      ],
-      "faces": 3488
+      "style": "g_03_bowl_layers",
+      "meshes": 28,
+      "faces": 8360
     },
     {
-      "slot": 4,
-      "cx": 5.4,
-      "cy": 0.031,
-      "size": [
-        0.419,
-        0.379,
-        0.265
-      ],
-      "faces": 3488
+      "style": "g_04_midpart_wave",
+      "meshes": 29,
+      "faces": 9460
     },
     {
-      "slot": 5,
-      "cx": 6.3,
-      "cy": 0.031,
-      "size": [
-        0.419,
-        0.379,
-        0.265
-      ],
-      "faces": 3488
+      "style": "g_05_swept_side_wave",
+      "meshes": 26,
+      "faces": 8440
     },
     {
-      "slot": 6,
-      "cx": 7.2,
-      "cy": 0.031,
-      "size": [
-        0.419,
-        0.379,
-        0.265
-      ],
-      "faces": 3488
+      "style": "g_06_textured_crop",
+      "meshes": 40,
+      "faces": 9240
     },
     {
-      "slot": 7,
-      "cx": 2.7,
-      "cy": 0.043,
-      "size": [
-        0.422,
-        0.403,
-        0.337
-      ],
-      "faces": 4208
+      "style": "g_07_curtain_middle",
+      "meshes": 31,
+      "faces": 10180
     },
     {
-      "slot": 8,
-      "cx": 3.6,
-      "cy": 0.051,
-      "size": [
-        0.533,
-        0.446,
-        0.604
-      ],
-      "faces": 9768
+      "style": "g_08_spiky_quiff",
+      "meshes": 31,
+      "faces": 8300
+    },
+    {
+      "style": "g_09_pompadour_part",
+      "meshes": 26,
+      "faces": 8440
+    },
+    {
+      "style": "g_10_flowing_long_wave",
+      "meshes": 13,
+      "faces": 6224
+    },
+    {
+      "style": "g_11_curly_afro",
+      "meshes": 47,
+      "faces": 9700
+    },
+    {
+      "style": "g_12_twin_buns",
+      "meshes": 36,
+      "faces": 9760
+    },
+    {
+      "style": "g_13_high_ponytail",
+      "meshes": 31,
+      "faces": 9060
+    },
+    {
+      "style": "g_14_top_bun",
+      "meshes": 31,
+      "faces": 8660
+    },
+    {
+      "style": "g_15_elder_waves",
+      "meshes": 19,
+      "faces": 4580
     }
+  ],
+  "glasses_and_props_v2": [
+    "glasses_round",
+    "glasses_rect",
+    "glasses_sunglasses",
+    "glasses_aviator"
   ],
   "outfit_engine_v6_catalog": [
     {
