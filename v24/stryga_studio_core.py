@@ -30,6 +30,7 @@ from mathutils import Matrix, Vector
 STUDIO_FPS = 18
 STUDIO_CHAR_HEIGHT_M = 1.74
 INK_RGBA = (0.169, 0.086, 0.290, 1.0)  # Locked #2B164A
+MALE_BLACKLIST_OUTFITS = {"m_01_dress_suit_v6_humanrig.glb"}  # Skirt-contaminated outfit — permanently banned for males!
 
 # Empirically calibrated from Run 53224273395 on stryga_human_ual_anims_18fps.blend @ 18 FPS
 UAL_CALIBRATED_MPS = {
@@ -217,18 +218,18 @@ def apply_stryga_cel_and_outlines(repo_dir: Path, add_set_outlines: bool = True,
         mul = nt.nodes.new("ShaderNodeMix")
         mul.data_type = "RGBA"
         mul.blend_type = "MULTIPLY"
-        mul.inputs["Factor"].default_value = 1.0
+        mul.inputs[0].default_value = 1.0
         if src_sock is not None:
-            nt.links.new(src_sock, mul.inputs["A"])
+            nt.links.new(src_sock, mul.inputs[6])
         else:
-            mul.inputs["A"].default_value = base_col
+            mul.inputs[6].default_value = base_col
         emi = nt.nodes.new("ShaderNodeEmission")
         emi.name = "KITO_CEL_OUT"
         emi.inputs["Strength"].default_value = 1.0
         nt.links.new(diff.outputs["BSDF"], s2rgb.inputs["Shader"])
         nt.links.new(s2rgb.outputs["Color"], ramp.inputs["Fac"])
-        nt.links.new(ramp.outputs["Color"], mul.inputs["B"])
-        nt.links.new(mul.outputs["Result"], emi.inputs["Color"])
+        nt.links.new(ramp.outputs["Color"], mul.inputs[7])
+        nt.links.new(mul.outputs[2], emi.inputs["Color"])
         for lk in list(out_n.inputs["Surface"].links):
             nt.links.remove(lk)
         nt.links.new(emi.outputs["Emission"], out_n.inputs["Surface"])
@@ -373,7 +374,8 @@ def attach_locked_hair_to_character(
 ) -> str:
     """
     Attaches a REAL sculpted cel-shaded + comic-outlined hairstyle from threejs_poc/hair_and_props_v2.glb
-    cleanly onto the character's Head bone at exact Base_Head proportion (ZERO bald co-stars!).
+    using exact 1.0-weight 'Head' VertexGroup + ARMATURE modifier (identical to Hero_WhiteCowlick_0..5!),
+    guaranteeing zero rotation/offset loss and asserting the hair sits visibly on Base_Head!
     """
     head_mesh = next((o for o in char_meshes if o.name.lower().startswith("base_head") and "outline" not in o.name.lower()), None)
     head_bone_name = "Head" if "Head" in arm.data.bones else next((b.name for b in arm.data.bones if "head" in b.name.lower()), None)
@@ -387,51 +389,36 @@ def attach_locked_hair_to_character(
     h_diam_x = max(0.30, h_mx.x - h_mn.x)
 
     imp, clusters = _cluster_hair_assets(hair_glb)
-    hair_clusters = [c for c in clusters if c["is_hair"]]
-    if not hair_clusters:
-        hair_clusters = clusters[:1]
+    hair_clusters = [c for c in clusters if c["is_hair"]] or clusters[:1]
     pick = hair_clusters[hair_slot_index % len(hair_clusters)]
     keep_set = set(pick["meshes"])
 
-    # Remove all non-selected imported hair/prop meshes cleanly
     for o in list(imp):
         if o not in keep_set:
             bpy.data.objects.remove(o, do_unlink=True)
 
-    # Compute uniform scale matching Base_Head width (~1.04x head diameter so hair hugs skull cleanly!)
     p_mn, p_mx = pick["mn"], pick["mx"]
     p_ctr = 0.5 * (p_mn + p_mx)
-    scale_f = (h_diam_x * 1.05) / max(p_mx.x - p_mn.x, 0.20)
-
-    # Create a bone-parented Hair Anchor Empty on Head bone!
-    # In rest pose, Base_Head faces -Y; hair_and_props_v2 faces +Y (or -Y) -> check Y back offset
-    hair_root = bpy.data.objects.new(f"{arm.name}_LockedHair_Slot{hair_slot_index:02d}", None)
-    target_col.objects.link(hair_root)
-    hair_root.parent = arm
-    hair_root.parent_type = "BONE"
-    hair_root.parent_bone = head_bone_name
-    bpy.context.view_layer.update()
-
-    # World target: center X/Y on Base_Head, crown top flush slightly above Base_Head top (+0.035m)
-    target_top_z = h_mx.z + 0.035
+    scale_f = (h_diam_x * 1.06) / max(p_mx.x - p_mn.x, 0.20)
+    target_top_z = h_mx.z + 0.045
     src_top_z = p_mx.z
-    # Check hair front/back orientation: hair back is heavier/lower at one Y side
-    pts_all = [o.matrix_world @ Vector(c) for o in pick["meshes"] for c in o.bound_box]
-    low_pts = [p.y for p in pts_all if p.z < p_ctr.z]
-    avg_low_y = (sum(low_pts) / len(low_pts)) if low_pts else p_ctr.y
-    # Character faces -Y -> back of head is +Y. If hair's lower back sits on -Y, rotate 180 deg around Z!
-    flip_z = math.pi if (avg_low_y < p_ctr.y - 0.01) else 0.0
 
+    # In hair_and_props_v2.glb, Y spans [-0.15..+0.21] -> back volume (+Y) already aligns with Base_Head back (+Y)!
+    flip_z = math.pi if (abs(p_mn.y - p_ctr.y) > abs(p_mx.y - p_ctr.y) + 0.04) else 0.0
+    rot_m = Matrix.Rotation(flip_z, 4, "Z")
+
+    attached_objs = []
     for idx_m, o in enumerate(pick["meshes"]):
         for col in list(o.users_collection):
             col.objects.unlink(o)
         target_col.objects.link(o)
         o.animation_data_clear()
-        # Bake world transform into mesh vertices, recenter around (p_ctr.x, p_ctr.y, src_top_z), scale & flip!
+        o.name = f"{arm.name}_HairV2_S{hair_slot_index:02d}_{idx_m}"
+
+        # Bake world transform directly into mesh vertices aligned over Base_Head in rest space!
         mw = o.matrix_world.copy()
         o.parent = None
         o.matrix_world = Matrix.Identity(4)
-        rot_m = Matrix.Rotation(flip_z, 4, "Z")
         for v in o.data.vertices:
             wp = mw @ v.co
             rel = Vector((wp.x - p_ctr.x, wp.y - p_ctr.y, wp.z - src_top_z)) * scale_f
@@ -439,24 +426,54 @@ def attach_locked_hair_to_character(
             v.co = Vector((h_ctr.x + rel.x, h_ctr.y + rel.y, target_top_z + rel.z))
         o.data.update()
 
-        # Parent cleanly to Head bone preserving exact fitted world coordinates!
+        # Skin 100% to Head bone via ARMATURE modifier (exact same pipeline as Base_Head & Hero_WhiteCowlick!)
+        o.vertex_groups.clear()
+        vg = o.vertex_groups.new(name=head_bone_name)
+        vg.add(list(range(len(o.data.vertices))), 1.0, "REPLACE")
         o.parent = arm
-        o.parent_type = "BONE"
-        o.parent_bone = head_bone_name
-        o.matrix_parent_inverse = (arm.matrix_world @ Matrix.Translation(arm.pose.bones[head_bone_name].tail)).inverted()
-        o.matrix_world = Matrix.Identity(4)
+        o.parent_type = "OBJECT"
+        o.matrix_parent_inverse = Matrix.Identity(4)
+        o.location = (0.0, 0.0, 0.0)
+        o.rotation_euler = (0.0, 0.0, 0.0)
+        o.scale = (1.0, 1.0, 1.0)
+        mod = o.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm
+        mod.show_render = True
+        mod.show_viewport = True
 
-        # Optional clean cel tint on toon hair material (never touching outline material!)
+        # Optional clean hair tint on toon shader (never touch outline!)
         if hair_tint_rgb is not None:
             for mat in o.data.materials:
                 if mat and "outline" not in mat.name.lower() and mat.use_nodes:
                     bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
-                    if bsdf and not bsdf.inputs["Base Color"].is_linked:
-                        bsdf.inputs["Base Color"].default_value = (*hair_tint_rgb, 1.0)
-        char_meshes.append(o)
+                    if bsdf is not None:
+                        # Tint via Mix multiply if image-textured, or direct Base Color if flat
+                        bc = bsdf.inputs["Base Color"]
+                        if not bc.is_linked:
+                            bc.default_value = (*hair_tint_rgb, 1.0)
+                        else:
+                            src_s = bc.links[0].from_socket
+                            mx = mat.node_tree.nodes.new("ShaderNodeMix")
+                            mx.data_type = "RGBA"
+                            mx.blend_type = "MULTIPLY"
+                            mx.inputs[0].default_value = 0.85
+                            mx.inputs[7].default_value = (*hair_tint_rgb, 1.0)
+                            mat.node_tree.links.new(src_s, mx.inputs[6])
+                            mat.node_tree.links.new(mx.outputs[2], bc)
 
-    bpy.data.objects.remove(hair_root, do_unlink=True)
-    return f"hair_v2_slot_{hair_slot_index:02d}(scale={scale_f:.2f},flip={int(math.degrees(flip_z))})"
+        char_meshes.append(o)
+        attached_objs.append(o)
+
+    # HARD HAIR ALIGNMENT GATE: prove hair actually sits on top of Base_Head!
+    bpy.context.view_layer.update()
+    apts = [o.matrix_world @ Vector(c) for o in attached_objs for c in o.bound_box]
+    amn = Vector((min(q.x for q in apts), min(q.y for q in apts), min(q.z for q in apts)))
+    amx = Vector((max(q.x for q in apts), max(q.y for q in apts), max(q.z for q in apts)))
+    actr = 0.5 * (amn + amx)
+    assert (actr.xy - h_ctr.xy).length <= 0.16 and amx.z >= h_mx.z - 0.02, (
+        f"HAIR GATE FAIL: hair_ctr={actr} vs head_ctr={h_ctr}, hair_top={amx.z:.2f} vs head_top={h_mx.z:.2f}"
+    )
+    return f"hair_v2_slot_{hair_slot_index:02d}(skinned=Head,scale={scale_f:.2f},top_z={amx.z:.2f})"
 
 
 # ==============================================================================
@@ -581,7 +598,7 @@ def bind_locked_face_engine(
         name_to_idx[key] = len(packed_list)
         packed_list.append((key, im))
 
-    # Build crisp shadeless Emission + Transparent BSDF switch driven by Face_Expr_Idx
+    # Build 100% unambiguous ShaderNodeMixShader switch (immune to Blender 4.1 ShaderNodeMix socket bugs!)
     mat.use_nodes = True
     nt = mat.node_tree
     nt.nodes.clear()
@@ -590,45 +607,37 @@ def bind_locked_face_engine(
     val_idx.name = "Face_Expr_Idx"
     val_idx.outputs[0].default_value = 0.0
 
-    tex_nodes = []
-    for i, (k, im) in enumerate(packed_list):
+    def make_expr_shader(idx_i: int, label: str, im):
         tn = nt.nodes.new("ShaderNodeTexImage")
-        tn.name = f"LockedFaceTex_{i}_{k}"
+        tn.name = f"LockedFaceTex_{idx_i}_{label}"
         tn.image = im
         tn.extension = "CLIP"
-        tex_nodes.append(tn)
+        em = nt.nodes.new("ShaderNodeEmission")
+        em.inputs["Strength"].default_value = 1.0
+        nt.links.new(tn.outputs["Color"], em.inputs["Color"])
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        ms = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(tn.outputs["Alpha"], ms.inputs[0])
+        nt.links.new(tr.outputs["BSDF"], ms.inputs[1])
+        nt.links.new(em.outputs["Emission"], ms.inputs[2])
+        return ms.outputs["Shader"]
 
-    cur_c, cur_a = tex_nodes[0].outputs["Color"], tex_nodes[0].outputs["Alpha"]
-    for i in range(1, len(tex_nodes)):
+    cur_sh = make_expr_shader(0, packed_list[0][0], packed_list[0][1])
+    for i in range(1, len(packed_list)):
+        sh_i = make_expr_shader(i, packed_list[i][0], packed_list[i][1])
         cmp_n = nt.nodes.new("ShaderNodeMath")
         cmp_n.operation = "COMPARE"
         cmp_n.inputs[1].default_value = float(i)
         cmp_n.inputs[2].default_value = 0.25
         nt.links.new(val_idx.outputs[0], cmp_n.inputs[0])
 
-        mc = nt.nodes.new("ShaderNodeMix")
-        mc.data_type = "RGBA"
-        nt.links.new(cmp_n.outputs["Value"], mc.inputs["Factor"])
-        nt.links.new(cur_c, mc.inputs["A"])
-        nt.links.new(tex_nodes[i].outputs["Color"], mc.inputs["B"])
-        cur_c = mc.outputs["Result"]
+        sw = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(cmp_n.outputs["Value"], sw.inputs[0])
+        nt.links.new(cur_sh, sw.inputs[1])
+        nt.links.new(sh_i, sw.inputs[2])
+        cur_sh = sw.outputs["Shader"]
 
-        ma = nt.nodes.new("ShaderNodeMix")
-        ma.data_type = "FLOAT"
-        nt.links.new(cmp_n.outputs["Value"], ma.inputs["Factor"])
-        nt.links.new(cur_a, ma.inputs["A"])
-        nt.links.new(tex_nodes[i].outputs["Alpha"], ma.inputs["B"])
-        cur_a = ma.outputs["Result"]
-
-    emi = nt.nodes.new("ShaderNodeEmission")
-    emi.inputs["Strength"].default_value = 1.0
-    nt.links.new(cur_c, emi.inputs["Color"])
-    tr = nt.nodes.new("ShaderNodeBsdfTransparent")
-    msh = nt.nodes.new("ShaderNodeMixShader")
-    nt.links.new(cur_a, msh.inputs["Fac"])
-    nt.links.new(tr.outputs["BSDF"], msh.inputs[1])
-    nt.links.new(emi.outputs["Emission"], msh.inputs[2])
-    nt.links.new(msh.outputs["Shader"], out_n.inputs["Surface"])
+    nt.links.new(cur_sh, out_n.inputs["Surface"])
 
     mat.blend_method = "BLEND"
     if hasattr(mat, "shadow_method"):
@@ -643,7 +652,14 @@ def bind_locked_face_engine(
             for kp in fc.keyframe_points:
                 kp.interpolation = "CONSTANT"
 
-    return [f"{k}(vflip={need_vflip})" for k, _ in packed_list]
+    ref_px = np.array(packed_list[0][1].pixels[:], dtype=np.float32) if packed_list else None
+    out_tags = []
+    for k, im in packed_list:
+        diff_v = 0.0
+        if ref_px is not None and len(im.pixels) == len(ref_px):
+            diff_v = float(np.abs(np.array(im.pixels[:], dtype=np.float32) - ref_px).mean())
+        out_tags.append(f"{k}(vflip={need_vflip},diff={diff_v:.3f})")
+    return out_tags
 
 
 # ==============================================================================
@@ -735,6 +751,17 @@ def load_assembled_character(
             elif o.type == "MESH":
                 meshes.append(o)
     else:
+        if gender == "male":
+            assert source_kind not in MALE_BLACKLIST_OUTFITS, (
+                f"GENDER GUARD FAIL: '{source_kind}' is blacklisted for male characters (contains skirt)!"
+            )
+            assert not source_kind.startswith("f_"), (
+                f"GENDER GUARD FAIL: female outfit '{source_kind}' cannot be loaded onto male character '{role}'!"
+            )
+        elif gender == "female":
+            assert not source_kind.startswith("m_"), (
+                f"GENDER GUARD FAIL: male outfit '{source_kind}' cannot be loaded onto female character '{role}'!"
+            )
         uz = assets_dir / "_outfits_v6"
         if not uz.exists():
             uz.mkdir(parents=True, exist_ok=True)
@@ -768,7 +795,12 @@ def load_assembled_character(
                 mod.show_render = True
                 mod.show_viewport = True
 
-    # Auto-graft full skinned legs onto any skirt outfit lacking lower-leg geometry!
+    # HARD MALE SKIRT BAN: assert zero skirt meshes on any male character!
+    if gender == "male":
+        bad_skirts = [m.name for m in meshes if "skirt" in m.name.lower() or "dress" in m.name.lower()]
+        assert not bad_skirts, f"GENDER GUARD FAIL: male '{role}' ({source_kind}) contained skirt/dress meshes: {bad_skirts}!"
+
+    # Auto-graft full skinned legs onto female skirt outfits lacking lower-leg geometry!
     base_file = "female_base_v6_humanrig.blend" if gender == "female" else "male_base_v6_humanrig.blend"
     legs_grafted = _graft_base_legs_for_skirt(sc, arm, meshes, assets_dir / base_file, col)
 

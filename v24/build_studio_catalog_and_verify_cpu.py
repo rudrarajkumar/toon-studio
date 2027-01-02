@@ -53,6 +53,8 @@ def scan_all_outfits_catalog(assets_dir: Path) -> list[dict]:
             "has_full_legs": has_full_legs,
             "needs_leg_graft": not has_full_legs,
             "has_stray_icosphere_purged_by_core": has_stray,
+            "has_skirt_mesh": any("skirt" in o.name.lower() for o in non_stray),
+            "blacklisted_for_male": glb.name in core.MALE_BLACKLIST_OUTFITS,
         })
     return rows
 
@@ -104,10 +106,10 @@ def scan_real_sets_catalog(assets_dir: Path) -> dict:
         }
     }
     for fname, kind in (
-        ("hero_apartment_p2_closeup.glb", "interior_apartment_and_cafe_alley"),
-        ("hero_house_v2.glb", "interior_2story_house_and_yard"),
-        ("school_campus_p3_closeup.glb", "school_courtyard_and_classroom"),
-        ("school_playground_v1.glb", "school_playground_exterior"),
+        ("hero_apartment_p2_closeup.glb", "interior_only_cutaway_no_roof"),
+        ("hero_house_v2.glb", "full_roofed_house_exterior_and_interior"),
+        ("school_campus_p3_closeup.glb", "interior_only_cutaway_no_roof"),
+        ("school_playground_v1.glb", "full_roofed_school_and_playground"),
     ):
         p = assets_dir / fname
         if not p.exists():
@@ -240,7 +242,7 @@ def main():
         hair_slot=0, hair_tint_rgb=(0.24, 0.14, 0.10),
     )
     c_dir = core.load_assembled_character(
-        sc, adir, rdir, "Director", "m_01_dress_suit_v6_humanrig.glb", "male",
+        sc, adir, rdir, "Director", "m_05_oxford_smart_v6_humanrig.glb", "male",
         hair_slot=2, hair_tint_rgb=(0.14, 0.14, 0.18),
     )
 
@@ -266,44 +268,43 @@ def main():
     # Panel 1: Full-body 3-character lineup (proves full legs on f_01 skirt, sculpted hair, 0 stray icosphere, 0.0cm ground contact!)
     render_cam(sc, cam, (0.0, -3.9, 1.02), (0.0, 0.0, 0.90), 34.0, qa_dir / "p1_cast_lineup.jpg")
     # Panel 2: Tight 2-shot of Hero (locked male shock) & Maya (locked female sparkle_joy)
-    render_cam(sc, cam, (-0.52, -1.75, 1.48), (-0.52, 0.0, 1.44), 48.0, qa_dir / "p2_locked_faces.jpg")
+    render_cam(sc, cam, (-0.52, -2.55, 1.50), (-0.52, 0.0, 1.46), 42.0, qa_dir / "p2_locked_faces.jpg")
 
-    # 3) VISUAL PROOF PANEL 3: Real locked hero_apartment_p2_closeup.glb (cel-shaded + comic-outlined!)
+    # 3) VISUAL PROOF PANEL 3: FULL-ROOFED Live City Buildings pulled straight from stryga_atp_city_master_v8_studio.blend!
+    bpy.ops.wm.open_mainfile(filepath=str(adir / "stryga_atp_city_master_v8_studio.blend"))
+    sc = bpy.context.scene
+    # Drop heavy animals/NPCs/crowds only, keep whole roofed city tiles + sky bowl!
+    for cname in ("ATP_V7_LivingAnimals", "ATP_V7_LivingNPCs", "ATP_V7_LivingCrowds"):
+        col = bpy.data.collections.get(cname)
+        if col:
+            for o in list(col.all_objects):
+                bpy.data.objects.remove(o, do_unlink=True)
+    core.lock_studio_eevee_18fps(sc)
+    sc.render.resolution_x = 800
+    sc.render.resolution_y = 450
+    ld_apt = core.apply_stryga_cel_and_outlines(rdir, add_set_outlines=False)
+    cam = bpy.data.objects.new("QA_Cam", bpy.data.cameras.new("QA_Cam"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.clip_end = 2500.0
+    render_cam(sc, cam, (-2.0, -8.0, 9.5), (-3.0, 22.0, 4.0), 24.0, qa_dir / "p3_real_apartment.jpg")
+
+    # 4) VISUAL PROOF PANEL 4: FULL-ROOFED school_playground_v1.glb (clocktower + roofs + trees, cel-shaded + comic-outlined!)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
     setup_studio_light_and_sky(sc)
     core.lock_studio_eevee_18fps(sc)
     sc.render.resolution_x = 800
     sc.render.resolution_y = 450
-    bpy.ops.import_scene.gltf(filepath=str(adir / "hero_apartment_p2_closeup.glb"))
+    bpy.ops.import_scene.gltf(filepath=str(adir / "school_playground_v1.glb"))
     bpy.context.view_layer.update()
-    ld_apt = core.apply_stryga_cel_and_outlines(rdir, add_set_outlines=True, set_outline_thickness=0.015)
+    ld_sch = core.apply_stryga_cel_and_outlines(rdir, add_set_outlines=True, set_outline_thickness=0.022)
     cam = bpy.data.objects.new("QA_Cam", bpy.data.cameras.new("QA_Cam"))
     sc.collection.objects.link(cam)
     sc.camera = cam
     cam.data.clip_end = 1500.0
-    # Frame Hero's apartment exterior/cafe/bedroom overview cleanly from east side looking into the building
-    apt_meta = sets_cat["hero_apartment_p2_closeup.glb"]
-    rug = apt_meta["landmarks"].get("Bed_BullseyeRug", {"ctr": [-17.5, -20.9, 3.68]})["ctr"]
-    render_cam(sc, cam, (rug[0] + 14.5, rug[1] - 4.0, rug[2] + 3.0), (rug[0], rug[1] - 3.5, rug[2] - 0.8), 26.0, qa_dir / "p3_real_apartment.jpg")
-
-    # 4) VISUAL PROOF PANEL 4: Real locked school_campus_p3_closeup.glb courtyard (cel-shaded + comic-outlined!)
-    bpy.ops.wm.read_factory_settings(use_empty=True)
-    sc = bpy.context.scene
-    setup_studio_light_and_sky(sc)
-    core.lock_studio_eevee_18fps(sc)
-    sc.render.resolution_x = 800
-    sc.render.resolution_y = 450
-    bpy.ops.import_scene.gltf(filepath=str(adir / "school_campus_p3_closeup.glb"))
-    bpy.context.view_layer.update()
-    ld_sch = core.apply_stryga_cel_and_outlines(rdir, add_set_outlines=True, set_outline_thickness=0.018)
-    cam = bpy.data.objects.new("QA_Cam", bpy.data.cameras.new("QA_Cam"))
-    sc.collection.objects.link(cam)
-    sc.camera = cam
-    cam.data.clip_end = 1500.0
-    sch_meta = sets_cat["school_campus_p3_closeup.glb"]
-    tc = sch_meta["landmarks"].get("Yard_TargetCircle", {"ctr": [27.5, -21.8, 0.16]})["ctr"]
-    render_cam(sc, cam, (tc[0] + 6.0, tc[1] + 15.0, tc[2] + 5.2), (tc[0] + 2.0, tc[1] - 6.0, tc[2] + 1.8), 24.0, qa_dir / "p4_real_school.jpg")
+    # Frame the full-roofed school building + clocktower (X~84, Y~-40, Z~0..15.4) + playground from south-east!
+    render_cam(sc, cam, (116.0, -76.0, 12.5), (90.0, -45.0, 5.5), 26.0, qa_dir / "p4_real_school.jpg")
 
     rep = [
         "=== STRYGA STUDIO MASTER CATALOG & CORE VERIFICATION REPORT (INR 0.00) ===",

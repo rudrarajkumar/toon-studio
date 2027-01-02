@@ -45,7 +45,8 @@ jobs:
             hero_apartment_p2_closeup.glb \
             hero_house_v2.glb \
             school_campus_p3_closeup.glb \
-            school_playground_v1.glb; do
+            school_playground_v1.glb \
+            stryga_atp_city_master_v8_studio.blend; do
             curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
               -H "Authorization: Bearer ${GH_TOKEN}" "${LIB_URL}/${F}" -o "/tmp/vc_assets/${F}"
           done
