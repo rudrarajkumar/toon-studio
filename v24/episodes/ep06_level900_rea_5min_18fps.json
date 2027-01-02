@@ -1,0 +1,50 @@
+{
+  "episode_id": "ep06_level900_rea_5min_18fps",
+  "title": "What If You Were LEVEL 900 in a World Capped at 100? (Full REA 18 FPS Test)",
+  "fenrir_script": "v24/scripts/ep06_level900_fenrir.txt",
+  "cue_sheet": "v24/scripts/ep06_level900_cues.json",
+  "frame_script": "v24/scripts/ep06_level900_frames_18fps.json",
+  "fps": 18,
+  "res_width": 1280,
+  "res_height": 720,
+  "samples": 2,
+  "out_name": "stryga_ep06_level900_rea_5min_1080p_18fps.mp4",
+  "sets": [
+    {
+      "set_id": "set_01_bedroom_lvl900",
+      "order": 1,
+      "kind": "ep06_bedroom_lvl900",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["hero_apartment_p2_closeup.glb"],
+      "desc": "Act 1: Wall-clamped bedroom — Level 900 wake-up, shoelace fall gag, shallow DOF close-ups & dreamy sun glow"
+    },
+    {
+      "set_id": "set_02_street_crowd_chase",
+      "order": 2,
+      "kind": "ep06_street_crowd_chase",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 2: Verified Live-City brick street — Grandpa fan chase, 2 forward cars, curb fall + golden shockwave ring"
+    },
+    {
+      "set_id": "set_03_mainave_fame",
+      "order": 3,
+      "kind": "ep06_mainave_fame",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 3: Verified Live-City Main Ave — 4 forward cars, Level 3 flashback & emotional Sami reunion with selective DOF"
+    },
+    {
+      "set_id": "set_04_school_climax",
+      "order": 4,
+      "kind": "ep06_school_climax",
+      "frames": 1350,
+      "shards": 5,
+      "library_assets": ["stryga_atp_city_master_v8_studio.blend"],
+      "desc": "Act 4: Verified Live-City school target courtyard — Buff Champion Titan & Teacher showdown, 999 shockwave & finale"
+    }
+  ]
+}

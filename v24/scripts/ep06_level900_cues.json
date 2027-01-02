@@ -1,0 +1,88 @@
+{
+  "episode_id": "ep06_level900_rea_5min_18fps",
+  "fps": 18,
+  "bgmZones": [
+    {"name": "act1_bedroom_curious", "startSec": 0.0, "mood": "curious_upbeat", "gain": 0.34},
+    {"name": "act2_street_chase", "startWord": "brick", "occurrence": 0, "fallbackRatio": 0.25, "mood": "action_chase", "gain": 0.36},
+    {"name": "act3_mainave_emotional", "startWord": "month", "occurrence": 0, "fallbackRatio": 0.52, "mood": "tense_mystery", "gain": 0.33},
+    {"name": "act4_courtyard_climax", "startWord": "bell", "occurrence": 0, "fallbackRatio": 0.75, "mood": "triumph_finale", "gain": 0.38}
+  ],
+  "deadAirCuts": [
+    {"name": "sami_silence", "onWord": "silence", "occurrence": 0, "durationSec": 1.35, "fallbackRatio": 0.70},
+    {"name": "final_limit_snap", "onWord": "snap", "occurrence": 0, "durationSec": 0.95, "fallbackRatio": 0.85}
+  ],
+  "sfxCues": [
+    {"kind": "ding",   "onWord": "wake",      "occurrence": 0, "fallbackRatio": 0.02, "gainDb": 1.5},
+    {"kind": "impact", "onWord": "fall",      "occurrence": 0, "fallbackRatio": 0.14, "gainDb": 3.0},
+    {"kind": "whoosh", "onWord": "jump",      "occurrence": 0, "fallbackRatio": 0.21, "gainDb": 2.0},
+    {"kind": "whoosh", "onWord": "whooshes",  "occurrence": 0, "fallbackRatio": 0.27, "gainDb": 1.5},
+    {"kind": "impact", "onWord": "fall",      "occurrence": 1, "fallbackRatio": 0.38, "gainDb": 3.0},
+    {"kind": "ding",   "onWord": "shockwave", "occurrence": 0, "fallbackRatio": 0.41, "gainDb": 3.0},
+    {"kind": "whoosh", "onWord": "bolt",      "occurrence": 0, "fallbackRatio": 0.43, "gainDb": 2.5},
+    {"kind": "ding",   "onWord": "three",     "occurrence": 0, "fallbackRatio": 0.54, "gainDb": 1.5},
+    {"kind": "bell",   "onWord": "bell",      "occurrence": 0, "fallbackRatio": 0.76, "gainDb": 2.0},
+    {"kind": "ding",   "onWord": "explodes",  "occurrence": 0, "fallbackRatio": 0.86, "gainDb": 3.5},
+    {"kind": "whoosh", "onWord": "launch",    "occurrence": 0, "fallbackRatio": 0.88, "gainDb": 3.5},
+    {"kind": "impact", "onWord": "land",      "occurrence": 0, "fallbackRatio": 0.91, "gainDb": 3.5},
+    {"kind": "cheer",  "onWord": "cheering",  "occurrence": 0, "fallbackRatio": 0.94, "gainDb": 2.5},
+    {"kind": "bell",   "onWord": "always",    "occurrence": 0, "fallbackRatio": 0.97, "gainDb": 2.0}
+  ],
+  "acts": [
+    {
+      "set_id": "set_01_bedroom_lvl900",
+      "start_word": "",
+      "fallback_ratio": 0.0,
+      "visual_cues": [
+        {"word": "wake",       "occ": 0, "fallback": 0.02, "actor": "Hero", "action": "heavy_stomp", "expr": "wide_panic", "badge": "900",   "cam": "wide_to_hero"},
+        {"word": "champion",   "occ": 0, "fallback": 0.07, "actor": "Hero", "action": "",            "expr": "smug",       "badge": "900",   "cam": "cu_hero"},
+        {"word": "detention",  "occ": 0, "fallback": 0.11, "actor": "Hero", "action": "",            "expr": "shock",      "badge": "900!",  "cam": "cu_hero"},
+        {"word": "fall",       "occ": 0, "fallback": 0.14, "actor": "Hero", "action": "drop_fall",   "expr": "wide_panic", "badge": "FALL!", "cam": "wide_to_hero"},
+        {"word": "shoelaces",  "occ": 0, "fallback": 0.18, "actor": "Hero", "action": "",            "expr": "cringe",     "badge": "900",   "cam": "cu_hero"},
+        {"word": "jump",       "occ": 0, "fallback": 0.21, "actor": "Hero", "action": "jump_burst",  "expr": "sparkle_joy","badge": "900",   "cam": "duo_2shot"}
+      ]
+    },
+    {
+      "set_id": "set_02_street_crowd_chase",
+      "start_word": "brick",
+      "occurrence": 0,
+      "fallback_ratio": 0.25,
+      "visual_cues": [
+        {"word": "brick",      "occ": 0, "fallback": 0.26, "actor": "Hero",    "action": "",            "expr": "skeptical",  "badge": "900",   "cam": "wide_street"},
+        {"word": "grandpa",    "occ": 0, "fallback": 0.31, "actor": "Grandpa", "action": "",            "expr": "laugh",      "badge": "900",   "cam": "cu_grandpa"},
+        {"word": "fall",       "occ": 1, "fallback": 0.38, "actor": "Hero",    "action": "drop_fall",   "expr": "wide_panic", "badge": "FALL!", "cam": "action_med"},
+        {"word": "shockwave",  "occ": 0, "fallback": 0.41, "actor": "Hero",    "action": "jump_burst",  "expr": "smug",       "badge": "900!",  "cam": "action_med"},
+        {"word": "algebra",    "occ": 0, "fallback": 0.45, "actor": "Hero",    "action": "",            "expr": "laugh",      "badge": "900",   "cam": "track_chase"},
+        {"word": "chase",      "occ": 0, "fallback": 0.48, "actor": "Grandpa", "action": "",            "expr": "sparkle_joy","badge": "900",   "cam": "wide"}
+      ]
+    },
+    {
+      "set_id": "set_03_mainave_fame",
+      "start_word": "billboards",
+      "occurrence": 0,
+      "fallback_ratio": 0.50,
+      "visual_cues": [
+        {"word": "billboards", "occ": 0, "fallback": 0.51, "actor": "Hero", "action": "", "expr": "neutral",   "badge": "900", "cam": "wide_ave"},
+        {"word": "three",      "occ": 0, "fallback": 0.54, "actor": "Hero", "action": "", "expr": "sad_quiet", "badge": "3",   "cam": "cu_hero"},
+        {"word": "sami",       "occ": 0, "fallback": 0.59, "actor": "Sami", "action": "", "expr": "neutral",   "badge": "900", "cam": "cu_sami"},
+        {"word": "murmurs",    "occ": 0, "fallback": 0.67, "actor": "Sami", "action": "", "expr": "sad_quiet", "badge": "900", "cam": "cu_sami"},
+        {"word": "silence",    "occ": 0, "fallback": 0.70, "actor": "Hero", "action": "", "expr": "sad_quiet", "badge": "900", "cam": "cu_hero"},
+        {"word": "name",       "occ": 0, "fallback": 0.73, "actor": "Hero", "action": "", "expr": "skeptical", "badge": "900", "cam": "track_ave"}
+      ]
+    },
+    {
+      "set_id": "set_04_school_climax",
+      "start_word": "bell",
+      "occurrence": 0,
+      "fallback_ratio": 0.755,
+      "visual_cues": [
+        {"word": "bell",       "occ": 0, "fallback": 0.76, "actor": "Teacher","action": "",            "expr": "skeptical",  "badge": "900",  "cam": "wide"},
+        {"word": "rematch",    "occ": 0, "fallback": 0.79, "actor": "Teacher","action": "",            "expr": "shock",      "badge": "900",  "cam": "cu_teacher"},
+        {"word": "knuckles",   "occ": 0, "fallback": 0.81, "actor": "Titan",  "action": "heavy_stomp", "expr": "laugh",      "badge": "900",  "cam": "cu_titan"},
+        {"word": "explodes",   "occ": 0, "fallback": 0.86, "actor": "Hero",   "action": "heavy_stomp", "expr": "smug",       "badge": "999!", "cam": "cu_hero"},
+        {"word": "launch",     "occ": 0, "fallback": 0.88, "actor": "Hero",   "action": "jump_burst",  "expr": "sparkle_joy","badge": "999!", "cam": "action_courtyard"},
+        {"word": "land",       "occ": 0, "fallback": 0.91, "actor": "Hero",   "action": "heavy_stomp", "expr": "smug",       "badge": "999",  "cam": "action_courtyard"},
+        {"word": "always",     "occ": 0, "fallback": 0.96, "actor": "Hero",   "action": "victory_raise","expr": "laugh",     "badge": "999",  "cam": "crane_finale"}
+      ]
+    }
+  ]
+}

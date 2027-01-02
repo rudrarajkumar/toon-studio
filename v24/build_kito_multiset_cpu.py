@@ -15,6 +15,7 @@ from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stryga_studio_core as core
+import stryga_rea_lookdev as rea_ld
 
 
 def parse_args():
@@ -2281,6 +2282,303 @@ def build_set_ep05_school_showdown(assets_dir: Path, repo_dir: Path, total_frame
     qa_pick = [(0, min(total_frames, shots[0]["start"] + 20)), (min(len(shots) - 1, 3), min(total_frames, shots[min(len(shots) - 1, 3)]["start"] + 15)), (min(len(shots) - 1, 5), min(total_frames, shots[min(len(shots) - 1, 5)]["start"] + 15)), (len(shots) - 1, max(1, total_frames - 30))]
     return {"set": "ep05_school_showdown", "frames": total_frames, "sch_z": round(sch_z, 3), "ld": ld, "nudges": nudges}, shots, qa_pick
 
+
+
+# ==============================================================================
+# EP06 FULL REA BUILDERS ("LEVEL 900"): UNIVERSAL MORPHING + SHADOWS +
+# SELECTIVE DOF + LENS FLARE + DREAMY BLOOM + POWER SHOCKWAVE RINGS
+# ==============================================================================
+
+def _ep06_spawn_cast(sc, assets_dir: Path, repo_dir: Path, roles: list[str]) -> dict:
+    cast = {}
+    if "Hero" in roles:
+        cast["Hero"] = core.load_assembled_character(sc, assets_dir, repo_dir, "Hero", "hero", "male")
+    if "Sami" in roles:
+        ch = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Sami", "m_06_knit_winter_v6_humanrig.glb", "male",
+            hair_style="hair_curly_afro", hair_tint_rgb=(0.45, 0.25, 0.14),
+        )
+        rea_ld.apply_universal_character_morph(ch, build="slim", scale_h=0.98, outfit_tint_rgb=(0.16, 0.68, 0.34))
+        cast["Sami"] = ch
+    if "Grandpa" in roles:
+        ch = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Grandpa", "m_05_oxford_smart_v6_humanrig.glb", "male",
+            hair_style="hair_swept_bangs", hair_tint_rgb=(0.82, 0.84, 0.88), glasses_type="glasses_round",
+        )
+        rea_ld.apply_universal_character_morph(ch, build="short_round", scale_h=0.95, outfit_tint_rgb=(0.24, 0.44, 0.78))
+        cast["Grandpa"] = ch
+    if "Titan" in roles:
+        ch = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Titan", "m_07_athletic_track_v6_humanrig.glb", "male",
+            hair_style="hair_spiky", hair_tint_rgb=(0.20, 0.14, 0.12),
+        )
+        rea_ld.apply_universal_character_morph(ch, build="buff_broad", scale_h=1.10, outfit_tint_rgb=(0.18, 0.34, 0.88))
+        cast["Titan"] = ch
+    if "Teacher" in roles:
+        ch = core.load_assembled_character(
+            sc, assets_dir, repo_dir, "Teacher", "m_05_oxford_smart_v6_humanrig.glb", "male",
+            hair_style="hair_swept_bangs", hair_tint_rgb=(0.15, 0.13, 0.16), glasses_type="glasses_rect",
+        )
+        rea_ld.apply_universal_character_morph(ch, build="standard", scale_h=1.02, outfit_tint_rgb=(0.68, 0.18, 0.22))
+        cast["Teacher"] = ch
+    return cast
+
+
+def _ep06_bind_faces(cast: dict, face_glb: Path, sync_set: dict, defaults: dict):
+    cues = sync_set.get("cues") or []
+    for role, ch in cast.items():
+        by_f = {1: defaults.get(role, "neutral")}
+        for c in cues:
+            if c.get("actor") == role and c.get("expr"):
+                by_f[max(1, int(c["frame"]))] = c["expr"]
+        core.bind_locked_face_engine(ch["meshes"], face_glb, "male", sorted(by_f.items()), role_tag=role)
+
+
+def build_set_ep06_bedroom_lvl900(assets_dir: Path, repo_dir: Path, total_frames: int):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    setup_bright_sky_and_sun(sc, sun_rot=(48, 22, 34), sun_energy=2.75)
+    bpy.ops.import_scene.gltf(filepath=str(assets_dir / "hero_apartment_p2_closeup.glb"))
+    bpy.context.view_layer.update()
+
+    ad = bpy.data.lights.new("EP06_BedSunFill", type="AREA")
+    ad.energy = 135.0
+    ad.size = 3.2
+    ad.color = (1.0, 0.95, 0.86)
+    ao = bpy.data.objects.new("EP06_BedSunFill", ad)
+    ao.location = Vector((-16.0, -21.6, 5.7))
+    sc.collection.objects.link(ao)
+
+    floor_z = probe_floor_z(sc, [], -16.2, -21.6, z_top=4.8, default_z=3.68)
+    room_mn, room_mx = probe_interior_room_bounds(sc, [], (-16.0, -21.8, floor_z + 1.42), pad=0.45)
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep06_spawn_cast(sc, assets_dir, repo_dir, ["Hero"])
+    hero = cast["Hero"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_01_bedroom_lvl900", {})
+    _ep06_bind_faces(cast, face_glb, sync_set, {"Hero": "wide_panic"})
+
+    h0, h1 = (-16.5, -21.3, floor_z), (-15.7, -22.1, floor_z)
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": int(total_frames * 0.72), "p0": h0, "p1": h0, "mode": "react_shock", "yaw_override": -math.pi * 0.48},
+        {"f0": int(total_frames * 0.72) + 1, "f1": int(total_frames * 0.88), "p0": h0, "p1": h1, "mode": "walk"},
+        {"f0": int(total_frames * 0.88) + 1, "f1": total_frames, "p0": h1, "p1": h1, "mode": "talk_casual", "yaw_override": -math.pi * 0.60},
+    ], phase_frames=0, cadence_mult=1.00, head_keys=[(1, 0.06, 0.0), (int(total_frames * 0.5), 0.04, -0.10), (total_frames, 0.04, 0.0)])
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    rea_ld.apply_rea_cinema_lookdev(sc)
+    z = floor_z
+    presets = {
+        "wide_to_hero": {"lens": 25.0, "dof_mode": "deep_crisp",   "loc_start": [-14.8, -22.9, z + 1.56], "loc_end": [-15.1, -22.6, z + 1.50], "tgt_start": [-16.6, -21.2, z + 1.32], "tgt_end": [-16.5, -21.3, z + 1.40]},
+        "cu_hero":      {"lens": 42.0, "dof_mode": "shallow_blur", "loc_start": [-15.1, -22.4, z + 1.52], "loc_end": [-15.3, -22.2, z + 1.52], "tgt_start": [-16.5, -21.3, z + 1.52], "tgt_end": [-16.5, -21.3, z + 1.54]},
+        "duo_2shot":    {"lens": 26.0, "dof_mode": "deep_crisp",   "loc_start": [-17.0, -22.8, z + 1.54], "loc_end": [-16.6, -22.5, z + 1.54], "tgt_start": [-15.9, -21.9, z + 1.44], "tgt_end": [-15.7, -22.1, z + 1.46]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.0, 0.0, 0.0)), clamp_bounds=(room_mn, room_mx), cast_arms=[hero["arm"]])
+    qa_pick = [(0, 25), (min(len(shots)-1, 1), min(total_frames, shots[min(len(shots)-1, 1)]["start"]+15)), (min(len(shots)-1, 3), min(total_frames, shots[min(len(shots)-1, 3)]["start"]+12)), (len(shots)-1, max(1, total_frames-30))]
+    return {"set": "ep06_bedroom_lvl900", "frames": total_frames, "rea": True, "ld": ld, "nudges": nudges}, shots, qa_pick
+
+
+def build_set_ep06_street_crowd_chase(assets_dir: Path, repo_dir: Path, total_frames: int):
+    nbhd = core.extract_live_city_neighborhood(
+        assets_dir / "stryga_atp_city_master_v8_studio.blend",
+        focus_xy=(-18.0, -26.0), active_radius=85.0, skyline_radius=190.0, keep_cars_count=2,
+    )
+    sc = bpy.context.scene
+    cars = nbhd["cars"]
+    road_z = probe_floor_z(sc, cars, -3.0, -26.0, z_top=2.0, default_z=0.06)
+    sw_z = probe_floor_z(sc, cars, -9.5, -25.0, z_top=2.0, default_z=0.18)
+
+    for car, (lx, rz, keys) in zip(cars, [
+        (-3.2, math.pi, [(1, 14.0), (450, -68.0), (451, 20.0), (960, -68.0), (961, 18.0), (total_frames, -58.0)]),
+        ( 3.2, 0.0,     [(1, -66.0), (520, 22.0), (521, -66.0), (1080, 22.0), (1081, -62.0), (total_frames, 14.0)]),
+    ]):
+        car.rotation_mode = "XYZ"
+        car.rotation_euler = (0.0, 0.0, rz)
+        for fr, yy in keys:
+            car.location = Vector((lx, yy, road_z))
+            car.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+        if car.animation_data and car.animation_data.action:
+            for fc in car.animation_data.action.fcurves:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "LINEAR"
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep06_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Grandpa", "Sami"])
+    hero, gpa, sami = cast["Hero"], cast["Grandpa"], cast["Sami"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_02_street_crowd_chase", {})
+    _ep06_bind_faces(cast, face_glb, sync_set, {"Hero": "skeptical", "Grandpa": "laugh", "Sami": "shock"})
+
+    f_wave = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("word") == "shockwave"), int(total_frames * 0.62))
+    f_wave = max(140, min(total_frames - 140, f_wave))
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": 100, "p0": (-9.5, -28.0, sw_z), "p1": (-9.5, -24.5, sw_z), "mode": "walk"},
+        {"f0": 101, "f1": f_wave + 24, "p0": (-9.5, -24.5, sw_z), "p1": (-9.5, -24.5, sw_z), "mode": "talk_casual", "yaw_override": -0.15},
+        {"f0": f_wave + 25, "f1": min(total_frames, f_wave + 220), "p0": (-9.5, -24.5, sw_z), "p1": (-9.5, -11.0, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_wave + 221), "f1": total_frames, "p0": (-9.5, -11.0, sw_z), "p1": (-9.5, -11.0, sw_z), "mode": "idle_relaxed", "yaw_override": math.pi},
+    ], phase_frames=0, cadence_mult=1.00)
+
+    core.animate_character_natural_18fps(sc, gpa, ual, total_frames, [
+        {"f0": 1, "f1": f_wave + 15, "p0": (-10.1, -29.8, sw_z), "p1": (-10.1, -26.4, sw_z), "mode": "walk"},
+        {"f0": f_wave + 16, "f1": min(total_frames, f_wave + 240), "p0": (-10.1, -26.4, sw_z), "p1": (-10.1, -13.2, sw_z), "mode": "walk"},
+        {"f0": min(total_frames, f_wave + 241), "f1": total_frames, "p0": (-10.1, -13.2, sw_z), "p1": (-10.1, -13.2, sw_z), "mode": "talk_casual", "yaw_override": math.pi},
+    ], phase_frames=6, cadence_mult=1.06)
+
+    core.animate_character_natural_18fps(sc, sami, ual, total_frames, [
+        {"f0": 1, "f1": total_frames, "p0": (-10.3, -21.5, sw_z), "p1": (-10.3, -21.5, sw_z), "mode": "listen_engaged", "yaw_override": 0.2},
+    ], phase_frames=11, cadence_mult=0.96)
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    wave_ring = rea_ld.spawn_power_shockwave_ring(sc, hero["col"], (-9.5, -24.5, sw_z + 0.95), f_wave, total_frames, color_rgb=(1.0, 0.85, 0.16), tag="StreetShockwave")
+    extra.append(wave_ring)
+
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    rea_ld.apply_rea_cinema_lookdev(sc)
+    z = sw_z
+    presets = {
+        "wide_street": {"lens": 24.0, "dof_mode": "deep_crisp",   "loc_start": [2.2, -19.0, z + 4.4],  "loc_end": [-2.2, -22.0, z + 2.2], "tgt_start": [-11.0, -25.5, z + 2.2], "tgt_end": [-9.6, -24.5, z + 1.5]},
+        "cu_grandpa":  {"lens": 44.0, "dof_mode": "shallow_blur", "loc_start": [-7.9, -25.0, z + 1.45],"loc_end": [-8.1, -25.2, z + 1.45],"tgt_start": [-10.1, -26.4, z + 1.38], "tgt_end": [-10.1, -26.4, z + 1.38]},
+        "action_med":  {"lens": 26.0, "dof_mode": "deep_crisp",   "loc_start": [-4.6, -22.5, z + 1.75],"loc_end": [-4.4, -23.5, z + 2.15],"tgt_start": [-9.5, -24.5, z + 1.65],  "tgt_end": [-9.5, -24.5, z + 2.05]},
+        "track_chase": {"lens": 28.0, "dof_mode": "deep_crisp",   "loc_start": [-4.6, -21.0, z + 1.65],"loc_end": [-4.6, -9.5, z + 1.65], "tgt_start": [-9.6, -23.8, z + 1.45],  "tgt_end": [-9.6, -11.8, z + 1.45]},
+        "wide":        {"lens": 22.0, "dof_mode": "deep_crisp",   "loc_start": [-3.0, -17.0, z + 2.8], "loc_end": [2.2, -12.0, z + 6.4],  "tgt_start": [-10.0, -21.0, z + 2.2],  "tgt_end": [-12.0, -24.0, z + 3.4]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + gpa["meshes"] + [gpa["arm"]] + sami["meshes"] + [sami["arm"]] + cars + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.7, 0.0, 0.25)), cast_arms=[hero["arm"], gpa["arm"], sami["arm"]])
+    qa_pick = [(0, 25), (min(len(shots)-1, 1), min(total_frames, shots[min(len(shots)-1, 1)]["start"]+15)), (min(len(shots)-1, 3), min(total_frames, f_wave + 4)), (len(shots)-1, max(1, total_frames-30))]
+    return {"set": "ep06_street_crowd_chase", "frames": total_frames, "rea": True, "ld": ld, "nudges": nudges}, shots, qa_pick
+
+
+def build_set_ep06_mainave_fame(assets_dir: Path, repo_dir: Path, total_frames: int):
+    nbhd = core.extract_live_city_neighborhood(
+        assets_dir / "stryga_atp_city_master_v8_studio.blend",
+        focus_xy=(0.0, 20.0), active_radius=85.0, skyline_radius=190.0, keep_cars_count=4,
+    )
+    sc = bpy.context.scene
+    live_cars = nbhd["cars"]
+    road_z = probe_floor_z(sc, live_cars, -3.0, 14.0, z_top=1.50, default_z=0.06)
+    sw_x, sw_z = scan_clear_lane_x(sc, live_cars, -10.6, -8.1, 4.0, 34.0, road_z + 0.06, 0.35, prefer_x=-9.2)
+
+    for car, (lx, rz, keys) in zip(live_cars, [
+        (-3.2, math.pi, [(1, 95.0),  (480, -45.0), (481, 98.0),  (1050, -45.0), (1051, 100.0), (total_frames, -30.0)]),
+        ( 3.2, 0.0,     [(1, -32.0), (450, 102.0), (451, -38.0), (1020, 108.0), (1021, -34.0), (total_frames, 106.0)]),
+        (-1.3, math.pi, [(1, 118.0), (660, -42.0), (661, 115.0), (total_frames, 8.0)]),
+        ( 1.3, 0.0,     [(1, -58.0), (620, 108.0), (621, -52.0), (total_frames, 114.0)]),
+    ]):
+        car.rotation_mode = "XYZ"
+        car.rotation_euler = (0.0, 0.0, rz)
+        for fr, yy in keys:
+            car.location = Vector((lx, yy, road_z))
+            car.keyframe_insert(data_path="location", frame=min(total_frames, fr))
+        if car.animation_data and car.animation_data.action:
+            for fc in car.animation_data.action.fcurves:
+                for kp in fc.keyframe_points:
+                    kp.interpolation = "LINEAR"
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep06_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Sami"])
+    hero, sami = cast["Hero"], cast["Sami"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_03_mainave_fame", {})
+    _ep06_bind_faces(cast, face_glb, sync_set, {"Hero": "neutral", "Sami": "sad_quiet"})
+
+    f_meet = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("actor") == "Sami"), int(total_frames * 0.36))
+    f_meet = max(90, min(total_frames - 180, f_meet))
+    sx = sw_x - 0.85
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": f_meet, "p0": (sw_x, 5.5, sw_z), "p1": (sw_x, 18.5, sw_z), "mode": "walk"},
+        {"f0": f_meet + 1, "f1": total_frames, "p0": (sw_x, 18.5, sw_z), "p1": (sw_x, 18.5, sw_z), "mode": "idle_relaxed", "yaw_override": -0.42},
+    ], phase_frames=0, cadence_mult=1.00)
+
+    core.animate_character_natural_18fps(sc, sami, ual, total_frames, [
+        {"f0": 1, "f1": f_meet + 10, "p0": (sx, 12.0, sw_z), "p1": (sx, 20.2, sw_z), "mode": "walk"},
+        {"f0": f_meet + 11, "f1": total_frames, "p0": (sx, 20.2, sw_z), "p1": (sx, 20.2, sw_z), "mode": "talk_casual", "yaw_override": math.pi * 0.72},
+    ], phase_frames=8, cadence_mult=0.94)
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    rea_ld.apply_rea_cinema_lookdev(sc)
+    z = sw_z
+    cx = sw_x + 4.6
+    presets = {
+        "wide_ave":  {"lens": 24.0, "dof_mode": "deep_crisp",   "loc_start": [-1.8, -8.5, z + 9.6],     "loc_end": [-2.8, 1.5, z + 3.4],    "tgt_start": [-2.5, 18.0, z + 2.4], "tgt_end": [sw_x, 12.0, z + 1.4]},
+        "cu_hero":   {"lens": 44.0, "dof_mode": "shallow_blur", "loc_start": [sw_x + 2.4, 20.1, z + 1.58], "loc_end": [sw_x + 2.2, 19.9, z + 1.58], "tgt_start": [sw_x, 18.5, z + 1.60], "tgt_end": [sw_x, 18.5, z + 1.62]},
+        "cu_sami":   {"lens": 44.0, "dof_mode": "shallow_blur", "loc_start": [sx + 2.3, 18.6, z + 1.50],   "loc_end": [sx + 2.1, 18.8, z + 1.50],   "tgt_start": [sx, 20.2, z + 1.48],   "tgt_end": [sx, 20.2, z + 1.48]},
+        "track_ave": {"lens": 26.0, "dof_mode": "deep_crisp",   "loc_start": [cx, 16.5, z + 1.65],         "loc_end": [cx + 0.8, 23.0, z + 2.4],    "tgt_start": [sw_x, 19.2, z + 1.50], "tgt_end": [sw_x, 19.5, z + 1.60]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + sami["meshes"] + [sami["arm"]] + live_cars + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.8, 0.0, 0.25)), cast_arms=[hero["arm"], sami["arm"]])
+    qa_pick = [(0, 25), (min(len(shots)-1, 1), min(total_frames, shots[min(len(shots)-1, 1)]["start"]+15)), (min(len(shots)-1, 3), min(total_frames, shots[min(len(shots)-1, 3)]["start"]+15)), (len(shots)-1, max(1, total_frames-30))]
+    return {"set": "ep06_mainave_fame", "frames": total_frames, "rea": True, "ld": ld, "nudges": nudges}, shots, qa_pick
+
+
+def build_set_ep06_school_climax(assets_dir: Path, repo_dir: Path, total_frames: int):
+    nbhd = core.extract_live_city_neighborhood(
+        assets_dir / "stryga_atp_city_master_v8_studio.blend",
+        focus_xy=(25.0, -23.0), active_radius=85.0, skyline_radius=190.0, keep_cars_count=0,
+    )
+    sc = bpy.context.scene
+    sch_z = probe_floor_z(sc, [], 27.4, -21.4, z_top=2.5, default_z=0.204)
+
+    ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
+    face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
+    cast = _ep06_spawn_cast(sc, assets_dir, repo_dir, ["Hero", "Sami", "Titan", "Teacher"])
+    hero, sami, titan, teacher = cast["Hero"], cast["Sami"], cast["Titan"], cast["Teacher"]
+
+    sync_set = (ACTIVE_AUDIO_SYNC.get("sets") or {}).get("set_04_school_climax", {})
+    _ep06_bind_faces(cast, face_glb, sync_set, {"Hero": "smug", "Sami": "neutral", "Titan": "laugh", "Teacher": "skeptical"})
+
+    f_exp = next((int(c["frame"]) for c in (sync_set.get("cues") or []) if c.get("word") == "explodes"), int(total_frames * 0.48))
+    f_exp = max(100, min(total_frames - 100, f_exp))
+
+    core.animate_character_natural_18fps(sc, hero, ual, total_frames, [
+        {"f0": 1, "f1": 90, "p0": (22.0, -21.4, sch_z), "p1": (27.4, -21.4, sch_z), "mode": "walk"},
+        {"f0": 91, "f1": total_frames, "p0": (27.4, -21.4, sch_z), "p1": (27.4, -21.4, sch_z), "mode": "idle_relaxed", "yaw_override": -math.pi * 0.5},
+    ], phase_frames=0, cadence_mult=1.00)
+
+    core.animate_character_natural_18fps(sc, sami, ual, total_frames, [
+        {"f0": 1, "f1": total_frames, "p0": (25.2, -22.6, sch_z), "p1": (25.2, -22.6, sch_z), "mode": "listen_engaged", "yaw_override": -1.2},
+    ], phase_frames=5, cadence_mult=0.95)
+
+    core.animate_character_natural_18fps(sc, titan, ual, total_frames, [
+        {"f0": 1, "f1": total_frames, "p0": (29.5, -20.2, sch_z), "p1": (29.5, -20.2, sch_z), "mode": "talk_casual", "yaw_override": 1.85},
+    ], phase_frames=10, cadence_mult=1.04)
+
+    core.animate_character_natural_18fps(sc, teacher, ual, total_frames, [
+        {"f0": 1, "f1": total_frames, "p0": (29.6, -22.4, sch_z), "p1": (29.6, -22.4, sch_z), "mode": "talk_casual", "yaw_override": 1.25},
+    ], phase_frames=3, cadence_mult=0.97)
+
+    extra = _ep05_apply_word_physics_and_badges(sc, cast, sync_set, total_frames)
+    wave_ring = rea_ld.spawn_power_shockwave_ring(sc, hero["col"], (27.4, -21.4, sch_z + 1.05), f_exp, total_frames, color_rgb=(1.0, 0.90, 0.25), tag="Climax999Wave")
+    extra.append(wave_ring)
+
+    ld = core.apply_stryga_cel_and_outlines(repo_dir, add_set_outlines=False)
+    rea_ld.apply_rea_cinema_lookdev(sc)
+    z = sch_z
+    presets = {
+        "wide":             {"lens": 24.0, "dof_mode": "deep_crisp",   "loc_start": [22.0, -13.0, z + 3.60], "loc_end": [26.0, -14.8, z + 2.10], "tgt_start": [27.4, -21.4, z + 1.60], "tgt_end": [27.4, -21.4, z + 1.50]},
+        "cu_teacher":       {"lens": 44.0, "dof_mode": "shallow_blur", "loc_start": [27.4, -20.8, z + 1.50], "loc_end": [27.6, -21.0, z + 1.50], "tgt_start": [29.6, -22.4, z + 1.48], "tgt_end": [29.6, -22.4, z + 1.48]},
+        "cu_titan":         {"lens": 42.0, "dof_mode": "shallow_blur", "loc_start": [27.2, -18.2, z + 1.65], "loc_end": [27.4, -18.4, z + 1.65], "tgt_start": [29.5, -20.2, z + 1.68], "tgt_end": [29.5, -20.2, z + 1.68]},
+        "cu_hero":          {"lens": 44.0, "dof_mode": "shallow_blur", "loc_start": [27.4, -18.8, z + 1.65], "loc_end": [27.2, -18.6, z + 1.75], "tgt_start": [27.4, -21.4, z + 1.70], "tgt_end": [27.4, -21.4, z + 1.75]},
+        "action_courtyard": {"lens": 24.0, "dof_mode": "deep_crisp",   "loc_start": [26.8, -14.0, z + 2.00], "loc_end": [27.8, -14.6, z + 2.65], "tgt_start": [27.4, -21.4, z + 1.65], "tgt_end": [27.4, -21.4, z + 2.40]},
+        "crane_finale":     {"lens": 22.0, "dof_mode": "deep_crisp",   "loc_start": [26.5, -14.2, z + 2.40], "loc_end": [17.0, -7.5, z + 9.20],  "tgt_start": [27.4, -21.4, z + 1.85], "tgt_end": [27.6, -25.0, z + 4.20]},
+    }
+    shots = _ep05_build_synced_shots(sync_set, total_frames, presets)
+    dyn = hero["meshes"] + [hero["arm"]] + sami["meshes"] + [sami["arm"]] + titan["meshes"] + [titan["arm"]] + teacher["meshes"] + [teacher["arm"]] + extra
+    nudges = verify_shots_bidirectional_los(sc, shots, dyn, prefer_nudge=Vector((0.0, 0.8, 0.25)), cast_arms=[hero["arm"], sami["arm"], titan["arm"], teacher["arm"]])
+    qa_pick = [(0, 25), (min(len(shots)-1, 2), min(total_frames, shots[min(len(shots)-1, 2)]["start"]+15)), (min(len(shots)-1, 4), min(total_frames, f_exp + 5)), (len(shots)-1, max(1, total_frames-30))]
+    return {"set": "ep06_school_climax", "frames": total_frames, "rea": True, "ld": ld, "nudges": nudges}, shots, qa_pick
+
 ACTIVE_AUDIO_SYNC = {}
 
 
@@ -2315,6 +2613,10 @@ def main():
         "ep05_street_pursuit": build_set_ep05_street_pursuit,
         "ep05_mainave_cycles": build_set_ep05_mainave_cycles,
         "ep05_school_showdown": build_set_ep05_school_showdown,
+        "ep06_bedroom_lvl900": build_set_ep06_bedroom_lvl900,
+        "ep06_street_crowd_chase": build_set_ep06_street_crowd_chase,
+        "ep06_mainave_fame": build_set_ep06_mainave_fame,
+        "ep06_school_climax": build_set_ep06_school_climax,
     }
     info, shots, qa_pick = builders[set_cfg["kind"]](adir, rdir, total_frames)
     sc = bpy.context.scene
@@ -2328,6 +2630,8 @@ def main():
 
     Path(args.out_blend).parent.mkdir(parents=True, exist_ok=True)
     sc.frame_set(1)
+    if info.get("rea"):
+        rea_ld.apply_shot_dof_keyframes(bpy.context.scene, shots)
     bpy.ops.wm.save_as_mainfile(filepath=args.out_blend, compress=True)
     sz_mb = round(Path(args.out_blend).stat().st_size / (1024 * 1024), 2)
 

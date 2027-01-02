@@ -179,6 +179,24 @@ def check_repo_contracts(repo_dir: Path, episode_json: str | None = None) -> lis
                     "error": f"WorkflowError: Unexpanded shell vars {bad} inside single-quoted heredoc <<'{tag}'",
                 })
 
+    # 5) Hard-Locked 49-Point 18 FPS Frame-by-Frame & Forward-Facing Motion Gate
+    if episode_json:
+        ep_p = repo_dir / episode_json
+        if ep_p.exists():
+            try:
+                ep_d = json.loads(ep_p.read_text(encoding="utf-8"))
+                fs_rel = ep_d.get("frame_script", "")
+                if fs_rel:
+                    fs_p = repo_dir / fs_rel
+                    if not fs_p.exists():
+                        errors.append({"file": episode_json, "line": 1, "error": f"Missing locked frame_script: {fs_rel}"})
+                    else:
+                        sys.path.insert(0, str(repo_dir / "v24"))
+                        import frame18_rea_validator as fv
+                        fv.validate_frame_script(fs_p)
+            except Exception as e:
+                errors.append({"file": episode_json, "line": 1, "error": f"49-Point 18FPS Lock Failed: {e}"})
+
     return errors
 
 
