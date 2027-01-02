@@ -31,6 +31,7 @@ PROTECTED_RELPATHS = {
 
 GEMINI_MODELS = [
     "gemini-3.8-flash",
+    "gemini-3.6-flash",
     "gemini-3.5-flash-lite",
     "gemma-4-31b-it",
 ]
@@ -333,7 +334,13 @@ def parse_ci_traceback(repo_dir: Path, log_text: str) -> tuple[str | None, int, 
         if (repo_dir / norm).exists():
             target_rel = norm
             target_line = int(ln)
-    tail = "\n".join(log_text.splitlines()[-45:])
+    all_lines = log_text.splitlines()
+    tb_idxs = [i for i, l in enumerate(all_lines) if "Traceback (most recent call last):" in l]
+    if tb_idxs:
+        idx = tb_idxs[-1]
+        tail = "\n".join(all_lines[max(0, idx - 5):min(len(all_lines), idx + 45)])
+    else:
+        tail = "\n".join(all_lines[-45:])
     return target_rel, target_line, tail
 
 
