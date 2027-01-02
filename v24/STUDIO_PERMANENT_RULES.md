@@ -21,3 +21,7 @@
    - Every workflow MUST run `bash v24/ci_setup_blender_and_assets.sh` (`--deps-and-blender` / `--download-release`) inside a `timeout-minutes: 4` setup step with `timeout-minutes: 8` on set builds and `fail-fast: false` on every matrix.
    - Any new episode JSON can declare custom `library_assets` and `assets_v1` lists per set; `kito_multiset_parallel_18fps.yml` fetches them dynamically via the zero-stall IPv4 downloader.
    - Every multi-runner render MUST be launched/watched via `bash v24/run_episode_watchdog.sh` so any setup stall > 270s is automatically cancelled and rerun (`--failed` only, preserving all green sets/shards).
+7. **Permanent Pre-Baked Studio Container (`ghcr.io/rudrarajkumar/stryga-blender41:latest`) & Zero-Setup Auto-Chain:**
+   - All `build_sets`, `render_shards`, and `stitch_episode` jobs MUST run inside `ghcr.io/rudrarajkumar/stryga-blender41:latest` with top-level `defaults.run.shell: bash` (Blender 4.1.1 EEVEE at `/opt/blender/blender`, FFmpeg, Xvfb, Mesa, NumPy pre-baked — ZERO `apt-get`, ZERO `sudo`, ZERO Blender downloads, ZERO setup stalls!).
+   - Core `library-v1` assets are cached once in `plan_episode` under `stryga-lib-v1-core-v1` (`/tmp/ms_assets`) so every set build restores assets in ~2s.
+   - Pushing any new or edited `v24/episodes/*.json` to `main` automatically triggers the instant `plan -> build_sets -> render_shards -> stitch_episode` pipeline without manual setup.

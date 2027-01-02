@@ -1,6 +1,10 @@
 name: Free CPU - KITO Multi-Set 18 FPS Studio Pipeline (20 Parallel Runners | INR 0.00)
 
 on:
+  push:
+    branches: ["main"]
+    paths:
+      - "v24/episodes/*.json"
   workflow_dispatch:
     inputs:
       episode_json:
@@ -8,10 +12,20 @@ on:
         required: true
         default: "v24/episodes/ep02_live_city_5min_18fps.json"
 
+
+permissions:
+  contents: read
+  packages: read
+
+defaults:
+  run:
+    shell: bash
+
 jobs:
   plan_episode:
     runs-on: ubuntu-24.04
     outputs:
+      episode_json: ${{ steps.plan.outputs.episode_json }}
       sets_matrix: ${{ steps.plan.outputs.sets_matrix }}
       shards_matrix: ${{ steps.plan.outputs.shards_matrix }}
       out_name: ${{ steps.plan.outputs.out_name }}
@@ -21,11 +35,21 @@ jobs:
       samples: ${{ steps.plan.outputs.samples }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
       - id: plan
         run: |
+          EP_JSON="${{ inputs.episode_json }}"
+          if [ -z "$EP_JSON" ]; then
+            EP_JSON="$(git diff --name-only HEAD~1 HEAD -- 'v24/episodes/*.json' 2>/dev/null | head -n 1 || true)"
+          fi
+          [ -n "$EP_JSON" ] || EP_JSON="v24/episodes/ep02_live_city_5min_18fps.json"
+          echo "episode_json=$EP_JSON" >> "$GITHUB_OUTPUT"
+          echo "Resolved episode blueprint: $EP_JSON"
           python3 - <<'PY'
           import json, os
-          ep = json.load(open("${{ inputs.episode_json }}", encoding="utf-8"))
+          ep = json.load(open("${EP_JSON}", encoding="utf-8"))
           sets_sorted = sorted(ep["sets"], key=lambda s: int(s["order"]))
           sets_inc = [{"set_id": s["set_id"], "kind": s["kind"], "frames": int(s["frames"])} for s in sets_sorted]
 
@@ -60,9 +84,38 @@ jobs:
           print(f"Planned {len(sets_inc)} parallel sets -> {len(shards_inc)} parallel render shards @ {ep['fps']} FPS!")
           PY
 
+      - name: Restore Shared library-v1 Asset Cache
+        id: libcache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ms_assets
+          key: stryga-lib-v1-core-v1
+
+      - name: Warm Core library-v1 Cache Once (Skipped on Cache Hit)
+        if: steps.libcache.outputs.cache-hit != 'true'
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/ms_assets
+          bash v24/ci_setup_blender_and_assets.sh --download-release library-v1 /tmp/ms_assets \
+            hero_main_v6_humanrig.blend \
+            female_base_v6_humanrig.blend \
+            male_base_v6_humanrig.blend \
+            stryga_human_ual_anims_18fps.blend \
+            stryga_outfit_engine_v6_humanrig_glbs.zip \
+            stryga_atp_city_master_v8_studio.blend \
+            hero_apartment_p2_closeup.glb
+
   build_sets:
     needs: plan_episode
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/rudrarajkumar/stryga-blender41:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -70,24 +123,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache Blender 4.1.1 Linux Binary
+      - name: Instant Restore Core library-v1 Assets (2s Cache Hit)
         uses: actions/cache@v4
         with:
-          path: ~/b41
-          key: blender-4.1.1-linux-x64-v1
+          path: /tmp/ms_assets
+          key: stryga-lib-v1-core-v1
 
-      - name: Setup Blender 4.1.1 & Download Only Needed library-v1 Assets for ${{ matrix.set_id }}
-        timeout-minutes: 4
+      - name: Ensure Only Missing Set Assets Are Present (0s on Cache Hit)
+        timeout-minutes: 3
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          bash v24/ci_setup_blender_and_assets.sh --deps-and-blender
-          mkdir -p "$HOME/b41" /tmp/ms_assets /tmp/ms_out
-
+          mkdir -p /tmp/ms_assets /tmp/ms_out /tmp/ms_qa
           LIB_FILES="hero_main_v6_humanrig.blend female_base_v6_humanrig.blend male_base_v6_humanrig.blend stryga_human_ual_anims_18fps.blend stryga_outfit_engine_v6_humanrig_glbs.zip"
-          EXTRA_LIB="$(python3 -c 'import json,sys; ep=json.load(open(sys.argv[1])); s=next(x for x in ep["sets"] if x["set_id"]==sys.argv[2]); print(" ".join(s.get("library_assets", [])))' "${{ inputs.episode_json }}" "${{ matrix.set_id }}")"
-          EXTRA_AST="$(python3 -c 'import json,sys; ep=json.load(open(sys.argv[1])); s=next(x for x in ep["sets"] if x["set_id"]==sys.argv[2]); print(" ".join(s.get("assets_v1", [])))' "${{ inputs.episode_json }}" "${{ matrix.set_id }}")"
+          EXTRA_LIB="$(python3 -c 'import json,sys; ep=json.load(open(sys.argv[1])); s=next(x for x in ep["sets"] if x["set_id"]==sys.argv[2]); print(" ".join(s.get("library_assets", [])))' "${{ needs.plan_episode.outputs.episode_json }}" "${{ matrix.set_id }}")"
+          EXTRA_AST="$(python3 -c 'import json,sys; ep=json.load(open(sys.argv[1])); s=next(x for x in ep["sets"] if x["set_id"]==sys.argv[2]); print(" ".join(s.get("assets_v1", [])))' "${{ needs.plan_episode.outputs.episode_json }}" "${{ matrix.set_id }}")"
           if [ -n "$EXTRA_LIB" ]; then
             LIB_FILES="$LIB_FILES $EXTRA_LIB"
           elif [ "${{ matrix.kind }}" = "apt_bedroom" ]; then
@@ -95,18 +146,24 @@ jobs:
           else
             LIB_FILES="$LIB_FILES stryga_atp_city_master_v8_studio.blend"
           fi
-          bash v24/ci_setup_blender_and_assets.sh --download-release library-v1 /tmp/ms_assets $LIB_FILES
-          if [ -n "$EXTRA_AST" ]; then
-            bash v24/ci_setup_blender_and_assets.sh --download-release assets-v1 /tmp/ms_assets $EXTRA_AST
+          MISS_LIB=""
+          for F in $LIB_FILES; do [ -f "/tmp/ms_assets/$F" ] || MISS_LIB="$MISS_LIB $F"; done
+          if [ -n "$MISS_LIB" ]; then
+            bash v24/ci_setup_blender_and_assets.sh --download-release library-v1 /tmp/ms_assets $MISS_LIB
+          else
+            echo "All library-v1 assets ready from instant cache (0s download)!"
           fi
+          MISS_AST=""
+          for F in $EXTRA_AST; do [ -f "/tmp/ms_assets/$F" ] || MISS_AST="$MISS_AST $F"; done
+          [ -n "$MISS_AST" ] && bash v24/ci_setup_blender_and_assets.sh --download-release assets-v1 /tmp/ms_assets $MISS_AST || true
 
       - name: Build ${{ matrix.set_id }} & 4-Panel Set QA (INR 0.00)
         timeout-minutes: 8
         run: |
           set -euo pipefail
-          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+          xvfb-run -a "/opt/blender/blender" -b --factory-startup --python-exit-code 1 \
             --python v24/build_kito_multiset_cpu.py -- \
-            --episode "${{ inputs.episode_json }}" \
+            --episode "${{ needs.plan_episode.outputs.episode_json }}" \
             --set-id "${{ matrix.set_id }}" \
             --assets-dir /tmp/ms_assets \
             --repo-dir "$PWD" \
@@ -138,6 +195,11 @@ jobs:
   render_shards:
     needs: [plan_episode, build_sets]
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/rudrarajkumar/stryga-blender41:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -145,30 +207,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Cache Blender 4.1.1 Linux Binary
-        uses: actions/cache@v4
-        with:
-          path: ~/b41
-          key: blender-4.1.1-linux-x64-v1
-
       - name: Download Set Artifact (${{ matrix.set_id }})
         uses: actions/download-artifact@v4
         with:
           name: kito-set-${{ matrix.set_id }}
           path: /tmp/sh_in
 
-      - name: Setup Blender 4.1.1 & FFmpeg
-        timeout-minutes: 4
-        run: |
-          set -euo pipefail
-          bash v24/ci_setup_blender_and_assets.sh --deps-and-blender
-          mkdir -p "$HOME/b41" /tmp/sh_frames /tmp/sh_out
-
       - name: Render Shard ${{ matrix.gid }} (${{ matrix.set_id }} f${{ matrix.start }}..f${{ matrix.end }}) & Encode 1080p MP4
         run: |
           set -euo pipefail
           T0="$(date +%s)"
-          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+          mkdir -p /tmp/sh_frames /tmp/sh_out
+          xvfb-run -a "/opt/blender/blender" -b --factory-startup --python-exit-code 1 \
             --python v24/visual_render_worker.py -- \
             --blend "/tmp/sh_in/${{ matrix.set_id }}.blend" \
             --shotlist "/tmp/sh_in/${{ matrix.set_id }}_shotlist.json" \
@@ -242,11 +292,13 @@ jobs:
   stitch_episode:
     needs: [plan_episode, render_shards]
     runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/rudrarajkumar/stryga-blender41:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     timeout-minutes: 15
     steps:
-      - name: Install FFmpeg
-        run: DEBIAN_FRONTEND=noninteractive sudo apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=2 update -qq && DEBIAN_FRONTEND=noninteractive sudo apt-get -o Acquire::http::Timeout=15 -o Acquire::Retries=2 install -y -qq ffmpeg >/dev/null
-
       - name: Download All 20 Shard MP4s & 4 Set QA Sheets
         uses: actions/download-artifact@v4
         with:
