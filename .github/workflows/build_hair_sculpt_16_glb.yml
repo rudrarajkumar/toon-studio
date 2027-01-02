@@ -1,0 +1,311 @@
+name: Free CPU - Export Locked 16-Style Sculpted Hair GLB & 16-Panel Blender QA (INR 0.00)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-hair16:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Cache Blender 4.1.1 Linux Binary
+        uses: actions/cache@v4
+        with:
+          path: ~/b41
+          key: blender-4.1.1-linux-x64-v1
+
+      - name: Extract Locked 16-Style Sculpted Hair Engine (407aad26) & Export hair_sculpt_16.glb
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/h16_work/src /tmp/h16_qa /tmp/h16_out
+          git archive 407aad269291ae6634bd5782fee1ede132e22435 threejs_poc | tar -x -C /tmp/h16_work/src
+          # Expose internal hair builders cleanly on the temporary copy (zero repo mutation)
+          printf '\nexport { buildCrowdHairGroup, buildSlickBackTendrilHair };\n' >> /tmp/h16_work/src/threejs_poc/character_rig.js
+
+          cd /tmp/h16_work
+          npm init -y >/dev/null
+          npm install --no-save three playwright >/dev/null
+          npx playwright install chromium >/dev/null
+
+          cat <<'JSEOF' > /tmp/h16_work/export_hair16.mjs
+          import http from 'http';
+          import fs from 'fs';
+          import path from 'path';
+          import { chromium } from 'playwright';
+
+          const workDir = '/tmp/h16_work';
+          const outGlb = process.argv[2];
+
+          const mime = {
+            '.html': 'text/html',
+            '.js': 'application/javascript',
+            '.mjs': 'application/javascript',
+            '.json': 'application/json',
+          };
+
+          const html = `<!doctype html><html><head>
+          <script type="importmap">
+          {
+            "imports": {
+              "three": "/node_modules/three/build/three.module.js",
+              "three/addons/": "/node_modules/three/examples/jsm/"
+            }
+          }
+          </script></head><body></body></html>`;
+
+          const server = http.createServer((req, res) => {
+            const urlPath = req.url.split('?')[0];
+            if (urlPath === '/__run.html') {
+              res.writeHead(200, { 'Content-Type': 'text/html' });
+              res.end(html);
+              return;
+            }
+            const fp = path.join(workDir, urlPath);
+            if (fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+              const ext = path.extname(fp);
+              res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' });
+              fs.createReadStream(fp).pipe(res);
+              return;
+            }
+            res.writeHead(404);
+            res.end('not found: ' + urlPath);
+          });
+
+          await new Promise((r) => server.listen(0, '127.0.0.1', r));
+          const port = server.address().port;
+          const browser = await chromium.launch({ headless: true });
+          const page = await browser.newPage();
+          page.on('console', (m) => console.log('[PAGE]', m.text()));
+          page.on('pageerror', (e) => console.error('[PAGE_ERR]', e));
+
+          await page.goto(`http://127.0.0.1:${port}/__run.html`, { waitUntil: 'load' });
+
+          const b64 = await page.evaluate(async () => {
+            const THREE = await import('three');
+            const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');
+            const rigMod = await import('/src/threejs_poc/character_rig.js');
+            const matMod = await import('/src/threejs_poc/toon_materials.js');
+
+            const crowdStyles = Array.from(rigMod.CROWD_HAIR_STYLES || []);
+            const allStyles = ['hero_slick_tendrils', ...crowdStyles.filter((s) => s !== 'hero_slick_tendrils')];
+            console.log('Exporting', allStyles.length, 'sculpted styles:', allStyles.join(', '));
+
+            // Matching palette from previews/hair_sculpt_gallery_16.png!
+            const palette = [
+              '#2E262E', '#D8B4A0', '#C6956E', '#7A4C32',
+              '#D8B0A0', '#965632', '#5A3A2A', '#CE8044',
+              '#44302A', '#B84C2C', '#4A3E52', '#643E2C',
+              '#704832', '#94442C', '#5C3A2C', '#D8D8DC',
+            ];
+
+            function unwrap(obj) {
+              if (!obj) return null;
+              if (obj.isObject3D) return obj;
+              if (obj.group && obj.group.isObject3D) return obj.group;
+              if (obj.hairGroup && obj.hairGroup.isObject3D) return obj.hairGroup;
+              return null;
+            }
+
+            const root = new THREE.Group();
+            root.name = 'hair_sculpt_16_pack';
+
+            for (let i = 0; i < allStyles.length; i++) {
+              const style = allStyles[i];
+              const hex = palette[i % palette.length];
+              const hMat = matMod.makeHairToonMat(hex);
+              const raw = style === 'hero_slick_tendrils'
+                ? rigMod.buildSlickBackTendrilHair(hMat, 0.0078, '#2B164A')
+                : rigMod.buildCrowdHairGroup(style, hMat, 0.0078, '#2B164A');
+              const grp = unwrap(raw);
+              if (!grp) {
+                console.warn('Empty hair group for:', style);
+                continue;
+              }
+              const wrap = new THREE.Group();
+              const pad = String(i).padStart(2, '0');
+              wrap.name = `g_${pad}_${style}`;
+              wrap.add(grp);
+              const col = i % 4;
+              const row = Math.floor(i / 4);
+              wrap.position.set(col * 1.15, 0, row * 1.15);
+
+              // Ensure every procedural canvas texture is flagged for GLTFExporter embedding
+              wrap.traverse((node) => {
+                if (node.isMesh && node.material) {
+                  const mats = Array.isArray(node.material) ? node.material : [node.material];
+                  for (const m of mats) {
+                    for (const k of ['map', 'normalMap', 'roughnessMap', 'bumpMap']) {
+                      if (m[k]) m[k].needsUpdate = true;
+                    }
+                  }
+                }
+              });
+              root.add(wrap);
+            }
+
+            const exporter = new GLTFExporter();
+            const ab = await exporter.parseAsync(root, { binary: true, onlyVisible: false });
+            const bytes = new Uint8Array(ab);
+            let bin = '';
+            const chunk = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunk) {
+              bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+            }
+            return btoa(bin);
+          });
+
+          fs.writeFileSync(outGlb, Buffer.from(b64, 'base64'));
+          console.log('Wrote hair_sculpt_16.glb:', fs.statSync(outGlb).size, 'bytes');
+          await browser.close();
+          server.close();
+          JSEOF
+
+          node /tmp/h16_work/export_hair16.mjs "$GITHUB_WORKSPACE/threejs_poc/hair_sculpt_16.glb"
+          ls -lh "$GITHUB_WORKSPACE/threejs_poc/hair_sculpt_16.glb"
+
+      - name: Verify All 16 Sculpted Hair Styles in Blender 4.1.1 & Render 4x4 Gallery (INR 0.00)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libgl1-mesa-dri libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa xvfb >/dev/null
+          mkdir -p "$HOME/b41"
+          if [ ! -x "$HOME/b41/blender" ]; then
+            rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
+            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+              "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
+            tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
+          fi
+
+          cat <<'PYEOF' > /tmp/h16_work/verify_hair16_blender.py
+          import math, subprocess, sys
+          from pathlib import Path
+          import bpy
+          from mathutils import Vector
+
+          glb_path = Path(sys.argv[sys.argv.index("--") + 1])
+          qa_dir = Path(sys.argv[sys.argv.index("--") + 2])
+          rep_path = Path(sys.argv[sys.argv.index("--") + 3])
+
+          bpy.ops.wm.read_factory_settings(use_empty=True)
+          bpy.ops.import_scene.gltf(filepath=str(glb_path))
+          bpy.context.view_layer.update()
+
+          def subtree_meshes(root):
+              out = [root] if root.type == "MESH" else []
+              for ch in root.children:
+                  out.extend(subtree_meshes(ch))
+              return out
+
+          groups = sorted([o for o in bpy.data.objects if o.name.startswith("g_")], key=lambda x: x.name)
+          lines = [f"=== hair_sculpt_16.glb BLENDER 4.1.1 VERIFICATION ({len(groups)} styles, {len(bpy.data.images)} embedded maps) ==="]
+          for g in groups:
+              ms = subtree_meshes(g)
+              pts = [m.matrix_world @ Vector(c) for m in ms if m.bound_box for c in m.bound_box]
+              if pts:
+                  mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+                  mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+                  sz = mx - mn
+                  lines.append(f"  {g.name:28s} | meshes={len(ms):3d} | f={sum(len(m.data.polygons) for m in ms):6d} | sz=({sz.x:.2f},{sz.y:.2f},{sz.z:.2f})")
+          rep_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+          print("\n".join(lines), flush=True)
+          assert len(groups) == 16, f"Expected 16 sculpted hair styles, found {len(groups)}!"
+
+          sc = bpy.context.scene
+          w = bpy.data.worlds.new("H16_BG")
+          sc.world = w
+          w.use_nodes = True
+          w.node_tree.nodes["Background"].inputs["Color"].default_value = (0.14, 0.16, 0.21, 1.0)
+          sd = bpy.data.lights.new("Sun", type="SUN")
+          sd.energy = 3.2
+          sd.color = (1.0, 0.96, 0.90)
+          so = bpy.data.objects.new("Sun", sd)
+          so.rotation_euler = (math.radians(42), math.radians(-18), math.radians(28))
+          sc.collection.objects.link(so)
+
+          sc.render.engine = "BLENDER_EEVEE"
+          sc.render.resolution_x = 340
+          sc.render.resolution_y = 340
+          sc.render.image_settings.file_format = "JPEG"
+          sc.render.image_settings.quality = 94
+          sc.view_settings.view_transform = "Standard"
+          sc.eevee.taa_render_samples = 2
+
+          for mat in bpy.data.materials:
+              if mat and "outline" in mat.name.lower():
+                  mat.use_backface_culling = True
+
+          all_meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+          cam = bpy.data.objects.new("Cam", bpy.data.cameras.new("Cam"))
+          sc.collection.objects.link(cam)
+          sc.camera = cam
+          cam.data.lens = 45.0
+
+          thumbs = []
+          for idx, g in enumerate(groups):
+              ms = set(subtree_meshes(g))
+              for m in all_meshes:
+                  m.hide_render = (m not in ms)
+              pts = [m.matrix_world @ Vector(c) for m in ms if m.bound_box for c in m.bound_box]
+              mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
+              mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
+              ctr = 0.5 * (mn + mx)
+              sz = mx - mn
+              dist = max(sz.x, sz.y, sz.z, 0.35) * 2.15
+              # Front-left 3/4 view (character_rig faces +Z in Three.js -> -Y in Blender!)
+              loc = Vector((ctr.x - dist * 0.35, ctr.y - dist * 0.92, ctr.z + dist * 0.18))
+              cam.location = loc
+              cam.rotation_euler = (ctr - loc).to_track_quat("-Z", "Y").to_euler()
+              fp = qa_dir / f"h16_{idx:02d}.jpg"
+              sc.render.filepath = str(fp)
+              bpy.ops.render.render(write_still=True)
+              thumbs.append(fp)
+
+          inputs = []
+          for t in thumbs:
+              inputs.extend(["-i", str(t)])
+          flt = (
+              "[0:v][1:v][2:v][3:v]hstack=inputs=4[r0];"
+              "[4:v][5:v][6:v][7:v]hstack=inputs=4[r1];"
+              "[8:v][9:v][10:v][11:v]hstack=inputs=4[r2];"
+              "[12:v][13:v][14:v][15:v]hstack=inputs=4[r3];"
+              "[r0][r1][r2][r3]vstack=inputs=4[out]"
+          )
+          subprocess.run(["ffmpeg", "-y"] + inputs + ["-filter_complex", flt, "-map", "[out]", "-q:v", "3", str(qa_dir / "hair_sculpt_16_blender_qa.jpg")], check=True)
+          PYEOF
+
+          xvfb-run -a "$HOME/b41/blender" -b --factory-startup --python-exit-code 1 \
+            --python /tmp/h16_work/verify_hair16_blender.py -- \
+            "$GITHUB_WORKSPACE/threejs_poc/hair_sculpt_16.glb" \
+            /tmp/h16_qa \
+            /tmp/h16_out/hair16_build_report.txt
+
+      - name: Commit threejs_poc/hair_sculpt_16.glb to main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config user.name "stryga-ci-bot"
+          git config user.email "stryga-ci-bot@users.noreply.github.com"
+          git add threejs_poc/hair_sculpt_16.glb
+          git diff --cached --quiet || (git commit -m "feat(hair_sculpt_16.glb): export all 16 sculpted clay hairstyles (g_00..g_15) from locked commit 407aad26" && git push origin HEAD:main)
+
+      - name: Upload 16-Panel Blender Hair Gallery & Report
+        uses: actions/upload-artifact@v4
+        with:
+          name: hair-sculpt-16-qa
+          path: |
+            /tmp/h16_qa/hair_sculpt_16_blender_qa.jpg
+            /tmp/h16_out/hair16_build_report.txt
+          retention-days: 3

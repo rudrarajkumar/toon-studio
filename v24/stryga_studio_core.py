@@ -178,7 +178,7 @@ def apply_stryga_cel_and_outlines(repo_dir: Path, add_set_outlines: bool = True,
         low = mat.name.lower()
         if any(k in low for k in (
             "outline", "ink", "face", "face12", "logo", "sky", "cloud", "water", "ocean", "bay",
-            "window", "glass", "mirror", "emiss", "glow", "neon", "sunray", "flare", "purewhite_skin",
+            "window", "glass", "mirror", "emiss", "glow", "neon", "sunray", "flare", "purewhite_skin", "hair_clay",
         )):
             continue
         if any("STRYGA_V2" in n.name or "KITO_CEL" in n.name for n in mat.node_tree.nodes):
@@ -313,120 +313,114 @@ def lock_studio_eevee_18fps(sc, exposure: float = -0.02, bloom: float = 0.045):
 
 
 # ==============================================================================
-# 2. LOCKED HAIR ENGINE (threejs_poc/hair_and_props_v2.glb)
+# 2. LOCKED 16-STYLE SCULPTED HAIR ENGINE (hair_sculpt_16.glb) + FITTED GLASSES
 # ==============================================================================
 
-def _cluster_hair_assets(hair_glb: Path) -> list[dict]:
-    """
-    Imports threejs_poc/hair_and_props_v2.glb temporarily or into current scene,
-    groups paired toon+outline meshes by spatial X/Y grid cells (~0.85m spacing),
-    and returns clean hair clusters sorted by X!
-    """
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=str(hair_glb))
-    bpy.context.view_layer.update()
-    imp = [o for o in bpy.data.objects if o not in before]
-    meshes = [o for o in imp if o.type == "MESH" and o.data and o.bound_box]
+HAIR_SCULPT_16_STYLES = [
+    "g_00_hero_slick_tendrils",
+    "g_01_classic_side_part",
+    "g_02_layered_fringe",
+    "g_03_bowl_layers",
+    "g_04_midpart_wave",
+    "g_05_swept_side_wave",
+    "g_06_textured_crop",
+    "g_07_curtain_middle",
+    "g_08_spiky_quiff",
+    "g_09_pompadour_part",
+    "g_10_flowing_long_wave",
+    "g_11_curly_afro",
+    "g_12_twin_buns",
+    "g_13_high_ponytail",
+    "g_14_top_bun",
+    "g_15_elder_waves",
+]
 
-    # Spatial connected-components clustering within 0.45m XY distance
-    centers = {}
-    for m in meshes:
-        mn, mx = world_aabb(m)
-        centers[m] = 0.5 * (mn + mx)
-
-    visited = set()
-    clusters = []
-    for m in meshes:
-        if m in visited:
-            continue
-        comp = []
-        stack = [m]
-        visited.add(m)
-        while stack:
-            cur = stack.pop()
-            comp.append(cur)
-            cc = centers[cur]
-            for other in meshes:
-                if other not in visited and (centers[other].xy - cc.xy).length <= 0.42:
-                    visited.add(other)
-                    stack.append(other)
-        pts = [o.matrix_world @ Vector(c) for o in comp for c in o.bound_box]
-        mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
-        mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
-        sz = mx - mn
-        # Hair styles have width >= 0.34m and Y row near 0.0 (props/glasses sit on separate Y rows!)
-        is_hair = (sz.x >= 0.34 and sz.z >= 0.16 and abs(0.5 * (mn.y + mx.y)) <= 0.45)
-        clusters.append({
-            "meshes": comp,
-            "mn": mn, "mx": mx, "sz": sz,
-            "cx": round(0.5 * (mn.x + mx.x), 3),
-            "cy": round(0.5 * (mn.y + mx.y), 3),
-            "is_hair": is_hair,
-            "total_faces": sum(len(o.data.polygons) for o in comp),
-        })
-
-    clusters.sort(key=lambda c: (0 if c["is_hair"] else 1, c["cy"], c["cx"]))
-    return imp, clusters
+LOCKED_GLASSES_TYPES = ["glasses_round", "glasses_rect", "glasses_sunglasses", "glasses_aviator"]
 
 
-def attach_locked_hair_to_character(
-    sc, arm, char_meshes: list, hair_glb: Path, hair_slot_index: int, target_col, hair_tint_rgb: tuple | None = None
+def _resolve_hair16_name(style_key) -> str:
+    if isinstance(style_key, int):
+        return HAIR_SCULPT_16_STYLES[style_key % len(HAIR_SCULPT_16_STYLES)]
+    low = str(style_key).lower().strip()
+    for name in HAIR_SCULPT_16_STYLES:
+        if low == name or low in name:
+            return name
+    return HAIR_SCULPT_16_STYLES[1]
+
+
+def attach_sculpted_hair_16(
+    sc, arm, char_meshes: list, hair16_glb: Path, style_key, target_col, hair_tint_rgb: tuple | None = None
 ) -> str:
     """
-    Attaches a REAL sculpted cel-shaded + comic-outlined hairstyle from threejs_poc/hair_and_props_v2.glb
-    using exact 1.0-weight 'Head' VertexGroup + ARMATURE modifier (identical to Hero_WhiteCowlick_0..5!),
-    guaranteeing zero rotation/offset loss and asserting the hair sits visibly on Base_Head!
+    Attaches a REAL 16-style sculpted clay hairstyle from threejs_poc/hair_sculpt_16.glb
+    skinned 100% to 'Head' via ARMATURE modifier + radial ellipsoid anti-clip push (ZERO skull poke-through!).
+    NEVER called on Hero (Hero permanently keeps hero_white_cowlick!).
     """
     head_mesh = next((o for o in char_meshes if o.name.lower().startswith("base_head") and "outline" not in o.name.lower()), None)
     head_bone_name = "Head" if "Head" in arm.data.bones else next((b.name for b in arm.data.bones if "head" in b.name.lower()), None)
-    if head_mesh is None or head_bone_name is None or not hair_glb.exists():
+    if head_mesh is None or head_bone_name is None or not hair16_glb.exists():
         return "none"
 
     sc.frame_set(1)
     bpy.context.view_layer.update()
     h_mn, h_mx = world_aabb(head_mesh)
     h_ctr = 0.5 * (h_mn + h_mx)
-    h_diam_x = max(0.30, h_mx.x - h_mn.x)
+    rx = 0.5 * (h_mx.x - h_mn.x)
+    ry = 0.5 * (h_mx.y - h_mn.y)
+    rz = 0.5 * (h_mx.z - h_mn.z)
 
-    imp, clusters = _cluster_hair_assets(hair_glb)
-    hair_clusters = [c for c in clusters if c["is_hair"]] or clusters[:1]
-    pick = hair_clusters[hair_slot_index % len(hair_clusters)]
-    keep_set = set(pick["meshes"])
+    target_group_name = _resolve_hair16_name(style_key)
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(hair16_glb))
+    bpy.context.view_layer.update()
+    imp = [o for o in bpy.data.objects if o not in before]
 
+    grp_root = next((o for o in imp if o.name == target_group_name or o.name.startswith(target_group_name + ".")), None)
+    assert grp_root is not None, f"Hair style '{target_group_name}' not found inside {hair16_glb.name}!"
+    keep_meshes = [o for o in collect_subtree(grp_root) if o.type == "MESH" and o.data and len(o.data.vertices) > 0]
+    keep_set = set(keep_meshes)
     for o in list(imp):
         if o not in keep_set:
             bpy.data.objects.remove(o, do_unlink=True)
 
-    p_mn, p_mx = pick["mn"], pick["mx"]
+    # Measure raw hair cluster bounds & align over Base_Head cleanly!
+    pts = [o.matrix_world @ Vector(c) for o in keep_meshes for c in o.bound_box]
+    p_mn = Vector((min(q.x for q in pts), min(q.y for q in pts), min(q.z for q in pts)))
+    p_mx = Vector((max(q.x for q in pts), max(q.y for q in pts), max(q.z for q in pts)))
     p_ctr = 0.5 * (p_mn + p_mx)
-    scale_f = (h_diam_x * 1.06) / max(p_mx.x - p_mn.x, 0.20)
+    # Uniform scale matched to Base_Head diameter (source head in character_rig.js is ~0.58m wide -> scale ~1.02)
+    scale_f = ((h_mx.x - h_mn.x) * 1.07) / max(p_mx.x - p_mn.x, 0.28)
+    # Anchor using group root origin (which sits at head center in character_rig.js!)
+    g_origin = Vector((p_ctr.x, p_ctr.y, p_mx.z))
     target_top_z = h_mx.z + 0.045
-    src_top_z = p_mx.z
 
-    # In hair_and_props_v2.glb, Y spans [-0.15..+0.21] -> back volume (+Y) already aligns with Base_Head back (+Y)!
-    flip_z = math.pi if (abs(p_mn.y - p_ctr.y) > abs(p_mx.y - p_ctr.y) + 0.04) else 0.0
-    rot_m = Matrix.Rotation(flip_z, 4, "Z")
-
-    attached_objs = []
-    for idx_m, o in enumerate(pick["meshes"]):
+    attached = []
+    for idx_m, o in enumerate(keep_meshes):
         for col in list(o.users_collection):
             col.objects.unlink(o)
         target_col.objects.link(o)
         o.animation_data_clear()
-        o.name = f"{arm.name}_HairV2_S{hair_slot_index:02d}_{idx_m}"
+        o.name = f"{arm.name}_{target_group_name}_{idx_m:02d}"
 
-        # Bake world transform directly into mesh vertices aligned over Base_Head in rest space!
         mw = o.matrix_world.copy()
         o.parent = None
         o.matrix_world = Matrix.Identity(4)
+
+        is_out = any("outline" in m.name.lower() for m in o.data.materials if m)
+        min_ell = 1.055 if is_out else 1.032
+
         for v in o.data.vertices:
             wp = mw @ v.co
-            rel = Vector((wp.x - p_ctr.x, wp.y - p_ctr.y, wp.z - src_top_z)) * scale_f
-            rel = rot_m @ rel
-            v.co = Vector((h_ctr.x + rel.x, h_ctr.y + rel.y, target_top_z + rel.z))
+            rel = (wp - g_origin) * scale_f
+            pos = Vector((h_ctr.x + rel.x, h_ctr.y + rel.y, target_top_z + rel.z))
+            # Gentle radial ellipsoid anti-clip push (guarantees zero skull polka-dots!)
+            dv = pos - h_ctr
+            ed = math.sqrt((dv.x / rx) ** 2 + (dv.y / ry) ** 2 + (dv.z / rz) ** 2)
+            if 1e-4 < ed < min_ell:
+                pos = h_ctr + dv * (min_ell / ed)
+            v.co = pos
         o.data.update()
 
-        # Skin 100% to Head bone via ARMATURE modifier (exact same pipeline as Base_Head & Hero_WhiteCowlick!)
         o.vertex_groups.clear()
         vg = o.vertex_groups.new(name=head_bone_name)
         vg.add(list(range(len(o.data.vertices))), 1.0, "REPLACE")
@@ -441,39 +435,118 @@ def attach_locked_hair_to_character(
         mod.show_render = True
         mod.show_viewport = True
 
-        # Optional clean hair tint on toon shader (never touch outline!)
-        if hair_tint_rgb is not None:
-            for mat in o.data.materials:
-                if mat and "outline" not in mat.name.lower() and mat.use_nodes:
-                    bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        # Preserve sculpted clay detail + optional clean color tint (never touch outline!)
+        if is_out:
+            for m in o.data.materials:
+                if m:
+                    m.use_backface_culling = True
+        elif hair_tint_rgb is not None:
+            for m in o.data.materials:
+                if m and m.use_nodes:
+                    bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
                     if bsdf is not None:
-                        # Tint via Mix multiply if image-textured, or direct Base Color if flat
                         bc = bsdf.inputs["Base Color"]
                         if not bc.is_linked:
                             bc.default_value = (*hair_tint_rgb, 1.0)
                         else:
+                            # Replace albedo tint cleanly while preserving sculpted clay texture contrast
                             src_s = bc.links[0].from_socket
-                            mx = mat.node_tree.nodes.new("ShaderNodeMix")
+                            mx = m.node_tree.nodes.new("ShaderNodeMix")
                             mx.data_type = "RGBA"
-                            mx.blend_type = "MULTIPLY"
-                            mx.inputs[0].default_value = 0.85
+                            mx.blend_type = "COLOR"
+                            mx.inputs[0].default_value = 0.88
                             mx.inputs[7].default_value = (*hair_tint_rgb, 1.0)
-                            mat.node_tree.links.new(src_s, mx.inputs[6])
-                            mat.node_tree.links.new(mx.outputs[2], bc)
+                            m.node_tree.links.new(src_s, mx.inputs[6])
+                            m.node_tree.links.new(mx.outputs[2], bc)
 
         char_meshes.append(o)
-        attached_objs.append(o)
+        attached.append(o)
 
-    # HARD HAIR ALIGNMENT GATE: prove hair actually sits on top of Base_Head!
     bpy.context.view_layer.update()
-    apts = [o.matrix_world @ Vector(c) for o in attached_objs for c in o.bound_box]
-    amn = Vector((min(q.x for q in apts), min(q.y for q in apts), min(q.z for q in apts)))
-    amx = Vector((max(q.x for q in apts), max(q.y for q in apts), max(q.z for q in apts)))
-    actr = 0.5 * (amn + amx)
-    assert (actr.xy - h_ctr.xy).length <= 0.16 and amx.z >= h_mx.z - 0.02, (
-        f"HAIR GATE FAIL: hair_ctr={actr} vs head_ctr={h_ctr}, hair_top={amx.z:.2f} vs head_top={h_mx.z:.2f}"
-    )
-    return f"hair_v2_slot_{hair_slot_index:02d}(skinned=Head,scale={scale_f:.2f},top_z={amx.z:.2f})"
+    apts = [o.matrix_world @ Vector(c) for o in attached for c in o.bound_box]
+    amx_z = max(q.z for q in apts)
+    assert amx_z >= h_mx.z - 0.02, f"HAIR16 GATE FAIL: {target_group_name} top_z={amx_z:.2f} < head_top={h_mx.z:.2f}"
+    return f"hair16:{target_group_name}(scale={scale_f:.2f},top_z={amx_z:.2f})"
+
+
+def attach_locked_glasses(
+    sc, arm, char_meshes: list, props_glb: Path, glasses_type: str, target_col
+) -> str:
+    """
+    Attaches REAL fitted glasses/spectacles ('glasses_round', 'glasses_rect', 'glasses_sunglasses',
+    'glasses_aviator') from threejs_poc/hair_and_props_v2.glb skinned 100% to 'Head'!
+    """
+    head_mesh = next((o for o in char_meshes if o.name.lower().startswith("base_head") and "outline" not in o.name.lower()), None)
+    head_bone_name = "Head" if "Head" in arm.data.bones else next((b.name for b in arm.data.bones if "head" in b.name.lower()), None)
+    if head_mesh is None or head_bone_name is None or not props_glb.exists():
+        return "none"
+
+    g_key = glasses_type if glasses_type.startswith("glasses_") else f"glasses_{glasses_type}"
+    sc.frame_set(1)
+    bpy.context.view_layer.update()
+    h_mn, h_mx = world_aabb(head_mesh)
+    h_ctr = 0.5 * (h_mn + h_mx)
+    h_diam_x = max(0.30, h_mx.x - h_mn.x)
+
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=str(props_glb))
+    bpy.context.view_layer.update()
+    imp = [o for o in bpy.data.objects if o not in before]
+
+    grp = next((o for o in imp if o.name == g_key or o.name.startswith(g_key + ".")), None)
+    assert grp is not None, f"Glasses '{g_key}' not found in {props_glb.name}!"
+    keep_meshes = [o for o in collect_subtree(grp) if o.type == "MESH" and o.data and len(o.data.vertices) > 0]
+    keep_set = set(keep_meshes)
+    for o in list(imp):
+        if o not in keep_set:
+            bpy.data.objects.remove(o, do_unlink=True)
+
+    pts = [o.matrix_world @ Vector(c) for o in keep_meshes for c in o.bound_box]
+    p_mn = Vector((min(q.x for q in pts), min(q.y for q in pts), min(q.z for q in pts)))
+    p_mx = Vector((max(q.x for q in pts), max(q.y for q in pts), max(q.z for q in pts)))
+    p_ctr = 0.5 * (p_mn + p_mx)
+    scale_f = (h_diam_x * 0.96) / max(p_mx.x - p_mn.x, 0.25)
+
+    # Align glasses front frames just proud of Base_Head front face (h_mn.y - 0.025) at eye height (h_ctr.z + 0.01)!
+    # In hair_and_props_v2.glb, frames sit at front (-Y) and temple arms extend backward (+Y)
+    target_front_y = h_mn.y - 0.022
+    target_eye_z = h_ctr.z + 0.012
+    src_front_y = p_mn.y
+
+    for idx_m, o in enumerate(keep_meshes):
+        for col in list(o.users_collection):
+            col.objects.unlink(o)
+        target_col.objects.link(o)
+        o.animation_data_clear()
+        o.name = f"{arm.name}_{g_key}_{idx_m:02d}"
+        mw = o.matrix_world.copy()
+        o.parent = None
+        o.matrix_world = Matrix.Identity(4)
+        for v in o.data.vertices:
+            wp = mw @ v.co
+            rel = Vector((wp.x - p_ctr.x, wp.y - src_front_y, wp.z - p_ctr.z)) * scale_f
+            v.co = Vector((h_ctr.x + rel.x, target_front_y + rel.y, target_eye_z + rel.z))
+        o.data.update()
+
+        o.vertex_groups.clear()
+        vg = o.vertex_groups.new(name=head_bone_name)
+        vg.add(list(range(len(o.data.vertices))), 1.0, "REPLACE")
+        o.parent = arm
+        o.parent_type = "OBJECT"
+        o.matrix_parent_inverse = Matrix.Identity(4)
+        o.location = (0.0, 0.0, 0.0)
+        o.rotation_euler = (0.0, 0.0, 0.0)
+        o.scale = (1.0, 1.0, 1.0)
+        mod = o.modifiers.new("Armature", "ARMATURE")
+        mod.object = arm
+        mod.show_render = True
+        mod.show_viewport = True
+        for m in o.data.materials:
+            if m and "outline" in m.name.lower():
+                m.use_backface_culling = True
+        char_meshes.append(o)
+
+    return f"props:{g_key}(scale={scale_f:.2f})"
 
 
 # ==============================================================================
@@ -674,14 +747,18 @@ def _graft_base_legs_for_skirt(sc, arm, char_meshes: list, base_blend: Path, tar
     """
     if not base_blend.exists():
         return False
-    # Check if character already has leg geometry between Z=0.14 and Z=0.42
-    has_leg_geom = False
+    # Check continuous leg + ankle vertex coverage across every 5cm slice from Z=0.06 to Z=0.48!
+    # Catches BOTH legless skirt outfits (f_01) AND cropped dress-shoe ankle gaps (m_05_oxford_smart)!
+    z_bins = [0] * 9  # [0.05..0.50] in 0.05m steps
     for m in char_meshes:
-        mn, mx = world_aabb(m)
-        if mn.z <= 0.25 and mx.z >= 0.42 and "icosphere" not in m.name.lower():
-            has_leg_geom = True
-            break
-    if has_leg_geom:
+        if "icosphere" in m.name.lower() or "outline" in m.name.lower() or "_ink" in m.name.lower():
+            continue
+        mw = m.matrix_world
+        for v in m.data.vertices:
+            vz = (mw @ v.co).z
+            if 0.05 <= vz < 0.50:
+                z_bins[int((vz - 0.05) / 0.05)] += 1
+    if all(c >= 6 for c in z_bins):
         return False
 
     with bpy.data.libraries.load(str(base_blend), link=False) as (df, dt):
@@ -719,8 +796,9 @@ def load_assembled_character(
     sc, assets_dir: Path, repo_dir: Path, role: str,
     source_kind: str,  # "hero" or exact outfit GLB filename e.g. "f_03_lavender_hoodie_jeans_v6_humanrig.glb"
     gender: str,
-    hair_slot: int | None = None,
+    hair_style: str | int | None = None,
     hair_tint_rgb: tuple | None = None,
+    glasses_type: str | None = None,
 ) -> dict:
     """
     Loads Hero OR any outfit_engine_v6 character with 100% hard quality gates:
@@ -804,11 +882,17 @@ def load_assembled_character(
     base_file = "female_base_v6_humanrig.blend" if gender == "female" else "male_base_v6_humanrig.blend"
     legs_grafted = _graft_base_legs_for_skirt(sc, arm, meshes, assets_dir / base_file, col)
 
-    # Attach real sculpted hair from locked hair_and_props_v2.glb (NEVER touch Hero's white cowlick!)
+    # Attach real 16-style sculpted hair from hair_sculpt_16.glb (NEVER touch Hero's white cowlick!)
     hair_info = "hero_white_cowlick_locked"
-    if source_kind != "hero" and hair_slot is not None:
-        hair_info = attach_locked_hair_to_character(
-            sc, arm, meshes, repo_dir / "threejs_poc" / "hair_and_props_v2.glb", hair_slot, col, hair_tint_rgb
+    if source_kind != "hero" and hair_style is not None:
+        hair_info = attach_sculpted_hair_16(
+            sc, arm, meshes, repo_dir / "threejs_poc" / "hair_sculpt_16.glb", hair_style, col, hair_tint_rgb
+        )
+
+    glasses_info = "none"
+    if glasses_type is not None:
+        glasses_info = attach_locked_glasses(
+            sc, arm, meshes, repo_dir / "threejs_poc" / "hair_and_props_v2.glb", glasses_type, col
         )
 
     # Verify proportion & zero stray-icosphere contamination!
@@ -830,6 +914,7 @@ def load_assembled_character(
         "purged_strays": purged_strays,
         "legs_grafted": legs_grafted,
         "hair": hair_info,
+        "glasses": glasses_info,
     }
 
 

@@ -75,20 +75,16 @@ def scan_face_and_hair_catalog(repo_dir: Path) -> tuple[dict, list[dict]]:
         elif low.startswith("face12_gaze_"):
             faces["gaze"].append(low[len("face12_"):])
 
-    # 2) All sculpted hair clusters in hair_and_props_v2.glb
+    # 2) All 16 sculpted clay hairstyles in hair_sculpt_16.glb (main hair engine!)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    _imp, clusters = core._cluster_hair_assets(repo_dir / "threejs_poc" / "hair_and_props_v2.glb")
+    h16 = repo_dir / "threejs_poc" / "hair_sculpt_16.glb"
     hairs = []
-    slot = 0
-    for c in clusters:
-        if c["is_hair"]:
-            hairs.append({
-                "slot": slot,
-                "cx": c["cx"], "cy": c["cy"],
-                "size": [round(c["sz"].x, 3), round(c["sz"].y, 3), round(c["sz"].z, 3)],
-                "faces": c["total_faces"],
-            })
-            slot += 1
+    if h16.exists():
+        bpy.ops.import_scene.gltf(filepath=str(h16))
+        bpy.context.view_layer.update()
+        for g in sorted([o for o in bpy.data.objects if o.name.startswith("g_")], key=lambda x: x.name):
+            ms = [o for o in core.collect_subtree(g) if o.type == "MESH"]
+            hairs.append({"style": g.name, "meshes": len(ms), "faces": sum(len(m.data.polygons) for m in ms)})
     return faces, hairs
 
 
@@ -197,7 +193,8 @@ def main():
         "core_engine": "v24/stryga_studio_core.py",
         "ual_18fps_stride_mps": core.UAL_CALIBRATED_MPS,
         "face_engine_12fps_expressions": faces_cat,
-        "hair_and_props_v2_slots": hairs_cat,
+        "hair_sculpt_16_styles": hairs_cat,
+        "glasses_and_props_v2": core.LOCKED_GLASSES_TYPES,
         "outfit_engine_v6_catalog": outfits_cat,
         "locked_3d_sets": sets_cat,
         "assets_v1_packs": [
@@ -238,12 +235,12 @@ def main():
     ual = core.load_ual_18fps_actions(adir / "stryga_human_ual_anims_18fps.blend")
     c_hero = core.load_assembled_character(sc, adir, rdir, "Hero", "hero", "male")
     c_maya = core.load_assembled_character(
-        sc, adir, rdir, "Maya", "f_01_party_dress_suit_v6_humanrig.glb", "female",
-        hair_slot=0, hair_tint_rgb=(0.24, 0.14, 0.10),
+        sc, adir, rdir, "Maya", "f_03_lavender_hoodie_jeans_v6_humanrig.glb", "female",
+        hair_style="g_10_flowing_long_wave", hair_tint_rgb=(0.30, 0.18, 0.14), glasses_type="glasses_round",
     )
     c_dir = core.load_assembled_character(
         sc, adir, rdir, "Director", "m_05_oxford_smart_v6_humanrig.glb", "male",
-        hair_slot=2, hair_tint_rgb=(0.14, 0.14, 0.18),
+        hair_style="g_01_classic_side_part", hair_tint_rgb=(0.18, 0.16, 0.20), glasses_type="glasses_rect",
     )
 
     # Bind REAL locked face_engine_12fps.glb expressions!
@@ -268,7 +265,7 @@ def main():
     # Panel 1: Full-body 3-character lineup (proves full legs on f_01 skirt, sculpted hair, 0 stray icosphere, 0.0cm ground contact!)
     render_cam(sc, cam, (0.0, -3.9, 1.02), (0.0, 0.0, 0.90), 34.0, qa_dir / "p1_cast_lineup.jpg")
     # Panel 2: Tight 2-shot of Hero (locked male shock) & Maya (locked female sparkle_joy)
-    render_cam(sc, cam, (-0.52, -2.55, 1.50), (-0.52, 0.0, 1.46), 42.0, qa_dir / "p2_locked_faces.jpg")
+    render_cam(sc, cam, (0.0, -3.15, 1.52), (0.0, 0.0, 1.48), 44.0, qa_dir / "p2_locked_faces.jpg")
 
     # 3) VISUAL PROOF PANEL 3: FULL-ROOFED Live City Buildings pulled straight from stryga_atp_city_master_v8_studio.blend!
     bpy.ops.wm.open_mainfile(filepath=str(adir / "stryga_atp_city_master_v8_studio.blend"))
@@ -304,7 +301,7 @@ def main():
     sc.camera = cam
     cam.data.clip_end = 1500.0
     # Frame the full-roofed school building + clocktower (X~84, Y~-40, Z~0..15.4) + playground from south-east!
-    render_cam(sc, cam, (116.0, -76.0, 12.5), (90.0, -45.0, 5.5), 26.0, qa_dir / "p4_real_school.jpg")
+    render_cam(sc, cam, (96.0, -14.0, 9.5), (84.0, -42.0, 6.2), 24.0, qa_dir / "p4_real_school.jpg")
 
     rep = [
         "=== STRYGA STUDIO MASTER CATALOG & CORE VERIFICATION REPORT (INR 0.00) ===",
@@ -314,8 +311,8 @@ def main():
         f"LOCKED HAIR:      {len(hairs_cat)} sculpted cel+outline hair slots indexed from hair_and_props_v2.glb",
         f"CAST QA PROOF:",
         f"  Hero:     h={c_hero['height_m']}m | hair={c_hero['hair']} | purged={c_hero['purged_strays']} | faces={hero_faces}",
-        f"  Maya:     h={c_maya['height_m']}m | hair={c_maya['hair']} | legs_grafted={c_maya['legs_grafted']} | purged={c_maya['purged_strays']} | faces={maya_faces}",
-        f"  Director: h={c_dir['height_m']}m | hair={c_dir['hair']} | legs_grafted={c_dir['legs_grafted']} | purged={c_dir['purged_strays']} | faces={dir_faces}",
+        f"  Maya:     h={c_maya['height_m']}m | hair={c_maya['hair']} | glasses={c_maya['glasses']} | legs_grafted={c_maya['legs_grafted']} | purged={c_maya['purged_strays']} | faces={maya_faces}",
+        f"  Director: h={c_dir['height_m']}m | hair={c_dir['hair']} | glasses={c_dir['glasses']} | legs_grafted={c_dir['legs_grafted']} | purged={c_dir['purged_strays']} | faces={dir_faces}",
         f"LOOKDEV CEL+INK:  chars={ld_chars} | apartment={ld_apt} | school={ld_sch}",
         f"REAL SETS READY:  {list(sets_cat.keys())}",
         f"TOTAL CPU TIME:   {round(time.time() - t0, 1)}s (INR 0.00)",
