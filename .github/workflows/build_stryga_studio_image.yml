@@ -2,13 +2,24 @@ name: Build & Verify Permanent Zero-Setup Stryga Blender 4.1.1 Container (One-Ti
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_only:
+        description: "Skip rebuild and only verify existing GHCR image"
+        required: false
+        default: "false"
+        type: string
 
 permissions:
   contents: read
   packages: write
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   build-and-push:
+    if: ${{ inputs.verify_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -35,6 +46,7 @@ jobs:
 
   verify-instant-container:
     needs: build-and-push
+    if: ${{ always() && (needs.build-and-push.result == 'success' || needs.build-and-push.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
@@ -43,10 +55,12 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - name: Prove Zero-Setup Instant EEVEE 4.1.1 Render & FFmpeg Encode Inside Container
+      - name: Prove Zero-Setup Instant EEVEE 4.1.1 Render, NumPy & FFmpeg Inside Container
         run: |
           set -euo pipefail
           T0=$(date +%s)
+          bash --version | head -n 1
+          python3 -c "import numpy; print('NUMPY_OK', numpy.__version__)"
           /opt/blender/blender --version
           xvfb-run -a /opt/blender/blender -b --factory-startup --python-exit-code 1 --python-expr "
           import bpy
