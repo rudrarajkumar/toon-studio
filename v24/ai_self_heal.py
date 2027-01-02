@@ -14,7 +14,9 @@ import ast
 import json
 import os
 import re
+import builtins
 import subprocess
+import symtable
 import sys
 import urllib.error
 import urllib.request
@@ -109,6 +111,27 @@ def check_repo_contracts(repo_dir: Path, episode_json: str | None = None) -> lis
                         "line": getattr(node, "lineno", 1),
                         "error": f"AttributeError: core.{node.attr} does not exist in v24/stryga_studio_core.py",
                     })
+
+        # 3b) Undefined-variable (NameError) check across all functions via symtable (blocks AI hallucinations like 'rdir')
+        b_src = builder_p.read_text(encoding="utf-8")
+        st_root = symtable.symtable(b_src, "v24/build_kito_multiset_cpu.py", "exec")
+        mod_defined = set(dir(builtins)) | {
+            s.get_name() for s in st_root.get_symbols()
+            if s.is_assigned() or s.is_imported() or s.is_namespace()
+        }
+        def _walk_st(tbl):
+            for child in tbl.get_children():
+                if child.get_type() == "function":
+                    for sym in child.get_symbols():
+                        nm = sym.get_name()
+                        if sym.is_global() and nm not in mod_defined:
+                            errors.append({
+                                "file": "v24/build_kito_multiset_cpu.py",
+                                "line": child.get_lineno(),
+                                "error": f"NameError: undefined global '{nm}' used inside function '{child.get_name()}'",
+                            })
+                _walk_st(child)
+        _walk_st(st_root)
 
         top_funcs = {n.name for n in b_tree.body if isinstance(n, ast.FunctionDef)}
         main_fn = next((n for n in b_tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"), None)
@@ -307,12 +330,15 @@ Return ONLY valid JSON matching this exact schema:
         return False
 
     target.write_text(updated, encoding="utf-8")
-    # Immediate syntax validation on the patched file
+    # Immediate syntax + symtable + contract validation on the patched file (auto-rollback if AI introduces NameError!)
     try:
         if rel_path.endswith(".py"):
             ast.parse(updated, filename=rel_path)
         elif rel_path.endswith(".json"):
             json.loads(updated)
+        post_errs = [e for e in check_repo_contracts(repo_dir) if e["file"] == rel_path]
+        if post_errs:
+            raise ValueError(post_errs[0]["error"])
     except Exception as e:
         target.write_text(orig, encoding="utf-8")
         print(f"[AI-HEAL] Rolled back invalid patch from {provider}: {e}")

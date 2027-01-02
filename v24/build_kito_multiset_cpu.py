@@ -1199,21 +1199,36 @@ def spawn_ep04_cast(sc, assets_dir: Path, repo_dir: Path, roles: list[str]) -> d
 
 
 def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza_z: float) -> tuple[list, float]:
-    import zipfile
+    import shutil, zipfile
     from mathutils import Matrix
 
     uz = ring_zip.parent / "_boxing_ring_extract"
+    if uz.exists():
+        shutil.rmtree(uz, ignore_errors=True)
     uz.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(ring_zip, "r") as zf:
         zf.extractall(uz)
 
-    model_file = None
-    for ext in ("*.glb", "*.gltf", "*.fbx", "*.obj", "*.blend"):
-        hits = sorted(uz.rglob(ext), key=lambda x: x.stat().st_size, reverse=True)
-        if hits:
-            model_file = hits[0]
+    # Unpack nested .zip archives (common in Sketchfab / CC0 bundles)
+    for _ in range(2):
+        nested = [zp for zp in uz.rglob("*") if zp.is_file() and zp.suffix.lower() == ".zip"]
+        if not nested:
             break
-    assert model_file is not None, f"No 3D model found inside {ring_zip.name}!"
+        for nz in nested:
+            sub = nz.parent / (nz.stem + "_unpacked")
+            if not sub.exists():
+                sub.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(nz, "r") as nzf:
+                    nzf.extractall(sub)
+
+    valid_exts = {".glb", ".gltf", ".fbx", ".obj", ".dae", ".blend", ".usd", ".usda", ".usdc", ".usdz", ".stl", ".ply"}
+    hits = [fp for fp in uz.rglob("*") if fp.is_file() and fp.suffix.lower() in valid_exts]
+    hits.sort(key=lambda x: (x.suffix.lower() not in (".glb", ".gltf", ".fbx", ".obj", ".blend"), -x.stat().st_size))
+    if not hits:
+        sample = [str(fp.relative_to(uz)) for fp in uz.rglob("*") if fp.is_file()][:25]
+        raise AssertionError(f"No 3D model found inside {ring_zip.name}! Contents: {sample}")
+    model_file = hits[0]
+    print(f"[BOXING_RING] Importing {model_file.name} ({model_file.stat().st_size / 1024:.1f} KB)", flush=True)
 
     before = set(bpy.data.objects)
     suf = model_file.suffix.lower()
@@ -1223,6 +1238,17 @@ def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza
         bpy.ops.import_scene.fbx(filepath=str(model_file))
     elif suf == ".obj":
         bpy.ops.wm.obj_import(filepath=str(model_file))
+    elif suf == ".dae":
+        bpy.ops.wm.collada_import(filepath=str(model_file))
+    elif suf in (".usd", ".usda", ".usdc", ".usdz"):
+        bpy.ops.wm.usd_import(filepath=str(model_file))
+    elif suf == ".stl":
+        if hasattr(bpy.ops.wm, "stl_import"):
+            bpy.ops.wm.stl_import(filepath=str(model_file))
+        else:
+            bpy.ops.import_mesh.stl(filepath=str(model_file))
+    elif suf == ".ply":
+        bpy.ops.wm.ply_import(filepath=str(model_file))
     elif suf == ".blend":
         with bpy.data.libraries.load(str(model_file), link=False) as (df, dt):
             dt.objects = list(df.objects)
@@ -1277,7 +1303,6 @@ def _import_boxing_ring_to_stage(sc, ring_zip: Path, cx: float, cy: float, plaza
     hit, loc, _n, _i, _obj, _m = sc.ray_cast(deps, Vector((cx, cy, plaza_z + 2.6)), Vector((0.0, 0.0, -1.0)), distance=3.0)
     mat_z = float(loc.z) if (hit and plaza_z + 0.10 <= loc.z <= plaza_z + 1.55) else (plaza_z + 0.88)
     return meshes, round(mat_z, 4)
-
 
 def _attach_boxing_gloves(sc, char_info: dict, glove_glb: Path, color_rgb: tuple, tag: str) -> str:
     from mathutils import Matrix
@@ -1722,7 +1747,7 @@ def build_set_ep04_live_boxing_arena(assets_dir: Path, repo_dir: Path, total_fra
     sc = bpy.context.scene
     cx, cy, pz = st["cx"], st["cy"], st["cz"]
 
-    ring_meshes, mat_z = _import_boxing_ring_to_stage(sc, rdir / "cartoon_boxing_ring.zip", cx, cy, pz)
+    ring_meshes, mat_z = _import_boxing_ring_to_stage(sc, assets_dir / "cartoon_boxing_ring.zip", cx, cy, pz)
 
     ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
     face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"
