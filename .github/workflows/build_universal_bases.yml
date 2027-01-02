@@ -12,8 +12,8 @@ jobs:
 
       - name: Install Blender 4.3 LTS headless + EGL libs
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa zip >/dev/null
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends xvfb libgl1 libxi6 libxrender1 libxkbcommon0 libsm6 libxxf86vm1 libxfixes3 libglu1-mesa zip >/dev/null
           if [ ! -d "$HOME/blender" ]; then
             curl -sL "https://download.blender.org/release/Blender4.3/blender-4.3.2-linux-x64.tar.xz" -o /tmp/blender.tar.xz
             mkdir -p "$HOME/blender"

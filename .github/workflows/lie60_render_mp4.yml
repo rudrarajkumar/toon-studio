@@ -62,7 +62,7 @@ jobs:
       - name: Ensure FFmpeg is installed
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends ffmpeg
           fi
           ffmpeg -version | head -n 1
 
@@ -127,7 +127,7 @@ jobs:
 
       - name: Install FFmpeg, espeak-ng & Kokoro-82M (kokoro-onnx) weights
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq espeak-ng ffmpeg
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends espeak-ng ffmpeg
           pip install -q kokoro-onnx soundfile
           mkdir -p /tmp/kokoro
           curl -fSL -o /tmp/kokoro/kokoro-v1.0.onnx \
@@ -157,7 +157,7 @@ jobs:
       - name: Ensure FFmpeg is installed
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+            DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends ffmpeg
           fi
 
       - name: Download all video chunks & master audio

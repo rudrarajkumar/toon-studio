@@ -57,7 +57,7 @@ jobs:
 
       - name: Install FFmpeg, espeak-ng, Kokoro-82M v1.0 & Rhubarb Lip Sync CLI (Free CPU)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg espeak-ng unzip
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends ffmpeg espeak-ng unzip
           pip install -q kokoro-onnx soundfile numpy
           mkdir -p /tmp/kokoro /tmp/rhubarb /tmp/v24_audio_out
           curl -fSL -o /tmp/kokoro/kokoro-v1.0.onnx \
@@ -103,7 +103,7 @@ jobs:
 
       - name: Install Edge-TTS, Pocket TTS (CPU-only Torch) & Supertonic 3 (Free ₹0.00)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends ffmpeg
           pip install -q edge-tts soundfile numpy scipy supertonic
           pip install -q torch --index-url https://download.pytorch.org/whl/cpu
           pip install -q pocket-tts
@@ -163,7 +163,7 @@ jobs:
 
       - name: Install FFmpeg, faster-whisper, soundfile & Rhubarb Lip-Sync (Free CPU)
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg unzip curl
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends ffmpeg unzip curl
           pip install -q faster-whisper soundfile numpy scipy scipy
           mkdir -p /tmp/rhubarb /tmp/audio_vaults /tmp/fenrir_raw /tmp/fenrir_mix
           curl -fSL -o /tmp/rhubarb.zip             https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip

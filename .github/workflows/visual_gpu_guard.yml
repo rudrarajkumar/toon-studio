@@ -212,7 +212,7 @@ jobs:
           UPSCALE_1080P: ${{ inputs.upscale_1080p }}
         run: |
           set -euo pipefail
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null
+          DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 update -qq && DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a sudo -E apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o Acquire::Retries=2 -o DPkg::Lock::Timeout=20 install -y -qq --no-install-recommends ffmpeg >/dev/null
           python3 v24/visual_stitch_cpu.py \
             --shards-dir /tmp/vis_all \
             --out-dir /tmp/vis_final \

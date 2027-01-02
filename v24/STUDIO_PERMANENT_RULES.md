@@ -17,3 +17,7 @@
    - Never invent primitive sets, props, or NumPy faces from scratch (if an asset is missing from GitHub, pause and provide free CC0 links).
    - Permanently ban `m_01_dress_suit_v6_humanrig.glb` for male characters and purge stray `Icosphere` helpers on import.
    - Render on Blender 4.1.1 Free GitHub Actions 20-runner CPU matrix (₹0.00) with unified cel shading + `#2B164A` comic outlines.
+6. **Zero-Stall GitHub Actions, Dynamic Set Loader & Self-Healing Termux Watchdog (Mandatory For ALL Future Videos & Scripts):**
+   - Every workflow MUST run `bash v24/ci_setup_blender_and_assets.sh` (`--deps-and-blender` / `--download-release`) inside a `timeout-minutes: 4` setup step with `timeout-minutes: 8` on set builds and `fail-fast: false` on every matrix.
+   - Any new episode JSON can declare custom `library_assets` and `assets_v1` lists per set; `kito_multiset_parallel_18fps.yml` fetches them dynamically via the zero-stall IPv4 downloader.
+   - Every multi-runner render MUST be launched/watched via `bash v24/run_episode_watchdog.sh` so any setup stall > 270s is automatically cancelled and rerun (`--failed` only, preserving all green sets/shards).

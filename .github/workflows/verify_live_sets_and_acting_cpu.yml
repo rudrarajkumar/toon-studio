@@ -29,7 +29,7 @@ jobs:
 
           if [ ! -x "$HOME/b41/blender" ]; then
             rm -rf "$HOME/b41" && mkdir -p "$HOME/b41"
-            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+            curl -4 -fSL --connect-timeout 10 --speed-time 15 --speed-limit 20000 --max-time 55 --retry 3 --retry-delay 2 \
               "https://download.blender.org/release/Blender4.1/blender-4.1.1-linux-x64.tar.xz" -o /tmp/b41.tar.xz
             tar -xf /tmp/b41.tar.xz -C "$HOME/b41" --strip-components=1 && rm -f /tmp/b41.tar.xz
           fi
@@ -42,7 +42,7 @@ jobs:
             male_base_v6_humanrig.blend \
             stryga_outfit_engine_v6_humanrig_glbs.zip \
             stryga_human_ual_anims_18fps.blend; do
-            curl -fSL --connect-timeout 15 --max-time 60 --retry 3 --retry-delay 3 \
+            curl -4 -fSL --connect-timeout 10 --speed-time 15 --speed-limit 20000 --max-time 55 --retry 3 --retry-delay 2 \
               -H "Authorization: Bearer ${GH_TOKEN}" "${LIB_URL}/${F}" -o "/tmp/ln_assets/${F}"
           done
 
