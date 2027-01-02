@@ -1722,7 +1722,7 @@ def build_set_ep04_live_boxing_arena(assets_dir: Path, repo_dir: Path, total_fra
     sc = bpy.context.scene
     cx, cy, pz = st["cx"], st["cy"], st["cz"]
 
-    ring_meshes, mat_z = _import_boxing_ring_to_stage(sc, assets_dir / "cartoon_boxing_ring.zip", cx, cy, pz)
+    ring_meshes, mat_z = _import_boxing_ring_to_stage(sc, rdir / "cartoon_boxing_ring.zip", cx, cy, pz)
 
     ual = core.load_ual_18fps_actions(assets_dir / "stryga_human_ual_anims_18fps.blend")
     face_glb = repo_dir / "threejs_poc" / "face_engine_12fps.glb"

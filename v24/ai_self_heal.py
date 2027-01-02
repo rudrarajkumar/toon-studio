@@ -370,6 +370,7 @@ def main():
         if not rel:
             print("[AI-HEAL] Could not locate an editable repo file in the failed CI log.")
             sys.exit(2)
+        print(f"[AI-HEAL] Found traceback at {rel}:{ln}\n--- ERROR TAIL ---\n{tail}\n------------------", flush=True)
         ok = apply_surgical_patch(repo_dir, rel, ln, tail)
         if not ok:
             sys.exit(1)
@@ -401,3 +402,6 @@ def main():
             sys.exit(1)
 
     sys.exit(1)
+
+if __name__ == "__main__":
+    main()

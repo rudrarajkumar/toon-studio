@@ -124,13 +124,27 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Compute Per-Set Smart AST Cache Key
+        id: setkey
+        run: |
+          KEY="$(python3 v24/set_cache_key.py "${{ needs.plan_episode.outputs.episode_json }}" "${{ matrix.set_id }}")"
+          echo "key=$KEY" >> "$GITHUB_OUTPUT"
+          echo "Smart set cache key: $KEY"
+      - name: Instant Restore Already-Built Set (Skips Blender on Cache Hit!)
+        id: setcache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/ms_out
+          key: ${{ steps.setkey.outputs.key }}
       - name: Instant Restore Core library-v1 Assets (2s Cache Hit)
+        if: steps.setcache.outputs.cache-hit != 'true'
         uses: actions/cache@v4
         with:
           path: /tmp/ms_assets
           key: stryga-lib-v1-core-v1
 
       - name: Ensure Only Missing Set Assets Are Present (0s on Cache Hit)
+        if: steps.setcache.outputs.cache-hit != 'true'
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -159,6 +173,7 @@ jobs:
           [ -n "$MISS_AST" ] && bash v24/ci_setup_blender_and_assets.sh --download-release assets-v1 /tmp/ms_assets $MISS_AST || true
 
       - name: Build ${{ matrix.set_id }} & 4-Panel Set QA (INR 0.00)
+        if: steps.setcache.outputs.cache-hit != 'true'
         timeout-minutes: 8
         run: |
           set -euo pipefail

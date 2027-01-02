@@ -27,9 +27,11 @@ copy_report() {
 trap 'log "[FAILED] Line $LINENO"; copy_report' ERR
 
 ARTIFACT_NAME="kito-5min-episode-bundle"
+EP_JSON=""
 if [ "${1:-}" = "--watch" ]; then
   RUN_ID="$2"
   ARTIFACT_NAME="${3:-kito-5min-episode-bundle}"
+  EP_JSON="${4:-}"
 else
   WF="${1:-kito_multiset_parallel_18fps.yml}"
   EP_JSON="${2:-}"
@@ -110,11 +112,15 @@ PYEOF
           if [ "${AI_HEALS:-0}" -lt 2 ]; then
             AI_HEALS=$(( ${AI_HEALS:-0} + 1 ))
             log "[AI-HEAL $AI_HEALS/2] Invoking guarded AI self-healer on Run $RUN_ID..."
-            if python3 "$HOME/toon-studio/v24/ai_self_heal.py" --repo-dir "$HOME/toon-studio" --fix-run "$RUN_ID" --repo-slug "$REPO_SLUG"; then
+            if python3 "$HOME/toon-studio/v24/ai_self_heal.py" --repo-dir "$HOME/toon-studio" --fix-run "$RUN_ID" --repo-slug "$REPO_SLUG" && [ -n "$(git -C "$HOME/toon-studio" status --porcelain)" ]; then
               git -C "$HOME/toon-studio" add -u
-              git -C "$HOME/toon-studio" commit -m "ai-heal: auto-fix traceback from run $RUN_ID" || true
+              git -C "$HOME/toon-studio" commit -m "ai-heal: auto-fix traceback from run $RUN_ID"
               git -C "$HOME/toon-studio" -c http.version=HTTP/1.1 push origin main </dev/null
-              gh workflow run kito_multiset_parallel_18fps.yml -R "$REPO_SLUG" </dev/null
+              if [ -n "${EP_JSON:-}" ]; then
+                gh workflow run kito_multiset_parallel_18fps.yml -R "$REPO_SLUG" -f episode_json="$EP_JSON" </dev/null
+              else
+                gh workflow run kito_multiset_parallel_18fps.yml -R "$REPO_SLUG" </dev/null
+              fi
               sleep 6
               RUN_ID="$(gh run list -R "$REPO_SLUG" --workflow kito_multiset_parallel_18fps.yml -L 1 --json databaseId -q '.[0].databaseId' </dev/null)"
               log "[AI-HEAL $AI_HEALS/2] Pushed verified fix! Now watching new Run ID: $RUN_ID"
