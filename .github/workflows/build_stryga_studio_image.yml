@@ -1,0 +1,64 @@
+name: Build & Verify Permanent Zero-Setup Stryga Blender 4.1.1 Container (One-Time | INR 0.00)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch Blender 4.1.1 Tarball From Locked assets-v1 Release
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          bash v24/ci_setup_blender_and_assets.sh --download-release assets-v1 docker blender-4.1.1-linux-x64.tar.zst
+          mv -f docker/blender-4.1.1-linux-x64.tar.zst docker/b41.tar.zst
+          ls -lh docker/b41.tar.zst
+
+      - name: Build & Push ghcr.io/rudrarajkumar/stryga-blender41:latest
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/rudrarajkumar/stryga-blender41:latest"
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          DOCKER_BUILDKIT=1 docker build -f docker/Dockerfile.blender41 -t "$IMAGE" docker
+          docker images "$IMAGE"
+          docker push "$IMAGE"
+
+  verify-instant-container:
+    needs: build-and-push
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: ghcr.io/rudrarajkumar/stryga-blender41:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Prove Zero-Setup Instant EEVEE 4.1.1 Render & FFmpeg Encode Inside Container
+        run: |
+          set -euo pipefail
+          T0=$(date +%s)
+          /opt/blender/blender --version
+          xvfb-run -a /opt/blender/blender -b --factory-startup --python-exit-code 1 --python-expr "
+          import bpy
+          sc = bpy.context.scene
+          sc.render.engine = 'BLENDER_EEVEE'
+          sc.render.resolution_x = 640
+          sc.render.resolution_y = 360
+          sc.render.image_settings.file_format = 'JPEG'
+          sc.render.filepath = '/tmp/instant_test.jpg'
+          bpy.ops.render.render(write_still=True)
+          print('INSTANT_CONTAINER_EEVEE_OK', bpy.app.version_string)
+          "
+          ffmpeg -y -loop 1 -t 1 -i /tmp/instant_test.jpg -c:v libx264 -pix_fmt yuv420p /tmp/instant_test.mp4 >/dev/null 2>&1
+          ls -lh /tmp/instant_test.jpg /tmp/instant_test.mp4
+          echo "TOTAL ZERO-SETUP CONTAINER TEST TIME: $(( $(date +%s) - T0 ))s"

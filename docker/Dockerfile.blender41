@@ -1,0 +1,26 @@
+# syntax=docker/dockerfile:1
+FROM ubuntu:24.04
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    NEEDRESTART_MODE=a \
+    PATH="/opt/blender:${PATH}"
+
+RUN apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::Retries=2 update -qq \
+    && apt-get -o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::Retries=2 install -y -qq --no-install-recommends \
+      ca-certificates curl git zstd ffmpeg xvfb xauth python3 python3-numpy \
+      libegl1 libgl1 libgl1-mesa-dri libglx-mesa0 libglu1-mesa \
+      libxi6 libxrender1 libxkbcommon0 libsm6 libice6 libxxf86vm1 libxfixes3 \
+      libx11-6 libxext6 libxrandr2 libxinerama1 libxcursor1 libgomp1 libfontconfig1 libfreetype6 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Mount b41.tar.zst without baking the 387MB archive into any image layer;
+# strip unused Cycles GPU kernels & non-English locales so compressed image stays ~270MB!
+RUN --mount=type=bind,source=b41.tar.zst,target=/mnt/b41.tar.zst \
+    mkdir -p /opt/blender \
+    && tar --zstd -xf /mnt/b41.tar.zst -C /opt/blender --strip-components=1 \
+    && rm -rf /opt/blender/4.1/scripts/addons/cycles/lib \
+              /opt/blender/4.1/datafiles/locale \
+              /opt/blender/4.1/python/lib/python3.11/test \
+    && ln -sf /opt/blender/blender /usr/local/bin/blender \
+    && /opt/blender/blender --version \
+    && ffmpeg -version | head -n 1
