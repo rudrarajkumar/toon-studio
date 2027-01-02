@@ -103,7 +103,7 @@ PYEOF
   case "$STATE" in
     completed:success) break ;;
     completed:*)
-      if [ "$HEALS" -lt "$MAX_HEALS" ] && [ "$FAIL" -gt 0 ]; then
+      if [ "$HEALS" -lt "$MAX_HEALS" ] && [ "$FAIL" -gt 0 ] && [ "$DONE" -gt 0 ]; then
         HEALS=$((HEALS + 1))
         log "[AUTO-HEAL $HEALS/$MAX_HEALS] Transient job failure ($FAIL failed) — rerunning failed jobs only!"
         gh run rerun "$RUN_ID" -R "$REPO_SLUG" --failed </dev/null
